@@ -13,6 +13,8 @@ from pathlib import Path
 
 import environ
 
+from oversee.logging import configure_structlog, logging_config
+
 # server/ — the directory holding manage.py.
 BASE_DIR = Path(__file__).resolve().parents[2]
 
@@ -42,8 +44,13 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    # First, so every later line in the request carries the request id and the
+    # access line measures the whole request.
+    "apps.common.middleware.RequestIdMiddleware",
     "django.middleware.security.SecurityMiddleware",
-    "whitenoise.middleware.WhiteNoiseMiddleware",
+    # WhiteNoise is added by prod.py only. In development Django's staticfiles
+    # app serves assets, and WhiteNoise would just warn about a STATIC_ROOT
+    # that has not been collected yet.
     "django.contrib.sessions.middleware.SessionMiddleware",
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
@@ -199,3 +206,21 @@ OVERSEE_USE_PROXY_FILE_SERVING = env.bool("OVERSEE_USE_PROXY_FILE_SERVING", defa
 
 # Operational alerts: refresh-token reuse, disk pressure, failed retention runs.
 OVERSEE_ADMIN_ALERT_EMAILS = env.list("OVERSEE_ADMIN_ALERT_EMAILS", default=[])
+
+# ---------------------------------------------------------------------------
+# Logging
+#
+# JSON by default so lines are machine-readable; "console" is friendlier when
+# reading them by eye during development. MEDIA_ROOT is passed in as a path to
+# redact, because NFR-8 forbids writing an image path to a log.
+# ---------------------------------------------------------------------------
+OVERSEE_LOG_FORMAT = env.str("OVERSEE_LOG_FORMAT", default="json")
+OVERSEE_LOG_LEVEL = env.str("OVERSEE_LOG_LEVEL", default="INFO")
+
+LOGGING = logging_config(
+    log_format=OVERSEE_LOG_FORMAT,
+    level=OVERSEE_LOG_LEVEL,
+    path_prefixes=[str(MEDIA_ROOT)],
+)
+
+configure_structlog(path_prefixes=[str(MEDIA_ROOT)])

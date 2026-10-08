@@ -10,6 +10,12 @@ from __future__ import annotations
 from django.contrib import admin
 from django.urls import path
 
+from apps.common import views as common_views
+
 urlpatterns = [
     path("admin/", admin.site.urls),
+    # Unauthenticated on purpose: the reverse proxy and the container runtime
+    # poll these before a session exists.
+    path("healthz", common_views.healthz, name="healthz"),
+    path("readyz", common_views.readyz, name="readyz"),
 ]

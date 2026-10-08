@@ -45,6 +45,15 @@ CSRF_COOKIE_SECURE = True
 CSRF_COOKIE_HTTPONLY = False
 X_FRAME_OPTIONS = "DENY"
 
+# WhiteNoise serves the collected admin and SPA assets, immediately after
+# SecurityMiddleware so redirects and HSTS still apply to them.
+_security_index = MIDDLEWARE.index("django.middleware.security.SecurityMiddleware")
+MIDDLEWARE = [
+    *MIDDLEWARE[: _security_index + 1],
+    "whitenoise.middleware.WhiteNoiseMiddleware",
+    *MIDDLEWARE[_security_index + 1 :],
+]
+
 # Hashed, compressed static assets for the built SPA.
 STORAGES = {
     "default": {
