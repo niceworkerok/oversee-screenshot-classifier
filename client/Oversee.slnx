@@ -1,0 +1,6 @@
+<Solution>
+  <Project Path="Oversee.Agent.Tests/Oversee.Agent.Tests.csproj" />
+  <Project Path="Oversee.Agent/Oversee.Agent.csproj" />
+  <Project Path="Oversee.Api/Oversee.Api.csproj" />
+  <Project Path="Oversee.Core/Oversee.Core.csproj" />
+</Solution>

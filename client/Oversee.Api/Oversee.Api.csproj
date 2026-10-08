@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The typed HTTP client for the Oversee server.
+
+    Its contents are generated from the server's OpenAPI schema and are not
+    hand-written (specs/constitution.md P6). Generation arrives with the
+    contract pipeline; until then this project is deliberately empty.
+
+    Plain net10.0, with no Windows dependency, because it is only HTTP.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+  </PropertyGroup>
+
+</Project>

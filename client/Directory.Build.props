@@ -1,0 +1,20 @@
+<Project>
+
+  <!--
+    Settings shared by every project in the agent solution.
+
+    TreatWarningsAsErrors is on deliberately. The compiler's nullable warnings
+    are the main reason: this code handles screen captures that must not be
+    lost, and a silently ignored "possible null reference" is exactly the kind
+    of warning that becomes a dropped upload at three in the morning.
+  -->
+  <PropertyGroup>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <Deterministic>true</Deterministic>
+  </PropertyGroup>
+
+</Project>
