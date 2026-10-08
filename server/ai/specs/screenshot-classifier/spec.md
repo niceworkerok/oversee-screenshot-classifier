@@ -123,6 +123,14 @@ Rules:
    **Decided:** `news` is merged into `web`, because news screens are rare. The other categories stay as
    they are, so v1 has six: `code`, `doc`, `chat`, `email`, `web`, `other`.
 2. Where do the labeled screenshots for the eval set come from? Who labels them?
+   **Decided:** we make them ourselves. Team members take about 25 screenshots per category (about 150 in
+   total) on their own work machines, using test email and chat accounts so no real messages or names
+   appear. The person who takes a screenshot labels it by saving it in `eval/data/<category>/`, and a second
+   person checks the folders. Screens with two things on them are labeled by what covers most of the
+   screen. The set should mix apps, light and dark themes, screen sizes, full and half-screen windows, and
+   some hard cases (for example a doc page full of code). The set stays out of git. Real screenshots from the
+   monitoring app may be added later, only with the workers' consent and after a privacy check. Public
+   screenshot datasets are not used, because they are mostly phone or web-only screens.
 3. Will the Django app call this inside the web request, or in a background worker (Celery/RQ)?
    **Decided:** a background worker, built as a simple loop that reads unclassified screenshots from the
    database. No Celery and no task broker in the PoC. The loop sits behind a named interface so it can be
