@@ -12,17 +12,14 @@ Related: [spec.md](spec.md) · [tasks.md](tasks.md)
 | B. Zero-shot image-text (CLIP) | `openai/clip-vit-large-patch14` | Very little | ~0.2–0.5 s | ~1.7 GB | No | Older; squashes image to a 224px square, so text is lost |
 | C. Vision-language model (VLM) | `Qwen/Qwen2.5-VL-3B-Instruct`, `HuggingFaceTB/SmolVLM2-2.2B-Instruct` | Yes, well | 5–30 s on CPU | 4–8 GB | No | Smart, but too slow on CPU; scores are guesses, not stable |
 | D. OCR + text classifier | `microsoft/Florence-2-base` (OCR) + `facebook/bart-large-mnli` | Yes | 2–5 s | ~2 GB | No | Strong on text, weak on screens with little text; two models |
-| **E. SigLIP 2 features + small trained head** | same as A | A little | same as A | same + a few KB | Yes, a few hundred labeled shots | Best accuracy for our real screenshots; still fast |
 
 ### 1.2 Decision
 
 - **v1 = Option A** (SigLIP 2 NaFlex, zero-shot). No training, fast on CPU, and the scores are real probabilities.
-- **v2 = Option E** (same model, plus a small trained head). We train it once we have labeled screenshots. This fixes most mix-ups like `doc` vs `web` vs `code`.
-- **v3 (only if needed) = A/E + OCR text features.** We add this only if v2 misses the accuracy target.
 
 Why **NaFlex**: normal vision models resize every image to a small square (for example 224x224). A 1920x1080 screenshot then becomes blurry and squashed, and the text is gone. NaFlex keeps the aspect ratio and uses a flexible number of patches (`max_num_patches`), so more of the screen layout and text survives. The SigLIP 2 paper reports that NaFlex helps most on document- and OCR-like images, which is what we have.
 
-Why **not a VLM** now: on CPU it is 10–50x slower than SigLIP, and it "writes" numbers instead of computing probabilities. We keep it as a possible future backend (see section 9).
+Why **not a VLM** now: on CPU it is 10–50x slower than SigLIP, and it "writes" numbers instead of computing probabilities.
 
 ## 2. How zero-shot scoring works (short lesson)
 
@@ -104,7 +101,6 @@ screen_classifier/
     __init__.py
     base.py              # Backend protocol
     siglip_zero_shot.py  # v1
-    siglip_probe.py      # v2 (trained head)
 tests/
   test_image_io.py
   test_config.py
@@ -114,7 +110,6 @@ eval/
   data/<category>/*.png  # labeled screenshots (NOT in git if private)
   evaluate.py            # accuracy, confusion matrix, per-class report
   benchmark.py           # latency p50/p95, memory
-  train_probe.py         # v2: train the head
 pyproject.toml
 README.md                # install + Django integration guide
 ```
@@ -127,11 +122,10 @@ README.md                # install + Django integration guide
 @dataclass(frozen=True)
 class ClassifierConfig:
     model_id: str = "google/siglip2-base-patch16-naflex"
-    backend: str = "siglip_zero_shot"         # or "siglip_probe"
+    backend: str = "siglip_zero_shot"
     categories: dict[str, list[str]] = ...    # key -> prompts, ordered
     max_num_patches: int = 576                # NaFlex resolution budget (256 = fast, 1024 = sharper)
     temperature: float = 1.0
-    probe_path: str | None = None             # v2 only: path to .npz head
     torch_threads: int | None = None          # None = torch default
     revision: str | None = None               # pin HF model commit for reproducible results
 ```
@@ -169,15 +163,7 @@ Every backend returns probabilities. `ScreenClassifier` only formats them, so it
   - Under `torch.inference_mode()`: `img = model.get_image_features(**inputs)`, then L2-normalize.
   - `logits = scale * img @ cat_vecs.T` → `softmax(logits / T, dim=-1)` → numpy.
 
-### 4.5 `SiglipProbeBackend` (v2)
-
-- Uses the same image vector as v1 (no text encoder needed at runtime).
-- Head = multinomial logistic regression: `probs = softmax(img_vec @ W + b)`.
-- `W` `[D, C]`, `b` `[C]`, and the category order are saved in an **`.npz`** file. We do not use pickle or joblib, because loading those can run code.
-- Trained by `eval/train_probe.py` with scikit-learn `LogisticRegression` on embeddings of the labeled screenshots. Only `W` and `b` are exported.
-- Optional: start the head from the zero-shot `cat_vecs` so it works with very little data.
-
-### 4.6 `ScreenClassifier` (`classifier.py`)
+### 4.5 `ScreenClassifier` (`classifier.py`)
 
 ```python
 class ScreenClassifier:
@@ -191,7 +177,7 @@ class ScreenClassifier:
 - Inference runs under a second lock. PyTorch already uses all cores for one call, so running calls in parallel threads only fights for the same CPU. This keeps CPU use predictable and makes the class safe across threads (FR-7). To scale, use more **processes**, not threads.
 - Builds the result dict: rounds to 4 decimals, then fixes rounding so the sum is exactly 1.0 by adding the difference to the top score. Also sets `top`.
 
-### 4.7 Module-level API (`__init__.py`)
+### 4.6 Module-level API (`__init__.py`)
 
 ```python
 from screen_classifier import classify, classify_batch, warmup
@@ -204,38 +190,135 @@ result = classify("shot.png")        # uses a process-wide default ScreenClassif
 
 ## 5. Django integration (for the co-worker)
 
-The module has **no Django dependency**. Recommended pattern:
+The module has **no Django dependency**. The pattern below lives in the Django app, not in this module.
 
-**Run it in a background worker, not inside the HTTP request.** Model inference takes CPU time and RAM. A Celery/RQ worker keeps web requests fast.
+**Run it in a background worker, not inside the HTTP request.** Model inference takes CPU time and RAM. A separate worker keeps uploads fast, and only the worker loads the model.
+
+**Decision (spec §10, question 3): a simple database worker loop, no Celery.** The PoC has no task broker
+(no Redis or RabbitMQ). Instead, the `Screenshot` table itself is the job list. The upload view saves the
+screenshot with `classify_status="pending"` and returns at once. A separate worker process picks up pending
+rows, classifies them, and saves the scores.
+
+This is a PoC shortcut, so it sits behind a named interface, `ClassificationQueue`. The worker only talks to
+that interface. To move to Celery (or another queue) later, write a new implementation and change nothing
+else. The shortcut must also be listed in section 12 of the main `specs/design.md`.
+
+### 5.1 Model fields
+
+The `Screenshot` model needs these fields for the worker:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `classify_status` | `CharField`, default `"pending"`, indexed | `pending`, `running`, `done`, or `failed` |
+| `classify_attempts` | `PositiveSmallIntegerField`, default `0` | How many times the worker has tried |
+| `classify_error` | `TextField`, blank | Last error message, if any |
+| `category_scores` | `JSONField`, null | The `scores` dict from `classify()` |
+| `top_category` | `CharField`, blank | The `top` value from `classify()` |
+
+### 5.2 The queue interface
 
 ```python
-# monitoring/tasks.py
-from celery import shared_task
-from celery.signals import worker_process_init
-import screen_classifier
+# monitoring/classification_queue.py
+from typing import Protocol
 
-@worker_process_init.connect
-def _load_model(**_):
-    screen_classifier.warmup()          # load once per worker process
+MAX_ATTEMPTS = 3
 
-@shared_task
-def classify_screenshot(screenshot_id: int):
-    shot = Screenshot.objects.get(pk=screenshot_id)
-    with shot.image.open("rb") as f:
-        result = screen_classifier.classify(f.read())
-    shot.category_scores = result["scores"]   # JSONField
-    shot.top_category = result["top"]
-    shot.save(update_fields=["category_scores", "top_category"])
+class ClassificationQueue(Protocol):
+    def reset_stale(self) -> None: ...                    # running -> pending, after a crash
+    def claim_next(self) -> "Screenshot | None": ...      # take one pending screenshot
+    def mark_done(self, shot, result: dict) -> None: ...
+    def mark_failed(self, shot, error: str) -> None: ...
+
+
+class DatabaseClassificationQueue:
+    """PoC shortcut: uses the Screenshot table as the job list (no broker)."""
+
+    def reset_stale(self):
+        Screenshot.objects.filter(classify_status="running").update(classify_status="pending")
+
+    def claim_next(self):
+        while True:
+            shot = Screenshot.objects.filter(classify_status="pending").order_by("id").first()
+            if shot is None:
+                return None
+            # Only one worker can win this update, so a screenshot is never classified twice.
+            won = Screenshot.objects.filter(pk=shot.pk, classify_status="pending").update(
+                classify_status="running"
+            )
+            if won:
+                return shot
+
+    def mark_done(self, shot, result):
+        shot.category_scores = result["scores"]
+        shot.top_category = result["top"]
+        shot.classify_status = "done"
+        shot.classify_error = ""
+        shot.save(update_fields=["category_scores", "top_category", "classify_status", "classify_error"])
+
+    def mark_failed(self, shot, error):
+        shot.classify_attempts += 1
+        shot.classify_error = error
+        shot.classify_status = "pending" if shot.classify_attempts < MAX_ATTEMPTS else "failed"
+        shot.save(update_fields=["classify_attempts", "classify_error", "classify_status"])
 ```
 
-Notes for deployment:
+### 5.3 The worker loop
 
-- **Each process loads its own copy of the model (~1.5 GB).** Plan RAM as `workers × 1.5 GB`. Start with Celery `--concurrency=1` or `2` per machine, and give each worker `torch_threads = cores / workers`.
-- Do **not** load the model in the gunicorn master with `--preload`. After a fork, PyTorch's thread pool can hang. Load it in the worker process (as above).
+The worker is a Django management command, run as its own process: `python manage.py classify_worker`.
+
+```python
+# monitoring/management/commands/classify_worker.py
+import time
+
+from django.core.management.base import BaseCommand
+
+import screen_classifier
+from monitoring.classification_queue import DatabaseClassificationQueue
+
+POLL_SECONDS = 2
+
+class Command(BaseCommand):
+    help = "Classify pending screenshots, one at a time."
+
+    def handle(self, *args, **options):
+        screen_classifier.warmup()                  # load the model once, before the loop
+        queue = DatabaseClassificationQueue()
+        queue.reset_stale()                         # rows left "running" by a crashed worker
+
+        while True:
+            shot = queue.claim_next()
+            if shot is None:
+                time.sleep(POLL_SECONDS)            # nothing to do; check again soon
+                continue
+            try:
+                with shot.image.open("rb") as f:
+                    result = screen_classifier.classify(f.read())
+            except screen_classifier.ScreenClassifierError as e:
+                queue.mark_failed(shot, str(e))
+            else:
+                queue.mark_done(shot, result)
+```
+
+How it behaves:
+
+- A new upload waits at most about `POLL_SECONDS` plus one classification (~0.5 s) before it has scores.
+- A screenshot that fails is tried again, up to `MAX_ATTEMPTS` times. After that it stays `failed` with the error saved, so a person can look at it.
+- Errors that are not `ScreenClassifierError` (for example, the database is down) are not caught. The process stops, and the process manager restarts it.
+- `reset_stale()` at start-up is only safe with **one** worker process, because it would also reset rows that another live worker is working on. Run one worker in the PoC.
+
+### 5.4 Notes for deployment
+
+- **The worker process loads its own copy of the model (~1.5 GB).** Web processes never load it. Run one worker per machine, and set `torch_threads` to the number of CPU cores.
+- Keep the worker running with the process manager you already use (for example systemd, supervisor, or a Windows service), with restart on failure.
+- Do **not** call `classify()` inside a web view. That would load the model in every gunicorn worker and add about 0.5 s to each upload.
 - Download the model during the build or deploy step (`python -m screen_classifier --download`), then run with `HF_HUB_OFFLINE=1` (NFR-4). Set `HF_HOME` to a persistent path.
 - Use the CPU-only PyTorch wheel (`--index-url https://download.pytorch.org/whl/cpu`). It is much smaller than the CUDA build.
 
-If a worker is not possible, calling `classify()` inside a view works, but it adds about 0.5 s to the request and the model must be loaded in each gunicorn worker.
+### 5.5 Moving to Celery later
+
+Write a `CeleryClassificationQueue` (or replace the loop with a Celery task) that keeps the same steps: load the
+model once per worker process, classify, then mark the screenshot done or failed. This needs a broker such as
+Redis, so the main `specs/design.md` section 12 must be updated at the same time.
 
 ## 6. Performance plan (CPU)
 
@@ -251,7 +334,6 @@ If a worker is not possible, calling `classify()` inside a view works, but it ad
 | Not an image / broken / empty | `InvalidImageError` (subclass of `ScreenClassifierError`) |
 | Bad config | `ConfigError` at load time |
 | Model not in cache and offline | `ScreenClassifierError` with a clear message on how to download |
-| Probe file category order ≠ config | `ConfigError` |
 
 The module never catches and hides errors silently. The Django task decides whether to retry or mark the screenshot as failed.
 
@@ -260,21 +342,13 @@ The module never catches and hides errors silently. The Django task decides whet
 - **Eval set:** `eval/data/<category>/*.png`, with ≥ 20 (better 50+) real screenshots per category from the monitoring app. Labeled by a person. Keep it private, and do not commit customer screenshots.
 - `eval/evaluate.py` reports top-1 accuracy, per-class precision/recall, a confusion matrix, and the mean score of the true class.
 - **Tuning loop for v1:** change prompts, then re-run evaluate, then look at the confusion matrix. Tune `temperature` by minimizing log-loss on the eval set (a simple grid search over 0.25–4).
-- **v2:** split the data 80/20 (stratified), train the probe, and report on the 20%. Ship v2 only if it beats v1 on the same split.
 
-## 9. Future backends (out of scope for v1)
-
-- **OCR fusion (v3):** run OCR (for example Florence-2 `<OCR>` task), embed the text with a small sentence model, concatenate it with the image vector, and feed the result into the probe. This costs about +1–3 s on CPU per image.
-- **VLM backend:** `Qwen2.5-VL-3B` or similar, reading token probabilities for each category name. Only worth it if we get a GPU.
-
-Both fit the `Backend` interface without API changes.
-
-## 10. Risks
+## 9. Risks
 
 | Risk | Mitigation |
 |---|---|
-| Zero-shot mixes up `doc` / `web` / `news` | Prompt tuning; then v2 probe |
-| Category list changes later | Config-driven; v2 needs a retrain only for the head (minutes) |
+| Zero-shot mixes up `doc` / `web` / `news` | Prompt tuning |
+| Category list changes later | Config-driven; only the config file changes |
 | RAM use with many workers | Few worker processes; more threads per process |
 | HF model updated upstream changes results | Pin `revision` to a commit hash (NFR-7) |
 | Very tall or ultra-wide screenshots | NaFlex keeps aspect ratio; patch budget caps the cost |

@@ -54,16 +54,6 @@ Do them in order inside each phase. Tasks marked (P) can run in parallel with th
 - [ ] **T-17 Release v0.1.0.** Tag it and build the wheel (or share it as a git dependency).
   Done: the co-worker installs it with one `pip install` command.
 
-## Phase 5 — v2 trained head (after v1 is in use)
-
-- [ ] **T-18 More labeled data.** Grow to 100+ screenshots per category, ideally from real app traffic.
-- [ ] **T-19 Probe training.** `eval/train_probe.py`: extract SigLIP image vectors, train `LogisticRegression`, and export `W`, `b` and the category order to `.npz`.
-  Done: on a held-out 20%, it beats v1 accuracy. Target ≥ 90%.
-- [ ] **T-20 Probe backend.** `backends/siglip_probe.py` per design §4.5, chosen with `backend: siglip_probe` in config.
-  Done: tests pass; the category-order mismatch raises `ConfigError`; the public API is unchanged.
-- [ ] **T-21 Release v0.2.0** with the probe file and updated `eval/RESULTS.md`.
-
 ## Later / only if needed
 
-- [ ] **T-22 Speed-up:** int8 dynamic quantization or ONNX Runtime, if NFR-1 is missed.
-- [ ] **T-23 OCR fusion backend (v3):** if v2 is below target on text-heavy classes.
+- [ ] **T-18 Speed-up:** int8 dynamic quantization or ONNX Runtime, if NFR-1 is missed.

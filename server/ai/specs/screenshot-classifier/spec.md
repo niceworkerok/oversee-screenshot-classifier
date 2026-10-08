@@ -42,7 +42,7 @@ This means: the screen is mainly a technical doc, with some code on it.
 - NSFW detection.
 - Game detection.
 - Reading or storing the text on the screen (no OCR in v1).
-- Training a model in v1. Training comes in v2 (see design.md).
+- Training a model.
 - Any web server, queue, or database. The Django app owns those.
 
 ## 4. Categories (v1 default)
@@ -99,7 +99,7 @@ Rules:
 - **FR-6** Bad input (not an image, empty bytes, broken file) raises a clear `InvalidImageError`. It must not crash the process.
 - **FR-7** Safe to call from many threads in one process (Django with threads or gunicorn `--threads`).
 - **FR-8** A CLI for quick manual tests: `python -m screen_classifier path/to/shot.png` prints the JSON.
-- **FR-9** The scoring backend is swappable (zero-shot now, trained head in v2, OCR fusion in v3) behind one interface.
+- **FR-9** The scoring backend sits behind one interface, so it can be swapped later without changing the public API.
 
 ## 8. Non-functional requirements
 
@@ -114,7 +114,6 @@ Rules:
 ## 9. Acceptance criteria
 
 - **AC-1** On the labeled eval set (≥ 20 screenshots per category), **top-1 accuracy ≥ 75%** for v1 zero-shot.
-  Target for v2 (trained head): ≥ 90%.
 - **AC-2** Every output passes the JSON schema in section 6 (unit test).
 - **AC-3** NFR-1 latency is met in a benchmark script on the target server.
 - **AC-4** The module runs with `HF_HUB_OFFLINE=1` after a warm cache.
@@ -124,5 +123,8 @@ Rules:
 
 1. Is the category list in section 4 right? Should any be merged (for example `news` into `web`) or split (for example `spreadsheet`, `slides`, `video`)?
 2. Where do the labeled screenshots for the eval set come from? Who labels them?
-3. Will the Django app call this inside the web request, or in a background worker (Celery/RQ)? The design recommends a worker.
+3. Will the Django app call this inside the web request, or in a background worker (Celery/RQ)?
+   **Decided:** a background worker, built as a simple loop that reads unclassified screenshots from the
+   database. No Celery and no task broker in the PoC. The loop sits behind a named interface so it can be
+   swapped for Celery later. See design.md section 5.
 4. Do we need per-monitor or cropped-region scoring, or only the full screenshot?
