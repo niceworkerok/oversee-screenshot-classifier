@@ -47,7 +47,7 @@ Do them in order inside each phase. Tasks marked (P) can run in parallel with th
 
 ## Phase 4 — Hand-off to Django
 
-- [ ] **T-15 Integration guide.** README section with the Celery example, RAM planning, CPU torch install, offline model download, and the gunicorn `--preload` warning (design §5).
+- [ ] **T-15 Integration guide.** README section with the database worker loop example (`ClassificationQueue`, `DatabaseClassificationQueue`, and the `classify_worker` command), the `Screenshot` fields it needs, RAM planning, CPU torch install, offline model download, and the warning not to call `classify()` inside a web view (design §5).
   Done: the co-worker follows it in a test Django project without asking questions. Covers AC-5.
 - [ ] **T-16 Pin model revision.** Set `revision` to the tested HF commit hash in the default config.
   Done: the hash is in the config and noted in `eval/RESULTS.md`. Covers NFR-7.
