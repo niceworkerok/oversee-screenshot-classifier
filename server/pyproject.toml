@@ -77,13 +77,11 @@ known-first-party = ["apps", "oversee"]
 
 # ---------------------------------------------------------------------------
 # mypy
-#
-# The django-stubs plugin needs a real settings module, so it is enabled in the
-# next step once oversee.settings exists. Until then mypy runs plugin-free.
 # ---------------------------------------------------------------------------
 [tool.mypy]
 python_version = "3.12"
-files = ["tests"]
+files = ["apps", "oversee", "tests"]
+plugins = ["mypy_django_plugin.main", "mypy_drf_plugin.main"]
 check_untyped_defs = true
 no_implicit_optional = true
 warn_redundant_casts = true
@@ -104,15 +102,28 @@ disallow_untyped_calls = true
 module = ["*.migrations.*"]
 ignore_errors = true
 
+# Settings modules use star imports between environments, which mypy cannot
+# follow and which ruff is already configured to allow.
+[[tool.mypy.overrides]]
+module = ["oversee.settings.*"]
+ignore_errors = true
+
+# django-axes ships no py.typed marker, so the Django plugin cannot resolve its
+# models when it walks INSTALLED_APPS.
+[[tool.mypy.overrides]]
+module = ["axes.*"]
+ignore_missing_imports = true
+
+[tool.django-stubs]
+django_settings_module = "oversee.settings.dev"
+
 # ---------------------------------------------------------------------------
 # pytest
-#
-# DJANGO_SETTINGS_MODULE is added in the next step, when the settings package
-# exists. pytest-django stays dormant until then.
 # ---------------------------------------------------------------------------
 [tool.pytest.ini_options]
 minversion = "8.0"
 testpaths = ["tests"]
+DJANGO_SETTINGS_MODULE = "oversee.settings.dev"
 addopts = "-ra --strict-markers --strict-config"
 markers = [
     "integration: exercises several components together; slower",
