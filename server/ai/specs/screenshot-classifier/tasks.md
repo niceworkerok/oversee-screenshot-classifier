@@ -7,8 +7,8 @@ Do them in order inside each phase. Tasks marked (P) can run in parallel with th
 
 ## Phase 0 — Decisions
 
-- [ ] **T-01 Confirm categories.** Review spec §4 and answer the open questions in spec §10.
-  Done: the category list and the worker-vs-request choice are written into spec.md.
+- [x] **T-01 Confirm categories.** Review spec §4 and answer the open questions in spec §10.
+  Done: the category list and the worker-vs-request choice are written into spec.md (spec §10).
 - [ ] **T-02 Collect eval screenshots.** (P) Take about 25 screenshots per category (at least 20) on team work machines, using test email and chat accounts, as decided in spec §10 question 2. Save each one in `eval/data/<category>/`; a second person checks the folders. Keep the set out of git.
   Done: folder is filled; a count per category is noted in `eval/README.md`. Covers AC-1.
 
@@ -19,7 +19,7 @@ Do them in order inside each phase. Tasks marked (P) can run in parallel with th
 - [ ] **T-04 Errors + config.** `errors.py`, `config.py`, `default_config.yaml` with the prompts in design §2.1. Includes validation rules from design §4.1.
   Done: unit tests for valid config, missing `other`, empty prompts, bad temperature. Covers FR-4, FR-5.
 - [ ] **T-05 Image loading.** `image_io.load_image` per design §4.2.
-  Done: tests for path, bytes, PIL input, RGBA→RGB, broken bytes, empty bytes, and oversized image. Covers FR-6, NFR-6.
+  Done: tests for path, bytes, `BytesIO`, PIL input, RGBA→RGB, broken bytes, empty bytes, and oversized image. Covers FR-6, NFR-6.
 
 ## Phase 2 — v1 zero-shot
 
@@ -27,6 +27,9 @@ Do them in order inside each phase. Tasks marked (P) can run in parallel with th
   Done: the protocol is defined; the fake returns fixed probabilities. Covers FR-9.
 - [ ] **T-07 SigLIP zero-shot backend.** `backends/siglip_zero_shot.py` per design §4.4 (prompt ensemble, cached category vectors, NaFlex `max_num_patches`, temperature softmax).
   Done: a slow test on 2–3 sample images gives rows that sum to 1, with the expected top category. Covers FR-1, FR-5.
+  The sample images are drawn by the test itself with Pillow (for example, monospaced code text on a dark
+  background for `code`, and a plain single-color screen for `other`). No real screenshot is committed to git,
+  and the eval set is not used, because it stays out of git (spec §10 question 2, NFR-6).
 - [ ] **T-08 ScreenClassifier.** Lazy load with a lock, inference lock, `classify`, `classify_batch`, `warmup`, result formatting with an exact sum of 1.0.
   Done: tests with `FakeBackend` check the JSON shape, rounding, the sum, `top`, and a 10-thread concurrent call. Covers FR-1, FR-2, FR-3, FR-7, AC-2.
 - [ ] **T-09 Module API + env config.** `classify / classify_batch / warmup` in `__init__.py`; `SCREEN_CLASSIFIER_CONFIG` env var.
@@ -48,7 +51,8 @@ Do them in order inside each phase. Tasks marked (P) can run in parallel with th
 ## Phase 4 — Hand-off to Django
 
 - [ ] **T-15 Worker loop.** In the Django app, per design §5: the `Screenshot` fields (§5.1), `ClassificationQueue` and `DatabaseClassificationQueue` with `SELECT ... FOR UPDATE SKIP LOCKED` (§5.2), and the `classify_worker` management command (§5.3). Runs on PostgreSQL.
-  Done: tests on PostgreSQL, with a fake `classify()`, check that a pending screenshot becomes `done` with scores and `top`; that an `InvalidImageError` is retried and becomes `failed` after `MAX_ATTEMPTS`; that `reset_stale()` turns `running` back into `pending`; and that two claims at the same time never take the same screenshot. Covers spec §10 question 3.
+  Needs first: the Django app with its `Screenshot` model, from the main `specs/tasks.md`. This task cannot start before that exists.
+  Done: tests on PostgreSQL, with a fake `classify()`, check that a pending screenshot becomes `done` with scores and `top`; that an `InvalidImageError` is retried and becomes `failed` after `MAX_ATTEMPTS`; that an unexpected error (for example, a missing image file) is also counted as a failed attempt and does not stop the worker; that `reset_stale()` turns `running` back into `pending`, but turns it into `failed` when it has already used `MAX_ATTEMPTS`; and that two claims at the same time never take the same screenshot. Covers spec §10 question 3.
 - [ ] **T-16 Integration guide.** README section with the database worker loop example (`ClassificationQueue`, `DatabaseClassificationQueue`, and the `classify_worker` command), the `Screenshot` fields it needs, RAM planning, CPU torch install, offline model download, and the warning not to call `classify()` inside a web view (design §5).
   Done: the co-worker follows it in a test Django project without asking questions. Covers AC-5.
 - [ ] **T-17 Pin model revision.** Set `revision` to the tested HF commit hash in the default config.

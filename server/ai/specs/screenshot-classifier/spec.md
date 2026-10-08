@@ -64,6 +64,7 @@ The main function accepts any of:
 
 - a file path (`str` or `pathlib.Path`)
 - raw bytes (for example, from a Django `UploadedFile` or a database blob)
+- a binary file-like object such as `io.BytesIO`
 - a `PIL.Image.Image`
 
 Supported formats: PNG, JPEG, WEBP, BMP.

@@ -217,7 +217,7 @@ The `Screenshot` model needs these fields for the worker:
 | Field | Type | Meaning |
 |---|---|---|
 | `classify_status` | `CharField`, default `"pending"`, indexed | `pending`, `running`, `done`, or `failed` |
-| `classify_attempts` | `PositiveSmallIntegerField`, default `0` | How many times the worker has tried |
+| `classify_attempts` | `PositiveSmallIntegerField`, default `0` | How many times the worker has started on it (counted when claimed) |
 | `classify_error` | `TextField`, blank | Last error message, if any |
 | `category_scores` | `JSONField`, null | The `scores` dict from `classify()` |
 | `top_category` | `CharField`, blank | The `top` value from `classify()` |
@@ -233,8 +233,8 @@ from django.db import transaction
 MAX_ATTEMPTS = 3
 
 class ClassificationQueue(Protocol):
-    def reset_stale(self) -> None: ...                    # running -> pending, after a crash
-    def claim_next(self) -> "Screenshot | None": ...      # take one pending screenshot
+    def reset_stale(self) -> None: ...                    # running -> pending (or failed), after a crash
+    def claim_next(self) -> "Screenshot | None": ...      # take one pending screenshot, count the attempt
     def mark_done(self, shot, result: dict) -> None: ...
     def mark_failed(self, shot, error: str) -> None: ...
 
@@ -243,7 +243,13 @@ class DatabaseClassificationQueue:
     """PoC shortcut: uses the Screenshot table as the job list (no broker)."""
 
     def reset_stale(self):
-        Screenshot.objects.filter(classify_status="running").update(classify_status="pending")
+        # The attempt was already counted in claim_next, so a screenshot that keeps crashing the
+        # worker (for example, killed for using too much memory) stops after MAX_ATTEMPTS.
+        running = Screenshot.objects.filter(classify_status="running")
+        running.filter(classify_attempts__gte=MAX_ATTEMPTS).update(
+            classify_status="failed", classify_error="worker stopped while classifying"
+        )
+        running.update(classify_status="pending")
 
     def claim_next(self):
         # FOR UPDATE SKIP LOCKED (PostgreSQL): a row another worker is taking is skipped, not waited on,
@@ -258,7 +264,8 @@ class DatabaseClassificationQueue:
             if shot is None:
                 return None
             shot.classify_status = "running"
-            shot.save(update_fields=["classify_status"])
+            shot.classify_attempts += 1
+            shot.save(update_fields=["classify_status", "classify_attempts"])
             return shot
 
     def mark_done(self, shot, result):
@@ -269,10 +276,9 @@ class DatabaseClassificationQueue:
         shot.save(update_fields=["category_scores", "top_category", "classify_status", "classify_error"])
 
     def mark_failed(self, shot, error):
-        shot.classify_attempts += 1
         shot.classify_error = error
         shot.classify_status = "pending" if shot.classify_attempts < MAX_ATTEMPTS else "failed"
-        shot.save(update_fields=["classify_attempts", "classify_error", "classify_status"])
+        shot.save(update_fields=["classify_error", "classify_status"])
 ```
 
 ### 5.3 The worker loop
@@ -281,6 +287,7 @@ The worker is a Django management command, run as its own process: `python manag
 
 ```python
 # monitoring/management/commands/classify_worker.py
+import logging
 import time
 
 from django.core.management.base import BaseCommand
@@ -290,6 +297,8 @@ import screen_classifier
 from monitoring.classification_queue import DatabaseClassificationQueue
 
 POLL_SECONDS = 2
+
+logger = logging.getLogger(__name__)
 
 class Command(BaseCommand):
     help = "Classify pending screenshots, one at a time."
@@ -309,7 +318,10 @@ class Command(BaseCommand):
                 with shot.image.open("rb") as f:
                     result = screen_classifier.classify(f.read())
             except screen_classifier.ScreenClassifierError as e:
-                queue.mark_failed(shot, str(e))
+                queue.mark_failed(shot, str(e))     # expected: bad image, model not downloaded
+            except Exception as e:                  # unexpected: missing file, storage or torch error
+                logger.exception("classifying screenshot %s failed", shot.pk)
+                queue.mark_failed(shot, f"{type(e).__name__}: {e}")
             else:
                 queue.mark_done(shot, result)
 ```
@@ -318,7 +330,15 @@ How it behaves:
 
 - A new upload waits at most about `POLL_SECONDS` plus one classification (~0.5 s) before it has scores.
 - A screenshot that fails is tried again, up to `MAX_ATTEMPTS` times. After that it stays `failed` with the error saved, so a person can look at it.
-- Errors that are not `ScreenClassifierError` (for example, the database is down) are not caught. The process stops, and the process manager restarts it.
+- One bad screenshot must never stop the worker. Any error from reading the file or classifying it (for
+  example, a missing file or a torch error on a strange image) is caught and counted as a failed attempt.
+  Unexpected errors are also logged with their stack trace. The `try` block holds no database calls on
+  purpose.
+- Database errors happen outside the `try` block (in `claim_next`, `mark_done`, `mark_failed`), so they are
+  not caught. The process stops, and the process manager restarts it.
+- The attempt is counted when the screenshot is claimed, not when it fails. So if a screenshot kills the
+  whole process (for example, out of memory), the restart does not loop forever: `reset_stale()` marks it
+  `failed` once it has used up `MAX_ATTEMPTS`.
 - The worker is a long-running process. Django normally closes database connections at the end of each web request, but a worker has no requests, so `close_old_connections()` runs on every loop. It replaces a connection that PostgreSQL has closed (for example after a database restart) instead of failing on it.
 - `reset_stale()` at start-up is only safe with **one** worker process, because it would also reset rows that another live worker is working on. Run one worker in the PoC. `SKIP LOCKED` already makes claiming safe for several workers; only `reset_stale()` would need to change (for example, reset only rows that have been `running` for more than a few minutes).
 
