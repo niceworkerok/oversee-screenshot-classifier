@@ -68,11 +68,10 @@ categories:
   email:
     - "a screenshot of an email inbox"
     - "a screenshot of an email being read or written in Gmail or Outlook"
-  news:
-    - "a screenshot of a news article"
-    - "a screenshot of a news website front page with headlines"
   web:
     - "a screenshot of a website"
+    - "a screenshot of a news article"
+    - "a screenshot of a news website front page with headlines"
     - "a screenshot of an online shopping page"
     - "a screenshot of search engine results"
     - "a screenshot of a web dashboard with charts"
@@ -347,7 +346,7 @@ The module never catches and hides errors silently. The Django task decides whet
 
 | Risk | Mitigation |
 |---|---|
-| Zero-shot mixes up `doc` / `web` / `news` | Prompt tuning |
+| Zero-shot mixes up `doc` / `web` | Prompt tuning |
 | Category list changes later | Config-driven; only the config file changes |
 | RAM use with many workers | Few worker processes; more threads per process |
 | HF model updated upstream changes results | Pin `revision` to a commit hash (NFR-7) |

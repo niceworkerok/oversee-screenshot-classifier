@@ -19,8 +19,7 @@ Example:
     "doc": 0.60,
     "chat": 0.05,
     "email": 0.00,
-    "news": 0.05,
-    "web": 0.08,
+    "web": 0.13,
     "other": 0.02
   },
   "top": "doc"
@@ -53,8 +52,7 @@ This means: the screen is mainly a technical doc, with some code on it.
 | `doc`    | Technical docs: API reference, README, wiki, manual, tutorial        |
 | `chat`   | Text chat: Slack, Teams, Discord, WhatsApp, ChatGPT-style chat       |
 | `email`  | Email client or webmail                                              |
-| `news`   | News article or news front page                                      |
-| `web`    | Other general websites: shopping, search results, dashboards, social media, etc. |
+| `web`    | Other general websites: news, shopping, search results, dashboards, social media, etc. |
 | `other`  | Anything else: desktop, video, images, settings, blank screen        |
 
 - The list is **config-driven**. Adding or removing a category must not need code changes.
@@ -122,9 +120,13 @@ Rules:
 ## 10. Open questions
 
 1. Is the category list in section 4 right? Should any be merged (for example `news` into `web`) or split (for example `spreadsheet`, `slides`, `video`)?
+   **Decided:** `news` is merged into `web`, because news screens are rare. The other categories stay as
+   they are, so v1 has six: `code`, `doc`, `chat`, `email`, `web`, `other`.
 2. Where do the labeled screenshots for the eval set come from? Who labels them?
 3. Will the Django app call this inside the web request, or in a background worker (Celery/RQ)?
    **Decided:** a background worker, built as a simple loop that reads unclassified screenshots from the
    database. No Celery and no task broker in the PoC. The loop sits behind a named interface so it can be
    swapped for Celery later. See design.md section 5.
 4. Do we need per-monitor or cropped-region scoring, or only the full screenshot?
+   **Decided:** per monitor. The desktop agent already sends one screenshot per monitor, so each
+   screenshot is classified on its own. The module needs no cropping or splitting.
