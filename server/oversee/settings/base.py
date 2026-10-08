@@ -151,6 +151,9 @@ MEDIA_ROOT = Path(env.str("OVERSEE_MEDIA_ROOT", default=str(BASE_DIR / "media"))
 # ---------------------------------------------------------------------------
 REST_FRAMEWORK = {
     "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    # RFC 9457 problem documents with a stable machine-readable `code`, which
+    # is what the Windows agent branches on (specs/design.md §4.5).
+    "EXCEPTION_HANDLER": "apps.common.errors.problem_exception_handler",
     "DEFAULT_AUTHENTICATION_CLASSES": [
         "rest_framework.authentication.SessionAuthentication",
     ],
