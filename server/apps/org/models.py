@@ -6,9 +6,12 @@ the images are kept, and what the monitored person is told before any of it
 starts. Agents hold no defaults of their own worth trusting, so this is the
 whole behavioural contract (specs/spec.md FR-L1).
 
-Policies are numbered per organization, and exactly one version is active at a
-time. This module defines what a policy is and what makes one valid; how
-versions are created, cloned and frozen lives alongside the services.
+Policies are versioned and, once an agent or a consent record refers to a
+version, that version's parameters are frozen. The reason is evidential: a
+screenshot is reviewed weeks later, and "what were the rules when this was
+taken" has to have one answer. If parameters could be edited in place, a
+policy could be tightened retroactively and the captures would silently
+misrepresent the rules that produced them.
 """
 
 from __future__ import annotations
@@ -46,6 +49,15 @@ DEFAULT_RETENTION_DAYS = 30
 # A title pattern longer than this is almost certainly a mistake, and long
 # patterns are where catastrophic backtracking hides.
 MAX_TITLE_PATTERN_LENGTH = 200
+
+
+class PolicyImmutableError(Exception):
+    """Raised when a policy version that agents already use is edited.
+
+    Not a ValidationError: this is not bad user input to be shown next to a
+    form field, it is an attempt to rewrite history that must fail loudly
+    wherever it comes from, including a shell or a data migration.
+    """
 
 
 def validate_process_names(value: Any) -> None:
@@ -108,7 +120,37 @@ class Organization(models.Model):
 
 
 class CapturePolicy(models.Model):
-    """One version of an organization's monitoring rules."""
+    """One immutable version of an organization's monitoring rules."""
+
+    # Reverse relations that must NOT freeze a policy version. Anything that
+    # merely records history (an audit entry naming the policy, say) belongs
+    # here; anything an agent relies on does not.
+    NON_LOCKING_RELATIONS: ClassVar[frozenset[str]] = frozenset()
+
+    # Fields an agent's behaviour depends on. Frozen once the version is in
+    # use; everything outside this set stays editable.
+    BEHAVIOURAL_FIELDS: ClassVar[tuple[str, ...]] = (
+        "capture_interval_seconds",
+        "interval_jitter_pct",
+        "min_capture_gap_seconds",
+        "idle_threshold_seconds",
+        "keyframe_interval_seconds",
+        "phash_dedup_distance",
+        "image_long_edge_px",
+        "webp_quality",
+        "max_image_bytes",
+        "max_spool_mb",
+        "max_upload_kbps",
+        "defer_on_metered",
+        "heartbeat_interval_seconds",
+        "policy_poll_interval_seconds",
+        "pause_max_minutes",
+        "pause_daily_budget_minutes",
+        "blocked_processes",
+        "blocked_title_patterns",
+        "retention_days",
+        "disclosure_text",
+    )
 
     organization = models.ForeignKey(
         Organization,
@@ -262,6 +304,16 @@ class CapturePolicy(models.Model):
         suffix = " (active)" if self.is_active else ""
         return f"{self.organization} policy v{self.version}{suffix}"
 
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        changed = self.changed_behavioural_fields()
+        if changed and self.is_referenced:
+            raise PolicyImmutableError(
+                f"Policy v{self.version} is already in use by agents or consent "
+                f"records, so {', '.join(sorted(changed))} cannot be changed. "
+                "Clone it to a new version instead."
+            )
+        super().save(*args, **kwargs)
+
     @property
     def disclosure_sha256(self) -> str:
         """Digest of the exact text a person acknowledged.
@@ -271,6 +323,26 @@ class CapturePolicy(models.Model):
         precisely which wording someone agreed to.
         """
         return hashlib.sha256(self.disclosure_text.encode("utf-8")).hexdigest()
+
+    @property
+    def is_referenced(self) -> bool:
+        """True once anything an agent depends on points at this version.
+
+        Discovered from the model's reverse relations rather than a hard-coded
+        list, so a model added later (devices, consent records) freezes its
+        policy without anyone having to remember to update this file.
+        """
+        if self._state.adding:
+            return False
+        for relation in self._meta.related_objects:
+            accessor = relation.get_accessor_name()
+            if accessor in self.NON_LOCKING_RELATIONS:
+                continue
+            if relation.related_model._default_manager.filter(
+                **{relation.field.name: self}
+            ).exists():
+                return True
+        return False
 
     def clean(self) -> None:
         """Cross-field rules that single-field validators cannot express."""
@@ -305,3 +377,16 @@ class CapturePolicy(models.Model):
 
         if errors:
             raise ValidationError(errors)
+
+    def changed_behavioural_fields(self) -> list[str]:
+        """Behavioural fields that differ from the stored row."""
+        if self._state.adding:
+            return []
+        stored = type(self)._default_manager.filter(pk=self.pk).first()
+        if stored is None:
+            return []
+        return [
+            field
+            for field in self.BEHAVIOURAL_FIELDS
+            if getattr(self, field) != getattr(stored, field)
+        ]
