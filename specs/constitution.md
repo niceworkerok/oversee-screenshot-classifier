@@ -1,0 +1,130 @@
+# Oversee — Project Constitution
+
+| | |
+|---|---|
+| **Document** | `specs/constitution.md` (the rules that outrank convenience) |
+| **Status** | Draft v0.1 |
+| **Date** | 2026-10-07 |
+
+These principles bind [`spec.md`](./spec.md), [`design.md`](./design.md), and
+[`tasks.md`](./tasks.md). When a requirement, design choice, or shipping deadline conflicts with
+one of them, the principle wins and the conflict is resolved in writing — by amending this
+document, not by making an exception in code.
+
+A screen-monitoring tool is powerful and easy to point in a bad direction. These rules exist so
+the direction is a deliberate, recorded decision rather than an emergent property of whoever is
+closing a ticket at the time.
+
+---
+
+## P1 — Transparency is a product invariant, not a feature
+
+The monitored person can always tell that monitoring is running, what is captured, how often,
+how long it is kept, and who can see it.
+
+- No covert mode, hidden build, silent flag, or "demo" configuration that suppresses the
+  indicator. The agent **terminates** rather than running without a visible indicator
+  ([`spec.md` FR-C2](./spec.md#51-transparency-and-consent--fr-c)).
+- No capture before a recorded acknowledgement of the current disclosure
+  ([FR-C1](./spec.md#51-transparency-and-consent--fr-c)).
+- The [non-goals](./spec.md#3-non-goals-explicitly-out-of-scope) — keylogging, audio, webcam,
+  remote control, credential capture, covert operation — are not backlog items. Reopening any of
+  them requires a documented legal review and an amendment to this file, recorded with a date and
+  an owner.
+
+> A request to "just add a stealth option for testing" is a request to violate P1. The answer is
+> no, and the reason is written here so it does not have to be re-argued.
+
+## P2 — Watching the watchers
+
+Supervisory access is itself monitored, and supervisors know it.
+
+- Every screenshot view, preview, download, and export writes an `AccessLog` row **before** any
+  bytes are served. A code path that serves an image without that write is a defect, and
+  [T-510](./tasks.md#m5--retention-security-hardening-and-scale) is the test that keeps it one.
+- Media is never statically served, never cached in a shared proxy, and never reachable by URL
+  guessing.
+- The audit log is append-only, readable by an `auditor` role that cannot change anything, and
+  not deletable through any interface we ship.
+- The review UI states plainly that supervisor views are logged.
+
+## P3 — Gaps are explained, never silent
+
+Any interval without captures is attributed to a cause — idle, paused, offline, blocked,
+overflow, revoked. An unattributed gap is rendered as `unexplained` and treated as a bug.
+
+Silence is the most dangerous output a monitoring system can produce: it reads as either "nothing
+happened" or "the tool failed", and those have opposite consequences for the person being
+reviewed. We never make the reader guess.
+
+## P4 — Bounded collection, bounded lifetime
+
+- Capture only what a requirement names. No speculative "collect it now, we might want it later".
+- Retention has a default (30 days), is enforced by a job that deletes **files and rows**, and is
+  verified by an automated test rather than assumed
+  ([FR-D4](./spec.md#58-server--administration--fr-d), [T-500](./tasks.md#m5--retention-security-hardening-and-scale)).
+- The monitored person can always pause, within a policy budget, and a pause is never silently
+  denied.
+- Deny by default: a supervisor with no scope sees nothing; an out-of-scope id returns `404` so
+  existence is not leaked.
+
+## P5 — Durability over throughput
+
+An acknowledged capture is never lost, and a half-written one is never presented as real.
+
+- Spool to disk before any network I/O; delete the spool entry only after a 2xx completion.
+- Image bytes land on the filesystem *before* the database row is committed, so a crash leaves a
+  recoverable orphan file rather than a row pointing at nothing.
+- When the server cannot accept data, the agent backs off and keeps spooling. Dropping data is a
+  last resort, and when the ring buffer does drop, it records exactly what it dropped.
+
+## P6 — The contract is generated, never hand-written
+
+The OpenAPI schema produced by the server is the single source of truth for the C# client. The
+client is generated in CI and a drift check fails the build
+([T-220](./tasks.md#m2--ingest-api-and-client-contract)). Nobody hand-maintains a DTO on the
+other side of the wire.
+
+## P7 — Tests are the acceptance criteria
+
+"Done when" in [`tasks.md`](./tasks.md) is an observable condition, never "code written". Every P0
+requirement ends in a passing automated test or a scripted acceptance step. Security regressions
+(cross-device write, scope leak, unlogged access, audit tampering, secret leakage) are **required,
+non-skippable** CI gates, and each is written as its feature lands — not retrofitted at the end,
+where it would test what was built instead of what was required.
+
+## P8 — The spec changes before the code does
+
+This is a spec-driven project. The order is: amend [`spec.md`](./spec.md) → amend
+[`design.md`](./design.md) → add or change tasks in [`tasks.md`](./tasks.md) → implement.
+
+- A PR that changes observable behaviour without a matching requirement ID is incomplete.
+- A requirement with no task, or a task with no requirement (outside explicit infrastructure), is
+  a planning bug caught by the
+  [traceability matrix](./tasks.md#traceability-matrix).
+- Scope that arrives mid-implementation goes into the spec as a new requirement with a priority,
+  or it does not get built. "While we're here" is not a priority.
+
+## P9 — POC shortcuts live behind named seams
+
+The single-machine POC takes real shortcuts — SQLite, local filesystem, inline tasks, no at-rest
+encryption. Each is confined behind an interface (`BlobStore`, `TaskRunner`,
+`TitleSearchBackend`) and listed in
+[`design.md` §12](./design.md#12-production-migration-path) with its migration. A shortcut that
+is not written down is technical debt nobody has agreed to.
+
+Deferred security controls — at-rest blob encryption, signed audit entries — are recorded as
+**known gaps**, not quietly omitted. The POC is not represented as production-ready, in any
+document or any demo.
+
+---
+
+## Amending this document
+
+Changing a principle requires: the amendment itself, the reason, the date, the owner, and — for
+anything touching P1 or P2 — a recorded legal review. Amendments are appended below, never
+rewritten in place.
+
+| Date | Principle | Change | Owner | Review |
+|---|---|---|---|---|
+| 2026-10-07 | — | Initial version | engineering@tickerdb.com | — |

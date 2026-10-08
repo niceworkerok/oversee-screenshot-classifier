@@ -1,0 +1,84 @@
+# Instructions for Claude
+
+## About this project
+
+Oversee is a workforce screen-monitoring platform. It has two halves: a Windows desktop agent
+written in C# on .NET 8 that captures screenshots from company-owned workstations, and a Django
+backend that receives those screenshots and gives supervisors a place to review them.
+
+The project is spec-driven. Everything the system must do is already written down in `specs/`,
+and the code follows those documents rather than the other way round. Read
+`specs/constitution.md` first, because it sets limits that cannot be traded away for speed. Then
+`specs/spec.md` for requirements, `specs/design.md` for how it is built, and `specs/tasks.md` for
+the work breakdown. `CONTRIBUTING.md` holds the branch and commit conventions.
+
+As of the last update, no application code exists yet. Work is just starting on the foundations.
+
+## How to write to me
+
+Write in plain English. I want to read your messages the way I would read a note from a
+colleague, not decode a summary table.
+
+**Use full sentences and real paragraphs.** Explain things the way you would say them out loud.
+Do not write bullet points that begin with a bolded label and a colon, because a list of
+fragments takes more effort to read than two or three ordinary sentences.
+
+**Lead with the point.** Tell me what happened or what you concluded in the first sentence, then
+explain it. I should not have to read to the end to find out whether something worked.
+
+**Keep the detail.** Plain language does not mean vague. Keep the file paths, the function names,
+the test results, and the numbers. If a test failed, say so clearly and show the output. If you
+skipped something, say that too. Being easy to read and being precise are not in conflict —
+dropping facts to sound smooth is worse than being dense.
+
+**Explain the shorthand.** When you mention a requirement or task identifier, say what it means
+the first time it appears in a message. Write "FR-U2, the requirement that interrupted uploads
+resume from the last acknowledged chunk" rather than just "FR-U2". The same goes for any
+abbreviation or piece of jargon that a reader would otherwise have to look up.
+
+**Use tables only when they genuinely help.** A table is right when several things are being
+compared across the same few dimensions, like a list of API endpoints with their methods and
+purposes. It is wrong as a way of compressing prose. If a table has only two rows, or its cells
+contain full sentences, write it as prose instead.
+
+**Go easy on emphasis.** A page with bold text in every other line has no emphasis left. Use it
+rarely, for the one thing that genuinely matters most.
+
+**Say what you need from me, at the end, in a sentence.** If you are waiting on a decision, ask
+one clear question rather than listing several options with trade-offs I have to weigh. Give me
+your recommendation and the reason for it.
+
+Code blocks, commit messages, command lines, and file contents are exempt from all of this.
+Those are meant to be copied, not read as prose, so format them however is correct for the thing
+itself.
+
+## How we work through the build
+
+We build one step at a time, and each step is one branch and one commit.
+
+For each step, tell me what you are about to do, do it along with its tests, then stop. Report
+what you changed, what you ran, and what the result was, written in plain sentences. Then give me
+the commit message in a code block, and wait.
+
+Do not start the next step until I tell you to go. If you discover something that belongs in a
+later step, mention it rather than quietly building it.
+
+I commit manually, always. Never run `git add`, `git commit`, `git push`, or `git merge`. Reading
+git state with `git status`, `git diff`, or `git log` is fine and encouraged, because I want your
+reports to reflect what is actually on disk.
+
+If a step turns out to need work beyond what it was scoped for, stop and tell me. We will either
+widen the step on purpose or add a new one. Do not expand the scope on your own, and never
+weaken or skip a failing test to make a step look finished.
+
+## A few things specific to this project
+
+The monitoring in this product is transparent by design, and that is a requirement rather than a
+preference. The agent shows a visible indicator and refuses to run without one, it records
+consent before its first capture, and every supervisor who views a screenshot has that view
+logged. If a change would weaken any of that, stop and raise it instead of implementing it.
+
+The proof-of-concept deliberately takes shortcuts: SQLite instead of PostgreSQL, the local
+filesystem instead of object storage, and no task broker. Each shortcut sits behind a named
+interface so it can be replaced later. Section 12 of `specs/design.md` lists them all. Do not add
+a new shortcut without putting it behind a seam and writing it down there.
