@@ -106,7 +106,7 @@ tests/
   test_classifier.py     # uses a fake backend, so tests are fast and need no model
   test_integration.py    # real model, marked @pytest.mark.slow
 eval/
-  data/<category>/*.png  # labeled screenshots (NOT in git if private)
+  data/<category>/*.png  # labeled screenshots (NOT in git)
   evaluate.py            # accuracy, confusion matrix, per-class report
   benchmark.py           # latency p50/p95, memory
 pyproject.toml
@@ -202,6 +202,14 @@ This is a PoC shortcut, so it sits behind a named interface, `ClassificationQueu
 that interface. To move to Celery (or another queue) later, write a new implementation and change nothing
 else. The shortcut must also be listed in section 12 of the main `specs/design.md`.
 
+**Database: PostgreSQL.** The Django app uses PostgreSQL, not SQLite. This replaces the PoC's SQLite
+shortcut for the whole Django app, so section 12 of the main `specs/design.md` must be updated to match.
+PostgreSQL locks single rows, not the whole database, so uploads and the worker do not block each other and
+no busy-timeout setting is needed (that is a SQLite-only problem). The worker uses `SELECT ... FOR UPDATE
+SKIP LOCKED` to take a job, which stays safe if more than one worker runs later.
+
+The worker loop is built by us in the Django app (task T-15), not by the module.
+
 ### 5.1 Model fields
 
 The `Screenshot` model needs these fields for the worker:
@@ -220,6 +228,8 @@ The `Screenshot` model needs these fields for the worker:
 # monitoring/classification_queue.py
 from typing import Protocol
 
+from django.db import transaction
+
 MAX_ATTEMPTS = 3
 
 class ClassificationQueue(Protocol):
@@ -236,16 +246,20 @@ class DatabaseClassificationQueue:
         Screenshot.objects.filter(classify_status="running").update(classify_status="pending")
 
     def claim_next(self):
-        while True:
-            shot = Screenshot.objects.filter(classify_status="pending").order_by("id").first()
+        # FOR UPDATE SKIP LOCKED (PostgreSQL): a row another worker is taking is skipped, not waited on,
+        # so a screenshot is never classified twice.
+        with transaction.atomic():
+            shot = (
+                Screenshot.objects.select_for_update(skip_locked=True)
+                .filter(classify_status="pending")
+                .order_by("id")
+                .first()
+            )
             if shot is None:
                 return None
-            # Only one worker can win this update, so a screenshot is never classified twice.
-            won = Screenshot.objects.filter(pk=shot.pk, classify_status="pending").update(
-                classify_status="running"
-            )
-            if won:
-                return shot
+            shot.classify_status = "running"
+            shot.save(update_fields=["classify_status"])
+            return shot
 
     def mark_done(self, shot, result):
         shot.category_scores = result["scores"]
@@ -270,6 +284,7 @@ The worker is a Django management command, run as its own process: `python manag
 import time
 
 from django.core.management.base import BaseCommand
+from django.db import close_old_connections
 
 import screen_classifier
 from monitoring.classification_queue import DatabaseClassificationQueue
@@ -285,6 +300,7 @@ class Command(BaseCommand):
         queue.reset_stale()                         # rows left "running" by a crashed worker
 
         while True:
+            close_old_connections()                 # drop a broken or too-old PostgreSQL connection
             shot = queue.claim_next()
             if shot is None:
                 time.sleep(POLL_SECONDS)            # nothing to do; check again soon
@@ -303,7 +319,8 @@ How it behaves:
 - A new upload waits at most about `POLL_SECONDS` plus one classification (~0.5 s) before it has scores.
 - A screenshot that fails is tried again, up to `MAX_ATTEMPTS` times. After that it stays `failed` with the error saved, so a person can look at it.
 - Errors that are not `ScreenClassifierError` (for example, the database is down) are not caught. The process stops, and the process manager restarts it.
-- `reset_stale()` at start-up is only safe with **one** worker process, because it would also reset rows that another live worker is working on. Run one worker in the PoC.
+- The worker is a long-running process. Django normally closes database connections at the end of each web request, but a worker has no requests, so `close_old_connections()` runs on every loop. It replaces a connection that PostgreSQL has closed (for example after a database restart) instead of failing on it.
+- `reset_stale()` at start-up is only safe with **one** worker process, because it would also reset rows that another live worker is working on. Run one worker in the PoC. `SKIP LOCKED` already makes claiming safe for several workers; only `reset_stale()` would need to change (for example, reset only rows that have been `running` for more than a few minutes).
 
 ### 5.4 Notes for deployment
 
@@ -334,11 +351,11 @@ Redis, so the main `specs/design.md` section 12 must be updated at the same time
 | Bad config | `ConfigError` at load time |
 | Model not in cache and offline | `ScreenClassifierError` with a clear message on how to download |
 
-The module never catches and hides errors silently. The Django task decides whether to retry or mark the screenshot as failed.
+The module never catches and hides errors silently. The Django worker loop decides whether to retry or mark the screenshot as failed (section 5.3).
 
 ## 8. Evaluation and calibration
 
-- **Eval set:** `eval/data/<category>/*.png`, with ≥ 20 (better 50+) real screenshots per category from the monitoring app. Labeled by a person. Keep it private, and do not commit customer screenshots.
+- **Eval set:** `eval/data/<category>/*.png`, with about 25 (at least 20) screenshots per category, taken by the team on work machines with test accounts and labeled by folder (spec §10, question 2). Keep it out of git.
 - `eval/evaluate.py` reports top-1 accuracy, per-class precision/recall, a confusion matrix, and the mean score of the true class.
 - **Tuning loop for v1:** change prompts, then re-run evaluate, then look at the confusion matrix. Tune `temperature` by minimizing log-loss on the eval set (a simple grid search over 0.25–4).
 
@@ -348,6 +365,6 @@ The module never catches and hides errors silently. The Django task decides whet
 |---|---|
 | Zero-shot mixes up `doc` / `web` | Prompt tuning |
 | Category list changes later | Config-driven; only the config file changes |
-| RAM use with many workers | Few worker processes; more threads per process |
+| RAM use with many workers | One worker process per machine (~1.5 GB); more threads per process |
 | HF model updated upstream changes results | Pin `revision` to a commit hash (NFR-7) |
 | Very tall or ultra-wide screenshots | NaFlex keeps aspect ratio; patch budget caps the cost |

@@ -47,13 +47,15 @@ Do them in order inside each phase. Tasks marked (P) can run in parallel with th
 
 ## Phase 4 — Hand-off to Django
 
-- [ ] **T-15 Integration guide.** README section with the database worker loop example (`ClassificationQueue`, `DatabaseClassificationQueue`, and the `classify_worker` command), the `Screenshot` fields it needs, RAM planning, CPU torch install, offline model download, and the warning not to call `classify()` inside a web view (design §5).
+- [ ] **T-15 Worker loop.** In the Django app, per design §5: the `Screenshot` fields (§5.1), `ClassificationQueue` and `DatabaseClassificationQueue` with `SELECT ... FOR UPDATE SKIP LOCKED` (§5.2), and the `classify_worker` management command (§5.3). Runs on PostgreSQL.
+  Done: tests on PostgreSQL, with a fake `classify()`, check that a pending screenshot becomes `done` with scores and `top`; that an `InvalidImageError` is retried and becomes `failed` after `MAX_ATTEMPTS`; that `reset_stale()` turns `running` back into `pending`; and that two claims at the same time never take the same screenshot. Covers spec §10 question 3.
+- [ ] **T-16 Integration guide.** README section with the database worker loop example (`ClassificationQueue`, `DatabaseClassificationQueue`, and the `classify_worker` command), the `Screenshot` fields it needs, RAM planning, CPU torch install, offline model download, and the warning not to call `classify()` inside a web view (design §5).
   Done: the co-worker follows it in a test Django project without asking questions. Covers AC-5.
-- [ ] **T-16 Pin model revision.** Set `revision` to the tested HF commit hash in the default config.
+- [ ] **T-17 Pin model revision.** Set `revision` to the tested HF commit hash in the default config.
   Done: the hash is in the config and noted in `eval/RESULTS.md`. Covers NFR-7.
-- [ ] **T-17 Release v0.1.0.** Tag it and build the wheel (or share it as a git dependency).
+- [ ] **T-18 Release v0.1.0.** Tag it and build the wheel (or share it as a git dependency).
   Done: the co-worker installs it with one `pip install` command.
 
 ## Later / only if needed
 
-- [ ] **T-18 Speed-up:** int8 dynamic quantization or ONNX Runtime, if NFR-1 is missed.
+- [ ] **T-19 Speed-up:** int8 dynamic quantization or ONNX Runtime, if NFR-1 is missed.

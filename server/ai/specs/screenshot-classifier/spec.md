@@ -95,7 +95,7 @@ Rules:
 - **FR-4** Categories and their text descriptions come from config (a Python dict or a YAML/JSON file).
 - **FR-5** The model id, device, and image resolution are configurable.
 - **FR-6** Bad input (not an image, empty bytes, broken file) raises a clear `InvalidImageError`. It must not crash the process.
-- **FR-7** Safe to call from many threads in one process (Django with threads or gunicorn `--threads`).
+- **FR-7** Safe to call from many threads in one process (for example, a worker process that uses threads).
 - **FR-8** A CLI for quick manual tests: `python -m screen_classifier path/to/shot.png` prints the JSON.
 - **FR-9** The scoring backend sits behind one interface, so it can be swapped later without changing the public API.
 
@@ -117,7 +117,7 @@ Rules:
 - **AC-4** The module runs with `HF_HUB_OFFLINE=1` after a warm cache.
 - **AC-5** The co-worker can integrate it in Django with only the steps in the README (no changes inside the module).
 
-## 10. Open questions
+## 10. Decisions (former open questions)
 
 1. Is the category list in section 4 right? Should any be merged (for example `news` into `web`) or split (for example `spreadsheet`, `slides`, `video`)?
    **Decided:** `news` is merged into `web`, because news screens are rare. The other categories stay as
@@ -134,7 +134,8 @@ Rules:
 3. Will the Django app call this inside the web request, or in a background worker (Celery/RQ)?
    **Decided:** a background worker, built as a simple loop that reads unclassified screenshots from the
    database. No Celery and no task broker in the PoC. The loop sits behind a named interface so it can be
-   swapped for Celery later. See design.md section 5.
+   swapped for Celery later. We build the loop in the Django app, and the database is PostgreSQL. See
+   design.md section 5.
 4. Do we need per-monitor or cropped-region scoring, or only the full screenshot?
    **Decided:** per monitor. The desktop agent already sends one screenshot per monitor, so each
    screenshot is classified on its own. The module needs no cropping or splitting.
