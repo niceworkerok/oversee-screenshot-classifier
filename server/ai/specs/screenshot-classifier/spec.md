@@ -1,0 +1,128 @@
+# Spec: Screenshot Content Classifier
+
+Status: Draft
+Owner: engineering@tickerdb.com
+Consumer: Django screenshot monitoring app (integrated by a co-worker)
+
+## 1. Summary
+
+A Python module that takes **one screenshot** and returns **a JSON object of category scores**.
+Each score is between 0 and 1. All scores **add up to 1**.
+The scores tell us what the screen is mostly about.
+
+Example:
+
+```json
+{
+  "scores": {
+    "code": 0.20,
+    "doc": 0.60,
+    "chat": 0.05,
+    "email": 0.00,
+    "news": 0.05,
+    "web": 0.08,
+    "other": 0.02
+  },
+  "top": "doc"
+}
+```
+
+This means: the screen is mainly a technical doc, with some code on it.
+
+## 2. Goals
+
+- G1. Score a screenshot across a fixed, configurable list of categories.
+- G2. Run on **CPU only**. No GPU needed.
+- G3. Use a **Hugging Face** model. Run fully **offline** after the first download.
+- G4. Be easy to plug into Django: a plain Python function, no Django code inside the module.
+- G5. Let us change or improve the model later without changing the public API.
+
+## 3. Non-goals (v1)
+
+- NSFW detection.
+- Game detection.
+- Reading or storing the text on the screen (no OCR in v1).
+- Training a model in v1. Training comes in v2 (see design.md).
+- Any web server, queue, or database. The Django app owns those.
+
+## 4. Categories (v1 default)
+
+| Key      | Meaning                                                              |
+|----------|----------------------------------------------------------------------|
+| `code`   | Source code: IDE, code editor, terminal, diff, code review           |
+| `doc`    | Technical docs: API reference, README, wiki, manual, tutorial        |
+| `chat`   | Text chat: Slack, Teams, Discord, WhatsApp, ChatGPT-style chat       |
+| `email`  | Email client or webmail                                              |
+| `news`   | News article or news front page                                      |
+| `web`    | Other general websites: shopping, search results, dashboards, social media, etc. |
+| `other`  | Anything else: desktop, video, images, settings, blank screen        |
+
+- The list is **config-driven**. Adding or removing a category must not need code changes.
+- `other` is always present. It catches screens that fit nothing else, so other scores are not forced up.
+
+## 5. Input
+
+The main function accepts any of:
+
+- a file path (`str` or `pathlib.Path`)
+- raw bytes (for example, from a Django `UploadedFile` or a database blob)
+- a `PIL.Image.Image`
+
+Supported formats: PNG, JPEG, WEBP, BMP.
+Any size and aspect ratio (for example 1920x1080, 3840x2160, ultra-wide, tall).
+
+## 6. Output
+
+A JSON-serializable `dict`:
+
+```json
+{
+  "scores": { "<category>": <float 0..1>, ... },
+  "top":    "<category with highest score>"
+}
+```
+
+Rules:
+
+- `scores` has exactly one entry per configured category, in config order.
+- Every score is in `[0, 1]`, rounded to 4 decimal places.
+- Scores sum to `1.0` (within ±0.001 after rounding).
+- `top` is the key with the highest score.
+
+## 7. Functional requirements
+
+- **FR-1** `classify(image) -> dict` returns the output in section 6.
+- **FR-2** `classify_batch(images) -> list[dict]` scores many images in one call. It is faster than calling `classify` in a loop.
+- **FR-3** The model loads **once per process** and is reused. Loading is lazy (on the first call) or explicit (`warmup()`).
+- **FR-4** Categories and their text descriptions come from config (a Python dict or a YAML/JSON file).
+- **FR-5** The model id, device, and image resolution are configurable.
+- **FR-6** Bad input (not an image, empty bytes, broken file) raises a clear `InvalidImageError`. It must not crash the process.
+- **FR-7** Safe to call from many threads in one process (Django with threads or gunicorn `--threads`).
+- **FR-8** A CLI for quick manual tests: `python -m screen_classifier path/to/shot.png` prints the JSON.
+- **FR-9** The scoring backend is swappable (zero-shot now, trained head in v2, OCR fusion in v3) behind one interface.
+
+## 8. Non-functional requirements
+
+- **NFR-1 Latency:** p50 ≤ 500 ms, p95 ≤ 1 s per 1920x1080 image on a 4-core CPU after warmup.
+- **NFR-2 Memory:** ≤ 2 GB RAM for the loaded model.
+- **NFR-3 Startup:** first load ≤ 30 s from local cache.
+- **NFR-4 Offline:** after the model is downloaded once, no network calls (`HF_HUB_OFFLINE=1` works).
+- **NFR-5 Python:** 3.10+. Main dependencies: `torch` (CPU build), `transformers`, `pillow`.
+- **NFR-6 Privacy:** screenshots are never written to disk or sent over the network by this module.
+- **NFR-7 Deterministic:** the same image and config always give the same scores.
+
+## 9. Acceptance criteria
+
+- **AC-1** On the labeled eval set (≥ 20 screenshots per category), **top-1 accuracy ≥ 75%** for v1 zero-shot.
+  Target for v2 (trained head): ≥ 90%.
+- **AC-2** Every output passes the JSON schema in section 6 (unit test).
+- **AC-3** NFR-1 latency is met in a benchmark script on the target server.
+- **AC-4** The module runs with `HF_HUB_OFFLINE=1` after a warm cache.
+- **AC-5** The co-worker can integrate it in Django with only the steps in the README (no changes inside the module).
+
+## 10. Open questions
+
+1. Is the category list in section 4 right? Should any be merged (for example `news` into `web`) or split (for example `spreadsheet`, `slides`, `video`)?
+2. Where do the labeled screenshots for the eval set come from? Who labels them?
+3. Will the Django app call this inside the web request, or in a background worker (Celery/RQ)? The design recommends a worker.
+4. Do we need per-monitor or cropped-region scoring, or only the full screenshot?
