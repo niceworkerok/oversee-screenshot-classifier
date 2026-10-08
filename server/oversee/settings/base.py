@@ -41,6 +41,7 @@ INSTALLED_APPS = [
     "drf_spectacular",
     "axes",
     "apps.common",
+    "apps.org",
 ]
 
 MIDDLEWARE = [
