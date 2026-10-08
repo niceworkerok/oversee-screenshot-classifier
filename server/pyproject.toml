@@ -1,0 +1,127 @@
+[project]
+name = "oversee-server"
+version = "0.1.0"
+description = "Oversee screen-monitoring platform backend"
+requires-python = ">=3.12,<3.14"
+
+# Pinned to minor ranges here; exact versions are resolved into uv.lock.
+dependencies = [
+    # Django 5.2 is the current LTS (supported to April 2028). specs/design.md
+    # names 5.1, which reached end of security support in December 2025.
+    "django>=5.2,<5.3",
+    "djangorestframework>=3.16,<4",     # 3.16 is the first release supporting Django 5.2
+    "drf-spectacular>=0.28,<0.29",      # OpenAPI 3.1 schema — the C# client contract
+    "djangorestframework-simplejwt>=5.4,<6",  # device access and refresh tokens
+    "django-axes>=7.0,<8",              # login lockout, auth failure auditing (FR-D3)
+    "django-environ>=0.12,<0.13",       # settings from the environment, no secrets in repo
+    "pillow>=11.0,<12",                 # image validation, thumbnail and preview derivation
+    "structlog>=25.1,<26",              # JSON logging with request-id correlation
+    "gunicorn>=23.0,<24",
+    "whitenoise>=6.8,<7",               # serves the built SPA assets
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3",
+    "pytest-django>=4.9",
+    "pytest-cov>=6.0",
+    "factory-boy>=3.3",
+    "freezegun>=1.5",                   # deterministic time in capture and retention tests
+    "ruff>=0.9",
+    "mypy>=1.14",
+    "django-stubs[compatible-mypy]>=5.1",
+    "djangorestframework-stubs>=3.15",
+    "pre-commit>=4.0",
+]
+
+# ---------------------------------------------------------------------------
+# Ruff — lint and format. Line length 100 matches .editorconfig.
+# ---------------------------------------------------------------------------
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+extend-exclude = ["**/migrations/**"]
+
+[tool.ruff.lint]
+select = [
+    "E", "W",    # pycodestyle
+    "F",         # pyflakes
+    "I",         # import sorting
+    "N",         # pep8 naming
+    "UP",        # pyupgrade
+    "B",         # bugbear
+    "A",         # builtin shadowing
+    "C4",        # comprehensions
+    "DTZ",       # naive datetimes — enforces the UTC rule in spec.md NFR-11
+    "T20",       # no print()
+    "SIM",       # simplify
+    "RET",       # return consistency
+    "ARG",       # unused arguments
+    "PTH",       # pathlib over os.path
+    "ERA",       # commented-out code, which CONTRIBUTING forbids leaving behind
+    "TRY",       # exception anti-patterns
+    "S",         # bandit security rules
+    "DJ",        # Django-specific checks
+    "RUF",
+]
+ignore = [
+    "TRY003",    # long messages outside the exception class are fine here
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "ARG", "DTZ", "S105", "S106"]
+"**/settings/**" = ["F403", "F405"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["apps", "oversee"]
+
+# ---------------------------------------------------------------------------
+# mypy
+#
+# The django-stubs plugin needs a real settings module, so it is enabled in the
+# next step once oversee.settings exists. Until then mypy runs plugin-free.
+# ---------------------------------------------------------------------------
+[tool.mypy]
+python_version = "3.12"
+files = ["tests"]
+check_untyped_defs = true
+no_implicit_optional = true
+warn_redundant_casts = true
+warn_unused_ignores = true
+warn_unreachable = true
+show_error_codes = true
+exclude = ["migrations"]
+
+# Service layers and shared infrastructure carry the domain rules, so they are
+# held to a stricter standard than views and serializers.
+[[tool.mypy.overrides]]
+module = ["apps.*.services", "apps.*.services.*", "apps.common.*"]
+disallow_untyped_defs = true
+disallow_incomplete_defs = true
+disallow_untyped_calls = true
+
+[[tool.mypy.overrides]]
+module = ["*.migrations.*"]
+ignore_errors = true
+
+# ---------------------------------------------------------------------------
+# pytest
+#
+# DJANGO_SETTINGS_MODULE is added in the next step, when the settings package
+# exists. pytest-django stays dormant until then.
+# ---------------------------------------------------------------------------
+[tool.pytest.ini_options]
+minversion = "8.0"
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --strict-config"
+markers = [
+    "integration: exercises several components together; slower",
+    "security: a required security regression (see specs/constitution.md P7)",
+]
+
+[tool.coverage.run]
+source = ["apps", "oversee"]
+omit = ["*/migrations/*", "*/tests/*", "*/settings/*"]
+
+[tool.coverage.report]
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError"]
