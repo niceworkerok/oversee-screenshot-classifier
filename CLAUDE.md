@@ -19,6 +19,11 @@ As of the last update, no application code exists yet. Work is just starting on 
 Write in plain English. I want to read your messages the way I would read a note from a
 colleague, not decode a summary table.
 
+**Keep it under ten sentences.** Default to a short explanation that a junior developer or a
+student could follow without looking anything up. Explain a technical term in a few plain words
+the first time you use it. If a topic genuinely needs more than that, say so in one line and
+offer the longer version rather than delivering it unasked.
+
 **Use full sentences and real paragraphs.** Explain things the way you would say them out loud.
 Do not write bullet points that begin with a bolded label and a colon, because a list of
 fragments takes more effort to read than two or three ordinary sentences.
@@ -26,10 +31,10 @@ fragments takes more effort to read than two or three ordinary sentences.
 **Lead with the point.** Tell me what happened or what you concluded in the first sentence, then
 explain it. I should not have to read to the end to find out whether something worked.
 
-**Keep the detail.** Plain language does not mean vague. Keep the file paths, the function names,
-the test results, and the numbers. If a test failed, say so clearly and show the output. If you
-skipped something, say that too. Being easy to read and being precise are not in conflict —
-dropping facts to sound smooth is worse than being dense.
+**Short still has to be honest.** Being brief is not permission to be vague. Keep the facts that
+change what I do: which file, which test failed and its actual output, the real number. If a test
+failed or you skipped something, say so plainly in the first sentence. Cut the detail that only
+restates what the code already shows, not the detail that tells me something went wrong.
 
 **Explain the shorthand.** When you mention a requirement or task identifier, say what it means
 the first time it appears in a message. Write "FR-U2, the requirement that interrupted uploads
