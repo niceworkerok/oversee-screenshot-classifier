@@ -14,7 +14,7 @@ does not let anyone enrol a machine or impersonate one (specs/spec.md FR-A1).
 from __future__ import annotations
 
 from datetime import timedelta
-from typing import ClassVar
+from typing import Any, ClassVar
 
 from django.db import models
 from django.db.models import Q
@@ -32,6 +32,10 @@ ENROLLMENT_TOKEN_LIFETIME = timedelta(hours=48)
 # than one, so a single dropped request does not make a working machine look
 # like an absent person.
 MISSED_HEARTBEATS_BEFORE_OFFLINE = 3
+
+
+class ConsentImmutableError(Exception):
+    """Raised on any attempt to change or remove a consent record."""
 
 
 class DeviceStatus(models.TextChoices):
@@ -320,3 +324,72 @@ class DeviceCredential(models.Model):
         if self.is_expired:
             return "expired"
         return "usable"
+
+
+class ConsentRecord(models.Model):
+    """Evidence that a person was told what is collected before it was.
+
+    Capture is refused until one of these exists for the policy version the
+    device is running, and a new version needs a new acknowledgement. That is
+    why the disclosure digest is stored rather than just the version number: it
+    proves which wording somebody actually read, and an administrator editing
+    the text produces a new version requiring fresh consent rather than
+    silently changing what was agreed to (specs/spec.md FR-C1).
+
+    Append-only. A consent record is the answer to "was this person told", and
+    an answer that can be rewritten is not evidence.
+    """
+
+    device = models.ForeignKey(
+        Device,
+        on_delete=models.CASCADE,
+        related_name="consent_records",
+    )
+    # PROTECT: the version that was acknowledged must stay on record, or the
+    # consent would point at nothing.
+    policy = models.ForeignKey(
+        CapturePolicy,
+        on_delete=models.PROTECT,
+        related_name="consent_records",
+    )
+    disclosure_sha256 = models.CharField(
+        max_length=64,
+        help_text="Digest of the exact text shown. Proves which wording was read.",
+    )
+
+    # The Windows account that clicked, not an Oversee user. The agent cannot
+    # know who is actually at the keyboard, and claiming otherwise would be
+    # worse than recording what it saw.
+    os_username = models.CharField(max_length=200, blank=True)
+    agent_version = models.CharField(max_length=40, blank=True)
+
+    acknowledged_at = models.DateTimeField(
+        help_text="When the person accepted, as the workstation reported it."
+    )
+    received_at = models.DateTimeField(default=timezone.now, editable=False)
+    source_ip = models.GenericIPAddressField(null=True, blank=True)
+
+    class Meta:
+        ordering: ClassVar[list[str]] = ["-acknowledged_at"]
+        constraints: ClassVar[list] = [
+            # One acknowledgement per device per wording. A retried request
+            # converges on the existing row rather than adding another.
+            models.UniqueConstraint(
+                fields=["device", "policy", "disclosure_sha256"],
+                name="one_consent_per_device_and_wording",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.device.hostname} accepted v{self.policy.version} at {self.acknowledged_at}"
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        if not self._state.adding:
+            raise ConsentImmutableError(
+                "A consent record cannot be changed. It is the answer to whether "
+                "this person was told, and an answer that can be rewritten is not evidence."
+            )
+        super().save(*args, **kwargs)
+
+    def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:  # noqa: ARG002
+        raise ConsentImmutableError("A consent record cannot be deleted.")

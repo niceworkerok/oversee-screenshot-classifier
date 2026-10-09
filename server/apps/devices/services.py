@@ -22,6 +22,7 @@ from django.utils import timezone
 from apps.audit.models import AuditEvent
 from apps.devices.models import (
     ENROLLMENT_TOKEN_LIFETIME,
+    ConsentRecord,
     Device,
     DeviceCredential,
     DeviceStatus,
@@ -354,3 +355,108 @@ def decommission_device(device: Device, *, reason: str = "") -> Device:
     )
     logger.info("device_decommissioned", device_id=str(device.pk))
     return device
+
+
+class StaleDisclosureError(Exception):
+    """The agent acknowledged wording that is not the current policy's.
+
+    Refused rather than accepted. A consent record is the answer to "was this
+    person shown what we are collecting", and accepting a digest for text
+    nobody is serving any more would make that answer false.
+    """
+
+
+def consent_is_current(device: Device) -> bool:
+    """Whether this device has acknowledged the wording currently in force.
+
+    Keyed on the disclosure digest, not the policy version. That is the
+    distinction that matters: if an administrator changes what people are told,
+    the digest changes and a fresh acknowledgement is required. If they tighten
+    a capture interval without changing the notice, the person has already been
+    told what is being collected, and making them click again would be noise
+    that teaches people to dismiss the dialog (specs/spec.md FR-C1).
+    """
+    return ConsentRecord.objects.filter(
+        device=device,
+        disclosure_sha256=device.policy.disclosure_sha256,
+    ).exists()
+
+
+def record_consent(
+    device: Device,
+    *,
+    disclosure_sha256: str,
+    acknowledged_at: Any,
+    os_username: str = "",
+    agent_version: str = "",
+    source_ip: str | None = None,
+) -> ConsentRecord:
+    """Record that the person at this workstation accepted the notice.
+
+    Idempotent on the device, policy and wording: an agent that retries because
+    the response was lost converges on the existing row rather than creating a
+    second acknowledgement of the same text.
+
+    The stale-wording check sits outside the transaction deliberately. Wrapping
+    the whole function would roll back the audit row for the refusal along with
+    everything else, and a refused acknowledgement that leaves no trace is the
+    opposite of what the record is for.
+    """
+    expected = device.policy.disclosure_sha256
+    if disclosure_sha256 != expected:
+        AuditEvent.objects.record(
+            "device.consent_rejected",
+            target=device,
+            detail={
+                "reason": "stale_disclosure",
+                "policy_version": device.policy.version,
+                "expected_sha256": expected,
+                "received_sha256": disclosure_sha256,
+            },
+        )
+        logger.warning(
+            "consent_rejected_stale_disclosure",
+            device_id=str(device.pk),
+            policy_version=device.policy.version,
+        )
+        raise StaleDisclosureError(
+            "That acknowledgement is for different wording than the current policy. "
+            "Fetch the policy again and show the current notice."
+        )
+
+    with transaction.atomic():
+        record, created = ConsentRecord.objects.get_or_create(
+            device=device,
+            policy=device.policy,
+            disclosure_sha256=disclosure_sha256,
+            defaults={
+                "acknowledged_at": acknowledged_at,
+                "os_username": os_username,
+                "agent_version": agent_version,
+                "source_ip": source_ip,
+            },
+        )
+
+        if device.status == DeviceStatus.PENDING_CONSENT:
+            device.status = DeviceStatus.ACTIVE
+            device.save(update_fields=["status"])
+
+        if created:
+            AuditEvent.objects.record(
+                "device.consent_recorded",
+                target=device,
+                detail={
+                    "hostname": device.hostname,
+                    "policy_version": device.policy.version,
+                    "disclosure_sha256": disclosure_sha256,
+                    "os_username": os_username,
+                    "acknowledged_at": record.acknowledged_at.isoformat(),
+                },
+            )
+            logger.info(
+                "consent_recorded",
+                device_id=str(device.pk),
+                policy_version=device.policy.version,
+            )
+
+    return record

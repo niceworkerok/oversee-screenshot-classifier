@@ -23,6 +23,7 @@ from rest_framework.views import APIView
 from apps.audit.models import AuditEvent
 from apps.common.errors import ErrorCode, OverseeAPIError
 from apps.devices.models import Device, DeviceStatus
+from apps.devices.services import consent_is_current
 
 logger = structlog.get_logger("oversee.devices.permissions")
 
@@ -72,18 +73,22 @@ class IsEnrolledDevice(BasePermission):
 class DeviceMayCapture(IsEnrolledDevice):
     """The caller is a device that may send captures.
 
-    The extra condition is consent. Device status carries it: enrolment leaves a
-    device in `pending_consent`, and recording an acknowledgement moves it to
-    `active`. Refusing here is what makes "no capture before the monitored
-    person has been told" true on the server rather than a promise the agent
-    makes about itself (specs/constitution.md P1).
+    The extra condition is consent, and it is checked against the wording the
+    device is currently running under rather than against a status flag alone.
+    A device that consented to version 3 and has since been moved to version 4
+    is active but has not been shown the current notice, so it is refused until
+    it has.
+
+    Refusing here is what makes "no capture before the monitored person has been
+    told" true on the server, rather than a promise the agent makes about itself
+    (specs/constitution.md P1).
     """
 
     def has_permission(self, request: Request, view: APIView) -> bool:
         super().has_permission(request, view)
         device = _device_of(request)
 
-        if not device.may_capture:
+        if not device.may_capture or not consent_is_current(device):
             logger.info(
                 "device_capture_refused_pending_consent",
                 device_id=str(device.pk),

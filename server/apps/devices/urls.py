@@ -1,0 +1,13 @@
+"""Agent endpoints, mounted under /api/v1/agent/."""
+
+from __future__ import annotations
+
+from django.urls import path
+
+from apps.devices import views
+
+app_name = "agent"
+
+urlpatterns = [
+    path("consent", views.ConsentView.as_view(), name="consent"),
+]

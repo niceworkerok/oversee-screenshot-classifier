@@ -20,7 +20,7 @@ from apps.audit.models import AuditEvent
 from apps.common.errors import ErrorCode
 from apps.devices.api import AgentAPIView, CapturingAgentAPIView
 from apps.devices.auth import DeviceJWTAuthentication, issue_device_tokens
-from apps.devices.models import Device, DeviceStatus
+from apps.devices.models import ConsentRecord, Device, DeviceStatus
 from apps.devices.permissions import reject_cross_device_write
 from apps.org.models import CapturePolicy, Organization
 from apps.org.services import create_policy
@@ -83,6 +83,17 @@ def make_device(
     if status == DeviceStatus.REVOKED:
         device.revoked_at = timezone.now()
     device.save()
+
+    if status == DeviceStatus.ACTIVE:
+        # An active device has, by definition, acknowledged the notice. The
+        # capture gate checks the record rather than the status alone, so a
+        # device built without one is refused — which is the point.
+        ConsentRecord.objects.create(
+            device=device,
+            policy=policy,
+            disclosure_sha256=policy.disclosure_sha256,
+            acknowledged_at=timezone.now(),
+        )
     return device
 
 
