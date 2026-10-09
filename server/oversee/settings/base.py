@@ -1,0 +1,231 @@
+"""Settings shared by every environment.
+
+Values come from the environment; see `.env.example` for the full list. Nothing
+secret is given a default here. A missing required variable must stop startup
+rather than quietly fall back to something insecure, so `prod.py` reads its
+secrets with no default and django-environ raises ImproperlyConfigured.
+"""
+
+from __future__ import annotations
+
+from datetime import timedelta
+from pathlib import Path
+
+import environ
+
+from oversee.logging import configure_structlog, logging_config
+
+# server/ — the directory holding manage.py.
+BASE_DIR = Path(__file__).resolve().parents[2]
+
+env = environ.Env()
+
+# Reading an env file is a developer convenience, not a requirement.
+# OVERSEE_ENV_FILE lets the test suite point at a path that does not exist, so
+# a developer's local .env cannot change the outcome of a test.
+_env_file = Path(env.str("OVERSEE_ENV_FILE", default=str(BASE_DIR / ".env")))
+if _env_file.is_file():
+    env.read_env(_env_file)
+
+# ---------------------------------------------------------------------------
+# Applications
+# ---------------------------------------------------------------------------
+INSTALLED_APPS = [
+    "django.contrib.admin",
+    "django.contrib.auth",
+    "django.contrib.contenttypes",
+    "django.contrib.sessions",
+    "django.contrib.messages",
+    "django.contrib.staticfiles",
+    "rest_framework",
+    "drf_spectacular",
+    "axes",
+    "apps.common",
+    "apps.org",
+    "apps.accounts",
+]
+
+MIDDLEWARE = [
+    # First, so every later line in the request carries the request id and the
+    # access line measures the whole request.
+    "apps.common.middleware.RequestIdMiddleware",
+    "django.middleware.security.SecurityMiddleware",
+    # WhiteNoise is added by prod.py only. In development Django's staticfiles
+    # app serves assets, and WhiteNoise would just warn about a STATIC_ROOT
+    # that has not been collected yet.
+    "django.contrib.sessions.middleware.SessionMiddleware",
+    "django.middleware.common.CommonMiddleware",
+    "django.middleware.csrf.CsrfViewMiddleware",
+    "django.contrib.auth.middleware.AuthenticationMiddleware",
+    "django.contrib.messages.middleware.MessageMiddleware",
+    "django.middleware.clickjacking.XFrameOptionsMiddleware",
+    # Must stay last: it inspects the already-authenticated request.
+    "axes.middleware.AxesMiddleware",
+]
+
+# AxesStandaloneBackend comes first so a locked-out account is refused before
+# the password is ever checked.
+AUTHENTICATION_BACKENDS = [
+    "axes.backends.AxesStandaloneBackend",
+    "django.contrib.auth.backends.ModelBackend",
+]
+
+ROOT_URLCONF = "oversee.urls"
+WSGI_APPLICATION = "oversee.wsgi.application"
+ASGI_APPLICATION = "oversee.asgi.application"
+
+TEMPLATES = [
+    {
+        "BACKEND": "django.template.backends.django.DjangoTemplates",
+        "DIRS": [BASE_DIR / "templates"],
+        "APP_DIRS": True,
+        "OPTIONS": {
+            "context_processors": [
+                "django.template.context_processors.request",
+                "django.contrib.auth.context_processors.auth",
+                "django.contrib.messages.context_processors.messages",
+            ],
+        },
+    },
+]
+
+# ---------------------------------------------------------------------------
+# Database
+#
+# SQLite for the proof of concept (specs/design.md §1). WAL mode and a busy
+# timeout matter here: several device uploads commit concurrently, and the
+# default rollback journal would serialise them into "database is locked".
+# IMMEDIATE transactions take the write lock up front rather than part-way in.
+# ---------------------------------------------------------------------------
+DATABASES = {
+    "default": {
+        "ENGINE": "django.db.backends.sqlite3",
+        "NAME": env.str("OVERSEE_DB_PATH", default=str(BASE_DIR / "oversee.sqlite3")),
+        "OPTIONS": {
+            "init_command": (
+                "PRAGMA journal_mode=WAL;"
+                "PRAGMA synchronous=NORMAL;"
+                "PRAGMA foreign_keys=ON;"
+                "PRAGMA busy_timeout=5000;"
+            ),
+            "transaction_mode": "IMMEDIATE",
+        },
+    },
+}
+
+DEFAULT_AUTO_FIELD = "django.db.models.BigAutoField"
+
+AUTH_PASSWORD_VALIDATORS = [
+    {"NAME": "django.contrib.auth.password_validation.UserAttributeSimilarityValidator"},
+    {"NAME": "django.contrib.auth.password_validation.MinimumLengthValidator"},
+    {"NAME": "django.contrib.auth.password_validation.CommonPasswordValidator"},
+    {"NAME": "django.contrib.auth.password_validation.NumericPasswordValidator"},
+]
+
+# ---------------------------------------------------------------------------
+# Internationalisation
+#
+# Everything is stored in UTC (specs/design.md NFR-11). Each capture also
+# carries the device's own timezone, and the review UI renders in the
+# supervisor's. Never change TIME_ZONE to a local zone.
+# ---------------------------------------------------------------------------
+LANGUAGE_CODE = "en-us"
+TIME_ZONE = "UTC"
+USE_I18N = True
+USE_TZ = True
+
+# ---------------------------------------------------------------------------
+# Static and media files
+#
+# MEDIA_URL is deliberately not set. Screenshot bytes are never served
+# statically: every read goes through an authorised view that writes an
+# AccessLog row first (specs/constitution.md P2).
+# ---------------------------------------------------------------------------
+STATIC_URL = "static/"
+STATIC_ROOT = BASE_DIR / "staticfiles"
+MEDIA_ROOT = Path(env.str("OVERSEE_MEDIA_ROOT", default=str(BASE_DIR / "media")))
+
+# ---------------------------------------------------------------------------
+# Django REST Framework
+#
+# Authentication and permission defaults deny by default: a view must opt in
+# to being public, never the reverse.
+# ---------------------------------------------------------------------------
+REST_FRAMEWORK = {
+    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
+    # RFC 9457 problem documents with a stable machine-readable `code`, which
+    # is what the Windows agent branches on (specs/design.md §4.5).
+    "EXCEPTION_HANDLER": "apps.common.errors.problem_exception_handler",
+    "DEFAULT_AUTHENTICATION_CLASSES": [
+        "rest_framework.authentication.SessionAuthentication",
+    ],
+    "DEFAULT_PERMISSION_CLASSES": [
+        "rest_framework.permissions.IsAuthenticated",
+    ],
+    "DEFAULT_RENDERER_CLASSES": [
+        "rest_framework.renderers.JSONRenderer",
+    ],
+}
+
+SPECTACULAR_SETTINGS = {
+    "TITLE": "Oversee API",
+    "DESCRIPTION": (
+        "Screen-monitoring platform API. The agent endpoints under /api/v1/agent "
+        "are the contract the Windows client is generated from."
+    ),
+    "VERSION": "1.0.0",
+    "OAS_VERSION": "3.1.0",
+    "SCHEMA_PATH_PREFIX": "/api/v1",
+    "SERVE_INCLUDE_SCHEMA": False,
+    "COMPONENT_SPLIT_REQUEST": True,
+}
+
+# ---------------------------------------------------------------------------
+# Device tokens (specs/spec.md FR-A2)
+#
+# Access tokens are short-lived and refresh tokens rotate, so a stolen
+# credential has a small window and reuse is detectable.
+# ---------------------------------------------------------------------------
+OVERSEE_DEVICE_ACCESS_TTL = env.int("OVERSEE_DEVICE_ACCESS_TTL", default=900)
+OVERSEE_DEVICE_REFRESH_TTL = env.int("OVERSEE_DEVICE_REFRESH_TTL", default=60 * 60 * 24 * 30)
+
+SIMPLE_JWT = {
+    "ACCESS_TOKEN_LIFETIME": timedelta(seconds=OVERSEE_DEVICE_ACCESS_TTL),
+    "REFRESH_TOKEN_LIFETIME": timedelta(seconds=OVERSEE_DEVICE_REFRESH_TTL),
+    "ROTATE_REFRESH_TOKENS": True,
+    "BLACKLIST_AFTER_ROTATION": True,
+    "ALGORITHM": "HS256",
+    # SIGNING_KEY defaults to SECRET_KEY, which each environment module sets.
+}
+
+# ---------------------------------------------------------------------------
+# Oversee-specific settings
+# ---------------------------------------------------------------------------
+# Ingest is refused above this disk usage, so the server degrades by rejecting
+# uploads (agents keep spooling) instead of filling the volume (R2).
+OVERSEE_MAX_DISK_PCT = env.int("OVERSEE_MAX_DISK_PCT", default=95)
+
+# When true, image responses hand off to the reverse proxy via X-Accel-Redirect
+# instead of streaming through Django. The AccessLog row is still written first.
+OVERSEE_USE_PROXY_FILE_SERVING = env.bool("OVERSEE_USE_PROXY_FILE_SERVING", default=False)
+
+# Operational alerts: refresh-token reuse, disk pressure, failed retention runs.
+OVERSEE_ADMIN_ALERT_EMAILS = env.list("OVERSEE_ADMIN_ALERT_EMAILS", default=[])
+
+# ---------------------------------------------------------------------------
+# Logging
+#
+# JSON by default so lines are machine-readable; "console" is friendlier when
+# reading them by eye during development. MEDIA_ROOT is passed in as a path to
+# redact, because NFR-8 forbids writing an image path to a log.
+# ---------------------------------------------------------------------------
+OVERSEE_LOG_FORMAT = env.str("OVERSEE_LOG_FORMAT", default="json")
+OVERSEE_LOG_LEVEL = env.str("OVERSEE_LOG_LEVEL", default="INFO")
+
+LOGGING = logging_config(
+    log_format=OVERSEE_LOG_FORMAT,
+    level=OVERSEE_LOG_LEVEL,
+    path_prefixes=[str(MEDIA_ROOT)],
+)
+
+configure_structlog(path_prefixes=[str(MEDIA_ROOT)])
