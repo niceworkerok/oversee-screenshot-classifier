@@ -58,6 +58,9 @@ MIDDLEWARE = [
     "django.middleware.common.CommonMiddleware",
     "django.middleware.csrf.CsrfViewMiddleware",
     "django.contrib.auth.middleware.AuthenticationMiddleware",
+    # Immediately after authentication, because it needs request.user to name
+    # the actor on every audit row written during this request.
+    "apps.audit.middleware.AuditContextMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
     # Must stay last: it inspects the already-authenticated request.
@@ -212,6 +215,14 @@ OVERSEE_USE_PROXY_FILE_SERVING = env.bool("OVERSEE_USE_PROXY_FILE_SERVING", defa
 
 # Operational alerts: refresh-token reuse, disk pressure, failed retention runs.
 OVERSEE_ADMIN_ALERT_EMAILS = env.list("OVERSEE_ADMIN_ALERT_EMAILS", default=[])
+
+# How many of our own reverse proxies append to X-Forwarded-For. 0 means the
+# header is ignored entirely and REMOTE_ADDR is used, which is correct when
+# nothing sits in front of the application. Set it to 1 behind a single nginx.
+# Everything in that header was written upstream and the entries nearest the
+# client can be invented by the client, so trusting it blindly would let a
+# supervisor choose the address recorded against their own screenshot views.
+OVERSEE_TRUSTED_PROXY_HOPS = env.int("OVERSEE_TRUSTED_PROXY_HOPS", default=0)
 
 # ---------------------------------------------------------------------------
 # Logging

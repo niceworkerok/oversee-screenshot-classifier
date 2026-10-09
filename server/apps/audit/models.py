@@ -29,6 +29,18 @@ if TYPE_CHECKING:
 SYSTEM_ACTOR_LABEL = "system"
 
 
+class _FromRequestContext:
+    """Sentinel distinguishing "no actor given" from "deliberately no actor".
+
+    Without it, a caller that must record a system action — because naming the
+    real actor would break a foreign key, say — cannot express that, since
+    passing None would silently fall back to whoever the request bound.
+    """
+
+
+FROM_REQUEST_CONTEXT = _FromRequestContext()
+
+
 class AuditLogImmutableError(Exception):
     """Raised on any attempt to change or remove an audit row.
 
@@ -59,16 +71,22 @@ class AuditEventManager(models.Manager.from_queryset(AppendOnlyQuerySet)):  # ty
         target_type: str = "",
         target_id: str = "",
         detail: dict[str, Any] | None = None,
-        actor: UserProfile | None = None,
+        actor: UserProfile | _FromRequestContext | None = FROM_REQUEST_CONTEXT,
+        actor_label: str | None = None,
     ) -> AuditEvent:
         """Write one audit row, filling in the actor from the request context.
 
         An explicit actor wins, so a management command can name who it is
-        acting for. Otherwise the actor bound by the request middleware is
-        used, and if there is none the row is attributed to the system.
+        acting for, and an explicit None forces a system attribution. Left
+        unset, the actor bound by the request middleware is used, and if there
+        is none the row is attributed to the system.
+
+        actor_label can be set independently of the foreign key, for the case
+        where the actor is being deleted in this same transaction: the key has
+        to be dropped, but the name must survive.
         """
         context = current_audit_context()
-        effective_actor = actor if actor is not None else context.actor
+        effective_actor = context.actor if isinstance(actor, _FromRequestContext) else actor
 
         if target is not None:
             target_type = target_type or target._meta.label
@@ -76,7 +94,7 @@ class AuditEventManager(models.Manager.from_queryset(AppendOnlyQuerySet)):  # ty
 
         return self.create(
             actor=effective_actor,
-            actor_label=describe_actor(effective_actor),
+            actor_label=actor_label or describe_actor(effective_actor),
             action=action,
             target_type=target_type,
             target_id=target_id,
