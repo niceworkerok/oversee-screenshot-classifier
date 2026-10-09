@@ -45,7 +45,7 @@ Do them in order inside each phase. Tasks marked (P) can run in parallel with th
 
 - [ ] **T-12 Eval script.** `eval/evaluate.py`: accuracy, per-class report, confusion matrix, log-loss.
   Done: the script runs on `eval/data` and prints a report.
-- [ ] **T-13 Benchmark script.** (P) `eval/benchmark.py`: p50/p95 latency and peak RSS for `max_num_patches` ∈ {256, 576, 1024}.
+- [x] **T-13 Benchmark script.** (P) `eval/benchmark.py`: p50/p95 latency and peak RSS for `max_num_patches` ∈ {256, 576, 1024}.
   Done: the results table is saved in `eval/RESULTS.md`. Covers NFR-1, NFR-2, AC-3.
 - [ ] **T-14 Tune prompts, patches, temperature.** Use T-12 and T-13 to pick the final defaults.
   Done: the defaults are updated, and accuracy and latency are recorded in `eval/RESULTS.md`. Target: AC-1 v1 (≥ 75%).
