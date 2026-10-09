@@ -1,0 +1,2 @@
+# Labeled eval screenshots stay out of git (specs/screenshot-classifier/spec.md section 10, question 2).
+eval/data/
