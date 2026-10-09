@@ -12,6 +12,7 @@ from __future__ import annotations
 import os
 import shutil
 import uuid
+from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -69,7 +70,13 @@ def check_media_root_writable() -> CheckResult:
         logger.warning("readyz_media_failed", error=str(exc))
         return CheckResult("media_root", ok=False, detail="media root is not writable")
     finally:
-        probe.unlink(missing_ok=True)
+        # Cleanup must not raise. On Windows a virus scanner or the search
+        # indexer can hold a just-written file for a moment, and an exception
+        # here would turn a readiness answer into a 500 — the probe would stop
+        # reporting precisely when something is wrong with the volume. The
+        # probe name is unique, so a leaked file is harmless untidiness.
+        with suppress(OSError):
+            probe.unlink(missing_ok=True)
 
     return CheckResult("media_root", ok=True)
 

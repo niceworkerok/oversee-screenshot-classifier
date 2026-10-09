@@ -100,6 +100,33 @@ class TestIndividualChecks:
         leftovers = list(tmp_path.glob(".readyz-*"))  # type: ignore[attr-defined]
         assert leftovers == []
 
+    def test_a_probe_file_that_cannot_be_deleted_does_not_break_the_check(
+        self, settings: object, tmp_path: object, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Windows holds a just-written file now and then, through a virus
+        scanner or the search indexer. If cleanup raised, the readiness probe
+        would answer 500 instead of reporting on the volume."""
+        settings.MEDIA_ROOT = str(tmp_path)  # type: ignore[attr-defined]
+
+        def refuse_unlink(self: object, **kwargs: object) -> None:
+            raise PermissionError("file is in use by another process")
+
+        monkeypatch.setattr("pathlib.Path.unlink", refuse_unlink)
+
+        assert check_media_root_writable().ok
+
+    def test_readyz_survives_a_cleanup_failure(
+        self, client: Client, settings: object, tmp_path: object, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        settings.MEDIA_ROOT = str(tmp_path)  # type: ignore[attr-defined]
+
+        def refuse_unlink(self: object, **kwargs: object) -> None:
+            raise PermissionError("file is in use by another process")
+
+        monkeypatch.setattr("pathlib.Path.unlink", refuse_unlink)
+
+        assert client.get("/readyz").status_code == 200
+
     def test_disk_check_reports_the_limit_it_used(self, settings: object) -> None:
         settings.OVERSEE_MAX_DISK_PCT = 99  # type: ignore[attr-defined]
         assert "limit 99%" in check_disk_headroom().detail
