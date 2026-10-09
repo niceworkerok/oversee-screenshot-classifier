@@ -32,6 +32,7 @@ from PIL import Image, UnidentifiedImageError
 from apps.audit.models import AuditEvent
 from apps.captures.models import (
     MAX_CLOCK_SKEW_AHEAD,
+    CaptureGap,
     CaptureGroup,
     ImageAsset,
     LiveFrame,
@@ -470,3 +471,79 @@ def discard_live_frame(device: Device) -> bool:
     if rows:
         logger.info("live_frame_discarded", device_id=str(device.pk))
     return bool(rows)
+
+
+MAX_GAPS_PER_HEARTBEAT = 20
+
+
+def record_capture_gaps(device: Device, gaps: list[dict[str, Any]]) -> int:
+    """Record stretches of time the agent destroyed before sending.
+
+    Returns how many are now on record, including ones already known, so the
+    agent can stop offering them. Reporting an already-recorded gap is normal
+    rather than an error: a heartbeat gets retried, and the agent cannot know
+    whether the one it never saw a response to arrived.
+
+    Idempotent on the device and the window. Two reports of the same stretch
+    converge on one row.
+    """
+    if not gaps:
+        return 0
+
+    recorded = 0
+
+    for gap in gaps[:MAX_GAPS_PER_HEARTBEAT]:
+        earliest = gap["earliest_captured_at"]
+        latest = gap["latest_captured_at"]
+
+        if latest < earliest:
+            # An agent with a confused clock. Refusing the whole heartbeat over
+            # it would stop a device reporting at all, so this one gap is
+            # skipped and the rest are kept.
+            logger.warning(
+                "capture_gap_window_backwards",
+                device_id=str(device.pk),
+                earliest=earliest.isoformat(),
+                latest=latest.isoformat(),
+            )
+            continue
+
+        _, created = CaptureGap.objects.get_or_create(
+            device=device,
+            earliest_captured_at=earliest,
+            latest_captured_at=latest,
+            defaults={
+                "reason": gap.get("reason", CaptureGap.Reason.QUOTA_EXCEEDED),
+                "capture_count": gap["capture_count"],
+                "bytes_freed": gap["bytes_freed"],
+                "dropped_at": gap["dropped_at"],
+            },
+        )
+        recorded += 1
+
+        if not created:
+            continue
+
+        # Recorded as an event as well as a row. The row is what the timeline
+        # draws; the event is what tells an administrator that a workstation is
+        # losing data, which is a thing to act on rather than only to look at.
+        AuditEvent.objects.record(
+            "device.captures_dropped",
+            target=device,
+            detail={
+                "hostname": device.hostname,
+                "reason": gap.get("reason", CaptureGap.Reason.QUOTA_EXCEEDED),
+                "capture_count": gap["capture_count"],
+                "bytes_freed": gap["bytes_freed"],
+                "window_start": earliest.isoformat(),
+                "window_end": latest.isoformat(),
+            },
+        )
+        logger.warning(
+            "captures_dropped_on_device",
+            device_id=str(device.pk),
+            capture_count=gap["capture_count"],
+            bytes_freed=gap["bytes_freed"],
+        )
+
+    return recorded

@@ -16,6 +16,9 @@ from django.urls import reverse
 from django.utils import timezone
 from rest_framework.test import APIClient
 
+from apps.audit.models import AuditEvent
+from apps.captures.models import CaptureGap
+from apps.captures.services import MAX_GAPS_PER_HEARTBEAT
 from apps.common.errors import ErrorCode
 from apps.devices.auth import issue_device_tokens
 from apps.devices.models import (
@@ -448,3 +451,163 @@ class TestTheServiceDirectly:
         Heartbeat.objects.all().delete()
 
         assert Heartbeat.objects.count() == 0
+
+
+class TestReportingDroppedCaptures:
+    """The spool may destroy data; it may not do so silently.
+
+    A reviewer looking at a quiet hour has to be able to tell a person who did
+    no work from an agent that crashed from a disk that filled
+    (specs/constitution.md P3). The agent reports the stretch it destroyed, and
+    this is where that becomes a record the timeline can draw.
+    """
+
+    @staticmethod
+    def gap(
+        *,
+        minutes_ago: int = 60,
+        length_minutes: int = 30,
+        count: int = 31,
+        bytes_freed: int = 8_000_000,
+    ) -> dict[str, Any]:
+        earliest = timezone.now() - timedelta(minutes=minutes_ago)
+        return {
+            "reason": CaptureGap.Reason.QUOTA_EXCEEDED,
+            "dropped_at": timezone.now().isoformat(),
+            "earliest_captured_at": earliest.isoformat(),
+            "latest_captured_at": (earliest + timedelta(minutes=length_minutes)).isoformat(),
+            "capture_count": count,
+            "bytes_freed": bytes_freed,
+        }
+
+    def test_a_reported_gap_becomes_a_record(self, agent: APIClient, device: Device) -> None:
+        response = beat(agent, dropped_captures=[self.gap()])
+
+        assert response.status_code == 200, response.content
+        assert response.json()["dropped_captures_recorded"] == 1
+        recorded = CaptureGap.objects.get()
+        assert recorded.device == device
+        assert recorded.capture_count == 31
+        assert recorded.bytes_freed == 8_000_000
+
+    def test_the_record_keeps_the_window(self, agent: APIClient) -> None:
+        """A count alone would say something went without saying when, and
+        "some captures were lost today" explains nothing about a quiet hour."""
+        beat(agent, dropped_captures=[self.gap(length_minutes=45)])
+
+        assert CaptureGap.objects.get().window == timedelta(minutes=45)
+
+    def test_a_heartbeat_with_no_drops_records_nothing(self, agent: APIClient) -> None:
+        response = beat(agent)
+
+        assert response.json()["dropped_captures_recorded"] == 0
+        assert CaptureGap.objects.count() == 0
+
+    def test_resending_the_same_gap_adds_no_second_record(self, agent: APIClient) -> None:
+        """A heartbeat is retried, and the agent cannot know whether the one it
+        never saw a response to arrived."""
+        reported = self.gap()
+
+        beat(agent, dropped_captures=[reported])
+        second = beat(agent, dropped_captures=[reported])
+
+        assert CaptureGap.objects.count() == 1
+        assert second.json()["dropped_captures_recorded"] == 1
+
+    def test_two_different_windows_are_two_records(self, agent: APIClient) -> None:
+        beat(
+            agent,
+            dropped_captures=[
+                self.gap(minutes_ago=120, length_minutes=20),
+                self.gap(minutes_ago=60, length_minutes=20),
+            ],
+        )
+
+        assert CaptureGap.objects.count() == 2
+
+    def test_two_devices_keep_their_own_records(
+        self, agent: APIClient, organization: Organization, policy: CapturePolicy
+    ) -> None:
+        other = make_device(organization, policy, fingerprint="fp-0002", hostname="WS-0002")
+        reported = self.gap()
+
+        beat(agent, dropped_captures=[reported])
+        beat(agent_for(other), dropped_captures=[reported])
+
+        assert CaptureGap.objects.count() == 2
+
+    def test_the_drop_is_recorded_as_an_event_for_the_administrator(self, agent: APIClient) -> None:
+        """The row is what the timeline draws; the event is what tells an
+        administrator a workstation is losing data, which is a thing to act on
+        rather than only to look at."""
+        beat(agent, dropped_captures=[self.gap()])
+
+        event = AuditEvent.objects.filter(action="device.captures_dropped").latest("occurred_at")
+        assert event.detail["capture_count"] == 31
+
+    def test_a_repeat_does_not_raise_a_second_alarm(self, agent: APIClient) -> None:
+        reported = self.gap()
+
+        beat(agent, dropped_captures=[reported])
+        beat(agent, dropped_captures=[reported])
+
+        assert AuditEvent.objects.filter(action="device.captures_dropped").count() == 1
+
+    def test_a_backwards_window_is_refused(self, agent: APIClient) -> None:
+        backwards = self.gap()
+        backwards["latest_captured_at"] = backwards["earliest_captured_at"]
+        backwards["earliest_captured_at"] = (timezone.now() + timedelta(hours=1)).isoformat()
+
+        response = beat(agent, dropped_captures=[backwards])
+
+        assert response.status_code == 400
+        assert CaptureGap.objects.count() == 0
+
+    def test_a_gap_of_no_captures_is_refused(self, agent: APIClient) -> None:
+        """Nothing was lost, so there is nothing to explain."""
+        response = beat(agent, dropped_captures=[self.gap(count=0)])
+
+        assert response.status_code == 400
+
+    def test_an_unknown_reason_is_refused(self, agent: APIClient) -> None:
+        unknown = self.gap()
+        unknown["reason"] = "the dog ate it"
+
+        assert beat(agent, dropped_captures=[unknown]).status_code == 400
+
+    def test_a_single_instant_gap_is_allowed(self, agent: APIClient) -> None:
+        """One capture dropped covers no span of time, and refusing it would
+        lose the explanation for exactly the smallest case."""
+        instant = self.gap(count=1)
+        instant["latest_captured_at"] = instant["earliest_captured_at"]
+
+        response = beat(agent, dropped_captures=[instant])
+
+        assert response.status_code == 200
+        assert CaptureGap.objects.get().window == timedelta()
+
+    def test_more_gaps_than_the_cap_are_truncated_rather_than_refused(
+        self, agent: APIClient
+    ) -> None:
+        """A heartbeat must not be able to carry unbounded data, but refusing
+        the whole beat would stop a struggling device reporting at all."""
+        many = [self.gap(minutes_ago=600 - (i * 10), length_minutes=5) for i in range(30)]
+
+        response = beat(agent, dropped_captures=many)
+
+        assert response.status_code == 200
+        assert CaptureGap.objects.count() == MAX_GAPS_PER_HEARTBEAT
+
+    def test_an_unconsented_device_may_still_report_a_drop(
+        self, organization: Organization, policy: CapturePolicy
+    ) -> None:
+        """It is the loss of data, not data about a person, and a device waiting
+        for its user can still fill its disk."""
+        unconsented = make_device(
+            organization, policy, consented=False, fingerprint="fp-0002", hostname="WS-0002"
+        )
+
+        response = beat(agent_for(unconsented), dropped_captures=[self.gap()])
+
+        assert response.status_code == 200
+        assert CaptureGap.objects.count() == 1

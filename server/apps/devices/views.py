@@ -10,6 +10,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
+from apps.captures.services import record_capture_gaps
 from apps.common.errors import ErrorCode, OverseeAPIError
 from apps.devices.api import AgentAPIView
 from apps.devices.auth import issue_device_tokens
@@ -297,6 +298,11 @@ class HeartbeatView(AgentAPIView):
             paused_until_reported=data.get("paused_until"),
         )
 
+        # Recorded on the heartbeat rather than on an endpoint of its own. A
+        # workstation that has been dropping captures is usually also behind on
+        # uploads, so the one request it is certain to make is this one.
+        recorded = record_capture_gaps(device, list(data.get("dropped_captures", [])))
+
         return Response(
             {
                 "received_at": heartbeat.received_at,
@@ -304,6 +310,7 @@ class HeartbeatView(AgentAPIView):
                 "commands": commands,
                 "policy_version": device.policy.version,
                 "next_heartbeat_seconds": device.policy.heartbeat_interval_seconds,
+                "dropped_captures_recorded": recorded,
             },
             status=status.HTTP_200_OK,
         )

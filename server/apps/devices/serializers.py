@@ -13,6 +13,7 @@ from typing import Any
 from django.utils import timezone
 from rest_framework import serializers
 
+from apps.captures.models import CaptureGap
 from apps.common.validators import validate_timezone
 
 # An acknowledgement timestamped further ahead than this is not a clock being
@@ -199,6 +200,34 @@ class PolicyResponseSerializer(serializers.Serializer):
     device_status = serializers.CharField()
 
 
+class CaptureGapSerializer(serializers.Serializer):
+    """One stretch of time the agent destroyed before it could be sent.
+
+    Reported with its window rather than as a count. A count alone would tell a
+    reviewer that something went without telling them when, and "some captures
+    were lost today" explains nothing about a quiet hour — which is the whole
+    reason this is reported at all (specs/constitution.md P3).
+    """
+
+    reason = serializers.ChoiceField(
+        choices=CaptureGap.Reason.choices,
+        required=False,
+        default=CaptureGap.Reason.QUOTA_EXCEEDED,
+    )
+    dropped_at = serializers.DateTimeField(help_text="When the agent destroyed them.")
+    earliest_captured_at = serializers.DateTimeField(help_text="Start of the missing stretch.")
+    latest_captured_at = serializers.DateTimeField(help_text="End of it.")
+    capture_count = serializers.IntegerField(min_value=1)
+    bytes_freed = serializers.IntegerField(min_value=0)
+
+    def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:
+        if attrs["latest_captured_at"] < attrs["earliest_captured_at"]:
+            raise serializers.ValidationError(
+                "A gap cannot end before it starts. Check the workstation clock."
+            )
+        return attrs
+
+
 class HeartbeatSerializer(serializers.Serializer):
     """What an agent reports when it checks in.
 
@@ -234,6 +263,16 @@ class HeartbeatSerializer(serializers.Serializer):
         default=None,
         help_text="Pause the agent claims to be observing. Recorded as a claim, not a grant.",
     )
+    dropped_captures = CaptureGapSerializer(
+        many=True,
+        required=False,
+        default=list,
+        help_text=(
+            "Stretches of time whose captures the agent destroyed to stay inside its "
+            "size cap. Reported here so the timeline can show an explained gap rather "
+            "than silence. Safe to resend: the server converges on one record per window."
+        ),
+    )
 
 
 class HeartbeatResponseSerializer(serializers.Serializer):
@@ -253,6 +292,12 @@ class HeartbeatResponseSerializer(serializers.Serializer):
     policy_version = serializers.IntegerField(help_text="The policy version now in force.")
     next_heartbeat_seconds = serializers.IntegerField(
         help_text="How long to wait before checking in again."
+    )
+    dropped_captures_recorded = serializers.IntegerField(
+        help_text=(
+            "How many reported gaps are now on record, including ones already known. "
+            "The agent stops offering these."
+        )
     )
 
 

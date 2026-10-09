@@ -255,3 +255,77 @@ class LiveFrame(models.Model):
         machine that stopped reporting an hour ago.
         """
         return timezone.now() - self.received_at > after
+
+
+class CaptureGap(models.Model):
+    """A stretch of time whose data was destroyed before it could be sent.
+
+    The agent's spool is allowed to drop captures — a workstation offline for a
+    week cannot keep everything — but it is not allowed to do so silently. This
+    is the row that makes the difference. Without it a reviewer looking at a
+    quiet hour cannot tell a person who did no work from an agent that crashed
+    from a disk that filled, and `specs/constitution.md` P3 requires those to be
+    distinguishable.
+
+    So this is not telemetry, it is part of the record. The timeline draws it as
+    an explained gap, labelled with why and how much went.
+
+    Deduplicated on the device and the window rather than on a client-chosen
+    identifier. A heartbeat is retried, so the same drop arrives more than once,
+    and the agent's spool had no identifier to offer. Two genuinely distinct
+    drops covering exactly the same window with the same count would merge,
+    which loses nothing a reviewer can see: the stretch that is missing is the
+    same either way.
+    """
+
+    class Reason(models.TextChoices):
+        QUOTA_EXCEEDED = "quota_exceeded", "Spool size cap reached"
+
+    device = models.ForeignKey(
+        "devices.Device",
+        on_delete=models.CASCADE,
+        related_name="capture_gaps",
+    )
+
+    reason = models.CharField(max_length=32, choices=Reason.choices)
+
+    # The stretch now missing. This is what the timeline needs: a count alone
+    # would tell a reviewer that something went without telling them when, and
+    # "some captures were lost today" explains nothing about a quiet hour.
+    earliest_captured_at = models.DateTimeField()
+    latest_captured_at = models.DateTimeField()
+
+    capture_count = models.PositiveIntegerField()
+    bytes_freed = models.PositiveBigIntegerField()
+
+    # The agent's clock when it dropped them, kept apart from when the server
+    # heard about it, which can be much later on a machine that was offline.
+    dropped_at = models.DateTimeField()
+    reported_at = models.DateTimeField(default=timezone.now, editable=False)
+
+    class Meta:
+        ordering: ClassVar[list[str]] = ["-earliest_captured_at"]
+        constraints: ClassVar[list] = [
+            models.UniqueConstraint(
+                fields=["device", "earliest_captured_at", "latest_captured_at"],
+                name="one_gap_per_device_and_window",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(latest_captured_at__gte=models.F("earliest_captured_at")),
+                name="gap_ends_after_it_starts",
+            ),
+        ]
+        indexes: ClassVar[list] = [
+            # The timeline query: one device, one day, overlapping gaps.
+            models.Index(fields=["device", "-earliest_captured_at"], name="gap_device_recent"),
+        ]
+
+    def __str__(self) -> str:
+        return (
+            f"{self.device_id} lost {self.capture_count} captures "
+            f"{self.earliest_captured_at:%Y-%m-%d %H:%M} to {self.latest_captured_at:%H:%M}"
+        )
+
+    @property
+    def window(self) -> timedelta:
+        return self.latest_captured_at - self.earliest_captured_at

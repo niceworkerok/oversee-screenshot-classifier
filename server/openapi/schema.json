@@ -399,6 +399,68 @@
                     "started_at"
                 ]
             },
+            "CaptureGapReasonEnum": {
+                "enum": [
+                    "quota_exceeded"
+                ],
+                "type": "string",
+                "description": "* `quota_exceeded` - Spool size cap reached"
+            },
+            "CaptureGapRequest": {
+                "type": "object",
+                "description": "One stretch of time the agent destroyed before it could be sent.\n\nReported with its window rather than as a count. A count alone would tell a\nreviewer that something went without telling them when, and \"some captures\nwere lost today\" explains nothing about a quiet hour — which is the whole\nreason this is reported at all (specs/constitution.md P3).",
+                "properties": {
+                    "reason": {
+                        "allOf": [
+                            {
+                                "$ref": "#/components/schemas/CaptureGapReasonEnum"
+                            }
+                        ],
+                        "default": "quota_exceeded"
+                    },
+                    "dropped_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "When the agent destroyed them."
+                    },
+                    "earliest_captured_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "Start of the missing stretch."
+                    },
+                    "latest_captured_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "description": "End of it."
+                    },
+                    "capture_count": {
+                        "type": "integer",
+                        "minimum": 1
+                    },
+                    "bytes_freed": {
+                        "type": "integer",
+                        "minimum": 0
+                    }
+                },
+                "required": [
+                    "bytes_freed",
+                    "capture_count",
+                    "dropped_at",
+                    "earliest_captured_at",
+                    "latest_captured_at"
+                ]
+            },
+            "CaptureUploadReasonEnum": {
+                "enum": [
+                    "interval",
+                    "activity",
+                    "resume_from_idle",
+                    "topology_change",
+                    "manual_keyframe"
+                ],
+                "type": "string",
+                "description": "* `interval` - Scheduled interval\n* `activity` - Application changed\n* `resume_from_idle` - Returned from idle\n* `topology_change` - Displays changed\n* `manual_keyframe` - Periodic keyframe"
+            },
             "CaptureUploadRequest": {
                 "type": "object",
                 "description": "One display's screenshot, or one deliberately suppressed moment.",
@@ -414,7 +476,7 @@
                         "description": "When the agent took it, in UTC."
                     },
                     "reason": {
-                        "$ref": "#/components/schemas/ReasonEnum"
+                        "$ref": "#/components/schemas/CaptureUploadReasonEnum"
                     },
                     "device_timezone": {
                         "type": "string",
@@ -739,6 +801,13 @@
                         ],
                         "format": "date-time",
                         "description": "Pause the agent claims to be observing. Recorded as a claim, not a grant."
+                    },
+                    "dropped_captures": {
+                        "type": "array",
+                        "items": {
+                            "$ref": "#/components/schemas/CaptureGapRequest"
+                        },
+                        "description": "Stretches of time whose captures the agent destroyed to stay inside its size cap. Reported here so the timeline can show an explained gap rather than silence. Safe to resend: the server converges on one record per window."
                     }
                 },
                 "required": [
@@ -771,11 +840,16 @@
                     "next_heartbeat_seconds": {
                         "type": "integer",
                         "description": "How long to wait before checking in again."
+                    },
+                    "dropped_captures_recorded": {
+                        "type": "integer",
+                        "description": "How many reported gaps are now on record, including ones already known. The agent stops offering these."
                     }
                 },
                 "required": [
                     "clock_offset_ms",
                     "commands",
+                    "dropped_captures_recorded",
                     "next_heartbeat_seconds",
                     "policy_version",
                     "received_at"
@@ -1004,17 +1078,6 @@
                     "device_status",
                     "policy"
                 ]
-            },
-            "ReasonEnum": {
-                "enum": [
-                    "interval",
-                    "activity",
-                    "resume_from_idle",
-                    "topology_change",
-                    "manual_keyframe"
-                ],
-                "type": "string",
-                "description": "* `interval` - Scheduled interval\n* `activity` - Application changed\n* `resume_from_idle` - Returned from idle\n* `topology_change` - Displays changed\n* `manual_keyframe` - Periodic keyframe"
             },
             "RefreshRequest": {
                 "type": "object",
