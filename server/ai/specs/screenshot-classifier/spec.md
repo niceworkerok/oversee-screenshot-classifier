@@ -103,7 +103,7 @@ Rules:
 ## 8. Non-functional requirements
 
 - **NFR-1 Latency:** p50 ≤ 500 ms, p95 ≤ 1 s per 1920x1080 image on a 4-core CPU after warmup.
-- **NFR-2 Memory:** ≤ 2 GB RAM for the loaded model.
+- **NFR-2 Memory:** ≤ 2 GB RAM while the classifier is running (after `load()` has finished). Loading may briefly need more, about 2.2 GB, because the text encoder is held until the category vectors are built (design §4.4); the server must have that much free when the worker starts.
 - **NFR-3 Startup:** first load ≤ 30 s from local cache.
 - **NFR-4 Offline:** after the model is downloaded once, no network calls (`HF_HUB_OFFLINE=1` works).
 - **NFR-5 Python:** 3.10+. Main dependencies: `torch` (CPU build), `transformers`, `pillow`.

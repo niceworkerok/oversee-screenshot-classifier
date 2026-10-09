@@ -46,9 +46,9 @@ reports the memory held after the timed runs, next to the peak.
 | 576 | 50 | 9.2 | 562 | 632 | 566 | 2172 | 1040 |
 | 1024 | 50 | 9.8 | 1147 | 1328 | 1174 | 2172 | 1038 |
 
-- Memory while running is about 1.04 GB, down from about 2.18 GB. This meets NFR-2 if it means
-  the memory while running. The peak is still about 2.17 GB, for a moment during loading, so the
-  server needs that much free when the worker starts.
+- Memory while running is about 1.04 GB, down from about 2.18 GB. This meets NFR-2, which
+  counts the memory while running. The peak is still about 2.17 GB, for a moment during
+  loading, which NFR-2 allows; the server needs that much free when the worker starts.
 - The scores did not change: a slow test checks them against the full model's own scoring.
 - The times are 5–14% slower than the first run. The image encoder did not change, so this is
   most likely normal variation on a laptop (heat, other programs). It shows how much one run
