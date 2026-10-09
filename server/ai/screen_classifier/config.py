@@ -21,6 +21,11 @@ from screen_classifier.errors import ConfigError
 # Catches screens that fit no other category, so the other scores are not forced up (spec §4).
 REQUIRED_CATEGORY = "other"
 
+DEFAULT_MODEL_ID = "google/siglip2-base-patch16-naflex"
+# The Hugging Face commit of DEFAULT_MODEL_ID that was tested (eval/RESULTS.md).
+# Pinned, so a change on Hugging Face cannot quietly change our scores (NFR-7).
+PINNED_REVISION = "b53b807d3a2d5e2b3911292f2d69e5341cdc064c"
+
 
 @cache
 def _default_categories_cached() -> dict[str, list[str]]:
@@ -41,7 +46,7 @@ def _default_categories() -> dict[str, list[str]]:
 
 @dataclass(frozen=True)
 class ClassifierConfig:
-    model_id: str = "google/siglip2-base-patch16-naflex"
+    model_id: str = DEFAULT_MODEL_ID
     backend: str = "siglip_zero_shot"
     # Category key -> prompts. The key order is the order of the output scores.
     categories: dict[str, list[str]] = field(default_factory=_default_categories)
@@ -50,7 +55,9 @@ class ClassifierConfig:
     temperature: float = 1.0
     # None keeps the torch default.
     torch_threads: int | None = None
-    # A Hugging Face commit hash, so results do not change when the model is updated.
+    # A Hugging Face commit hash, branch, or tag. None means PINNED_REVISION
+    # for DEFAULT_MODEL_ID, and the latest version for any other model.
+    # Use "main" to follow the latest version of the default model on purpose.
     revision: str | None = None
 
     def __post_init__(self) -> None:
@@ -65,6 +72,10 @@ class ClassifierConfig:
             _check_positive_int("torch_threads", self.torch_threads)
         if self.revision is not None:
             _check_non_empty_str("revision", self.revision)
+        elif self.model_id == DEFAULT_MODEL_ID:
+            # Only for the default model: another model does not have this
+            # commit, and loading it would fail with "revision not found".
+            object.__setattr__(self, "revision", PINNED_REVISION)
 
 
 def config_from_dict(data: Mapping[str, Any]) -> ClassifierConfig:

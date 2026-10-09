@@ -59,7 +59,7 @@ Do them in order inside each phase. Tasks marked (P) can run in parallel with th
   Done: tests on PostgreSQL, with a fake `classify()`, check that a pending screenshot becomes `done` with scores and `top`; that an `InvalidImageError` is retried and becomes `failed` after `MAX_ATTEMPTS`; that an unexpected error (for example, a missing image file) is also counted as a failed attempt and does not stop the worker; that `reset_stale()` turns `running` back into `pending`, but turns it into `failed` when it has already used `MAX_ATTEMPTS`; and that two claims at the same time never take the same screenshot. Covers spec §10 question 3.
 - [ ] **T-16 Integration guide.** README section with the database worker loop example (`ClassificationQueue`, `DatabaseClassificationQueue`, and the `classify_worker` command), the `Screenshot` fields it needs, RAM planning, CPU torch install, offline model download, and the warning not to call `classify()` inside a web view (design §5).
   Done: the co-worker follows it in a test Django project without asking questions. Covers AC-5.
-- [ ] **T-17 Pin model revision.** Set `revision` to the tested HF commit hash in the default config.
+- [x] **T-17 Pin model revision.** Set `revision` to the tested HF commit hash in the default config.
   Done: the hash is in the config and noted in `eval/RESULTS.md`. Covers NFR-7.
 - [ ] **T-18 Release v0.1.0.** Tag it and build the wheel (or share it as a git dependency).
   Done: the co-worker installs it with one `pip install` command.

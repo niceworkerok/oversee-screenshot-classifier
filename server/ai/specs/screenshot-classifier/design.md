@@ -126,9 +126,10 @@ class ClassifierConfig:
     max_num_patches: int = 576                # NaFlex resolution budget (256 = fast, 1024 = sharper)
     temperature: float = 1.0
     torch_threads: int | None = None          # None = torch default
-    revision: str | None = None               # pin HF model commit for reproducible results
+    revision: str | None = None               # HF commit; None = PINNED_REVISION for the default model
 ```
 
+- `revision`: when it is `None` and `model_id` is the default model, it becomes `PINNED_REVISION`, the commit tested in `eval/RESULTS.md` (NFR-7, task T-17). Another model is not pinned, because it does not have that commit. `revision: main` follows the latest version of the default model on purpose.
 - `load_config(path)` reads YAML/JSON. It checks that there are ≥ 2 categories, that `other` exists, that each category has ≥ 1 prompt, and that `temperature > 0`. Otherwise it raises `ConfigError`.
 
 ### 4.2 Image loading (`image_io.py`)

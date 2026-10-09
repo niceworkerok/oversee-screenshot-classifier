@@ -12,6 +12,8 @@ Measured on 2026-10-09 with `python eval/benchmark.py --threads 4 --runs 50` and
   This is **not** the target server, so AC-3 (the benchmark on the target server) is still open.
 - torch limited to 4 threads, to match the 4-core CPU in NFR-1.
 - Model: `google/siglip2-base-patch16-naflex`, revision `b53b807d3a2d5e2b3911292f2d69e5341cdc064c`.
+  This revision is pinned as `PINNED_REVISION` in `screen_classifier/config.py` (T-17), so every
+  result in this file comes from the same model files.
 - Images: the four drawn 1920x1080 PNG screens in `benchmark.py` (code, text page, chat, blank).
   The eval set from T-02 is not collected yet. Speed depends on the image size and
   `max_num_patches`, not on what the screen shows, so drawn screens give fair timings.

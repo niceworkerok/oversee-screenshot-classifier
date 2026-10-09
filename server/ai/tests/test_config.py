@@ -12,6 +12,7 @@ from screen_classifier import (
     config_from_dict,
     load_config,
 )
+from screen_classifier.config import DEFAULT_MODEL_ID, PINNED_REVISION
 
 TWO_CATEGORIES: dict[str, list[str]] = {
     "code": ["a screenshot of source code"],
@@ -33,7 +34,7 @@ def test_default_config_values_match_the_design() -> None:
     assert DEFAULT_CONFIG.max_num_patches == 576
     assert DEFAULT_CONFIG.temperature == 1.0
     assert DEFAULT_CONFIG.torch_threads is None
-    assert DEFAULT_CONFIG.revision is None
+    assert DEFAULT_CONFIG.revision == PINNED_REVISION
 
 
 def test_new_config_with_no_arguments_equals_the_default() -> None:
@@ -102,6 +103,28 @@ def test_load_json_file(tmp_path: Path) -> None:
     config = load_config(path)
     assert config.categories == TWO_CATEGORIES
     assert config.torch_threads == 4
+
+
+def test_default_model_is_pinned_to_the_tested_commit() -> None:
+    assert DEFAULT_MODEL_ID == "google/siglip2-base-patch16-naflex"
+    assert PINNED_REVISION == "b53b807d3a2d5e2b3911292f2d69e5341cdc064c"
+    assert ClassifierConfig(model_id=DEFAULT_MODEL_ID).revision == PINNED_REVISION
+
+
+def test_other_model_is_not_pinned() -> None:
+    config = ClassifierConfig(model_id="google/siglip2-so400m-patch16-naflex")
+    assert config.revision is None
+
+
+@pytest.mark.parametrize("revision", ["main", "abc123"])
+def test_given_revision_wins_over_the_pin(revision: str) -> None:
+    assert config_from_dict({"revision": revision}).revision == revision
+
+
+def test_null_revision_in_a_file_still_pins_the_default_model(tmp_path: Path) -> None:
+    path = tmp_path / "config.yaml"
+    path.write_text("revision: null\n", encoding="utf-8")
+    assert load_config(path).revision == PINNED_REVISION
 
 
 # --- invalid config ---------------------------------------------------------

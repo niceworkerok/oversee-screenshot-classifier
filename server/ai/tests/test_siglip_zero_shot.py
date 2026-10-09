@@ -158,8 +158,9 @@ def test_matches_the_full_models_own_scoring() -> None:
     ours.load()
     images = [code_editor_screen(), blank_screen()]
 
-    full = AutoModel.from_pretrained(DEFAULT_CONFIG.model_id).float().eval()
-    processor = AutoProcessor.from_pretrained(DEFAULT_CONFIG.model_id)  # type: ignore[no-untyped-call]
+    model_id, revision = DEFAULT_CONFIG.model_id, DEFAULT_CONFIG.revision
+    full = AutoModel.from_pretrained(model_id, revision=revision).float().eval()
+    processor = AutoProcessor.from_pretrained(model_id, revision=revision)  # type: ignore[no-untyped-call]
     inputs = processor(
         text=[p[0] for p in one_prompt.values()],
         images=images,
