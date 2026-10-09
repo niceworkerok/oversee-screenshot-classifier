@@ -94,7 +94,7 @@ Rules:
 - **FR-2** `classify_batch(images) -> list[dict]` scores many images in one call. It is faster than calling `classify` in a loop.
 - **FR-3** The model loads **once per process** and is reused. Loading is lazy (on the first call) or explicit (`warmup()`).
 - **FR-4** Categories and their text descriptions come from config (a Python dict or a YAML/JSON file).
-- **FR-5** The model id, device, and image resolution are configurable.
+- **FR-5** The model id and how much image detail the model uses (`max_num_patches`) are configurable. This is not a limit on input size: screenshots of any size are accepted (section 5). The device is not configurable, because the module runs on CPU only (G2).
 - **FR-6** Bad input (not an image, empty bytes, broken file) raises a clear `InvalidImageError`. It must not crash the process.
 - **FR-7** Safe to call from many threads in one process (for example, a worker process that uses threads).
 - **FR-8** A CLI for quick manual tests: `python -m screen_classifier path/to/shot.png` prints the JSON.
