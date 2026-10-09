@@ -1,0 +1,62 @@
+name: ai
+
+# No path filters, for the same reason as server.yml: a filtered workflow never
+# reports a status on a pull request that does not touch its paths, which
+# leaves a required check pending forever.
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ai-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: server/ai
+
+jobs:
+  check:
+    name: lint, types, tests (Python ${{ matrix.python-version }})
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.10 is the lowest version pyproject.toml allows. 3.12 is the
+        # version the Django server runs, which is where this package is used.
+        python-version: ["3.10", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+          cache: pip
+          cache-dependency-path: server/ai/pyproject.toml
+
+      # The default PyPI torch wheel on Linux bundles CUDA and is several GB.
+      # Install the CPU build first so the editable install below reuses it.
+      - name: Install CPU-only torch
+        run: pip install torch --index-url https://download.pytorch.org/whl/cpu
+
+      - name: Install package and dev tools
+        run: pip install -e ".[dev]"
+
+      - name: Lint
+        run: ruff check --output-format=github .
+
+      - name: Check formatting
+        run: ruff format --check .
+
+      - name: Type-check
+        run: mypy
+
+      - name: Test
+        run: pytest

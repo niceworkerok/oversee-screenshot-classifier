@@ -14,8 +14,10 @@ Do them in order inside each phase. Tasks marked (P) can run in parallel with th
 
 ## Phase 1 — Project skeleton
 
-- [ ] **T-03 Project setup.** `pyproject.toml` (Python ≥ 3.10; deps: `torch` CPU, `transformers`, `pillow`, `numpy`, `pyyaml`; dev: `pytest`, `ruff`, `scikit-learn`), package folder, `README.md` stub.
-  Done: `pip install -e .[dev]` works; `pytest` runs (0 tests).
+- [x] **T-03 Project setup.** `pyproject.toml` (Python ≥ 3.10; deps: `torch` CPU, `transformers`, `pillow`, `numpy`, `pyyaml`; dev: `pytest`, `ruff`, `scikit-learn`), package folder, `README.md` stub.
+  Done: `pip install -e .[dev]` works; `pytest` runs (one import smoke test, because pytest exits with an error when it finds no tests).
+- [ ] **T-03a CI.** (added after T-03) `.github/workflows/ai.yml` runs `ruff check`, `ruff format --check`, `mypy` and `pytest` in `server/ai` on Python 3.10 and 3.12, with CPU-only torch. The server workflow does not cover this package.
+  Done: the workflow runs on a pull request and passes.
 - [ ] **T-04 Errors + config.** `errors.py`, `config.py`, `default_config.yaml` with the prompts in design §2.1. Includes validation rules from design §4.1.
   Done: unit tests for valid config, missing `other`, empty prompts, bad temperature. Covers FR-4, FR-5.
 - [ ] **T-05 Image loading.** `image_io.load_image` per design §4.2.
