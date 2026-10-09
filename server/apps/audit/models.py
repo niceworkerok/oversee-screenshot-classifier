@@ -19,6 +19,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from django.db import models
+from django.db.models import Q
 from django.utils import timezone
 
 from apps.audit.context import current_audit_context
@@ -168,4 +169,179 @@ class AuditEvent(models.Model):
     def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:  # noqa: ARG002
         raise AuditLogImmutableError(
             f"Audit row {self.pk} cannot be deleted. The log records what happened."
+        )
+
+
+class AccessTarget(models.TextChoices):
+    SCREENSHOT = "screenshot", "Retained screenshot"
+    LIVE_FRAME = "live_frame", "Live preview frame"
+
+
+class ImageVariant(models.TextChoices):
+    """Which rendering of an image was served.
+
+    Recorded because the sizes mean different things. A thumbnail is a glance
+    while scrolling a day; opening the full image is a deliberate look at
+    somebody's screen, and the two should be distinguishable when the log is
+    read back.
+    """
+
+    THUMB = "thumb", "Thumbnail"
+    PREVIEW = "preview", "Preview"
+    FULL = "full", "Full resolution"
+    LIVE = "live", "Live frame"
+
+
+class AccessLogManager(models.Manager.from_queryset(AppendOnlyQuerySet)):  # type: ignore[misc]
+    def record_view(
+        self,
+        *,
+        variant: str,
+        screenshot: Any = None,
+        device: Any = None,
+        captured_at: Any = None,
+        actor: UserProfile | _FromRequestContext | None = FROM_REQUEST_CONTEXT,
+    ) -> AccessLog:
+        """Record that someone is about to be shown an image.
+
+        Called before the bytes are sent, never after. A row written afterwards
+        would be missing exactly when it matters most — a view that failed
+        part-way through still showed something (specs/constitution.md P2).
+        """
+        context = current_audit_context()
+        effective_actor = context.actor if isinstance(actor, _FromRequestContext) else actor
+
+        if screenshot is not None:
+            target_kind = AccessTarget.SCREENSHOT
+            device = device or screenshot.device
+            captured_at = captured_at or screenshot.captured_at
+            screenshot_id = str(screenshot.pk)
+        else:
+            target_kind = AccessTarget.LIVE_FRAME
+            screenshot_id = ""
+
+        return self.create(
+            actor=effective_actor,
+            actor_label=describe_actor(effective_actor),
+            device=device,
+            device_label=str(getattr(device, "hostname", "") or ""),
+            target_kind=target_kind,
+            screenshot=screenshot,
+            screenshot_id_text=screenshot_id,
+            captured_at=captured_at,
+            variant=variant,
+            source_ip=context.source_ip,
+            request_id=context.request_id,
+        )
+
+    def for_screenshot(self, screenshot_id: Any) -> models.QuerySet[AccessLog]:
+        """Who has looked at one image.
+
+        Matches on the stored text rather than the foreign key, so the answer
+        survives the screenshot being deleted by retention.
+        """
+        return self.filter(screenshot_id_text=str(screenshot_id))
+
+    def by_actor(self, actor: Any) -> models.QuerySet[AccessLog]:
+        return self.filter(actor=actor)
+
+
+class AccessLog(models.Model):
+    """One occasion on which somebody was shown a picture of someone's screen.
+
+    Separate from AuditEvent, which records changes. This records looking, it
+    is far higher in volume, and it is read by different questions: "who viewed
+    this capture" and "what did this supervisor look at last week".
+
+    Deliberately outside retention. The screenshots expire after thirty days;
+    the record of who looked at them does not, because the accountability
+    outlives the thing it describes. Everything needed to read a row back is
+    duplicated as text here, so a row still answers its question after the
+    image, the device and the account have all been removed.
+    """
+
+    actor = models.ForeignKey(
+        "accounts.UserProfile",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="image_views",
+    )
+    actor_label = models.CharField(
+        max_length=200,
+        default=SYSTEM_ACTOR_LABEL,
+        help_text="Who looked, as recorded at the time. Survives account deletion.",
+    )
+
+    device = models.ForeignKey(
+        "devices.Device",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="image_views",
+    )
+    device_label = models.CharField(
+        max_length=200,
+        blank=True,
+        help_text="Whose screen it was. Survives the device being removed.",
+    )
+
+    target_kind = models.CharField(max_length=20, choices=AccessTarget.choices)
+    screenshot = models.ForeignKey(
+        "captures.Screenshot",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="views",
+    )
+    screenshot_id_text = models.CharField(
+        max_length=64,
+        blank=True,
+        help_text="The screenshot's identifier as text, so the row outlives the image.",
+    )
+    captured_at = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="The moment that was looked at, as distinct from when it was looked at.",
+    )
+
+    variant = models.CharField(max_length=20, choices=ImageVariant.choices)
+    accessed_at = models.DateTimeField(default=timezone.now, editable=False, db_index=True)
+    source_ip = models.GenericIPAddressField(null=True, blank=True)
+    request_id = models.CharField(max_length=64, blank=True)
+
+    objects: ClassVar[AccessLogManager] = AccessLogManager()
+
+    class Meta:
+        ordering: ClassVar[list[str]] = ["-accessed_at", "-id"]
+        indexes: ClassVar[list] = [
+            # "Who looked at this capture" — asked when a capture is disputed.
+            models.Index(fields=["screenshot_id_text"], name="access_screenshot"),
+            # "What did this person look at" — asked when a reviewer is.
+            models.Index(fields=["actor", "-accessed_at"], name="access_actor_recent"),
+            models.Index(fields=["device", "-accessed_at"], name="access_device_recent"),
+        ]
+        constraints: ClassVar[list] = [
+            # A screenshot view that does not name its screenshot answers no
+            # question at all.
+            models.CheckConstraint(
+                condition=~Q(target_kind=AccessTarget.SCREENSHOT) | ~Q(screenshot_id_text=""),
+                name="screenshot_view_names_its_screenshot",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        what = self.screenshot_id_text[:12] if self.screenshot_id_text else self.target_kind
+        return f"{self.actor_label} viewed {what} ({self.variant})"
+
+    def save(self, *args: Any, **kwargs: Any) -> None:
+        if not self._state.adding:
+            raise AuditLogImmutableError(
+                f"Access row {self.pk} cannot be modified. The log records what was looked at."
+            )
+        super().save(*args, **kwargs)
+
+    def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:  # noqa: ARG002
+        raise AuditLogImmutableError(
+            f"Access row {self.pk} cannot be deleted. The log records what was looked at."
         )
