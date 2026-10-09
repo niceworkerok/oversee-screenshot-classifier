@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "apps.common",
     "apps.org",
     "apps.accounts",
+    "apps.audit",
 ]
 
 MIDDLEWARE = [
