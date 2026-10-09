@@ -38,6 +38,11 @@ screen_classifier = ["default_config.yaml"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+# Slow tests load the real model (about 1.5 GB download on first run), so they
+# are skipped by default and in CI. Run them with `pytest -m slow`; a -m given on
+# the command line replaces this one.
+addopts = "-m 'not slow' --strict-markers"
+markers = ["slow: loads the real Hugging Face model"]
 
 [tool.ruff]
 line-length = 100
