@@ -34,7 +34,7 @@ Do them in order inside each phase. Tasks marked (P) can run in parallel with th
   and the eval set is not used, because it stays out of git (spec §10 question 2, NFR-6).
 - [x] **T-08 ScreenClassifier.** Lazy load with a lock, inference lock, `classify`, `classify_batch`, `warmup`, result formatting with an exact sum of 1.0.
   Done: tests with `FakeBackend` check the JSON shape, rounding, the sum, `top`, and a 10-thread concurrent call. Covers FR-1, FR-2, FR-3, FR-7, AC-2.
-- [ ] **T-09 Module API + env config.** `classify / classify_batch / warmup` in `__init__.py`; `SCREEN_CLASSIFIER_CONFIG` env var.
+- [x] **T-09 Module API + env config.** `classify / classify_batch / warmup` in `__init__.py`; `SCREEN_CLASSIFIER_CONFIG` env var.
   Done: `from screen_classifier import classify` works in a fresh Python shell.
 - [ ] **T-10 CLI.** `python -m screen_classifier img.png [--config] [--download]`.
   Done: prints valid JSON; `--download` fills the HF cache. Covers FR-8.
