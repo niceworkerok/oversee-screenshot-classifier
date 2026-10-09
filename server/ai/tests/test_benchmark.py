@@ -33,13 +33,21 @@ def test_summarize_gives_milliseconds() -> None:
     assert mean == pytest.approx(50.5)
 
 
-def test_peak_memory_is_measured() -> None:
-    before = benchmark.peak_rss_bytes()
+def test_memory_is_measured() -> None:
+    now_before, peak_before = benchmark.memory_bytes()
     block = bytearray(200 * 2**20)  # hold 200 MB
     block[::4096] = b"x" * len(block[::4096])  # touch every page so it is really in RAM
-    after = benchmark.peak_rss_bytes()
-    assert before > 10 * 2**20
-    assert after - before > 150 * 2**20
+    now_during, peak_during = benchmark.memory_bytes()
+    del block
+    now_after, peak_after = benchmark.memory_bytes()
+
+    assert peak_before > 10 * 2**20
+    assert peak_during - peak_before > 150 * 2**20
+    assert peak_after == peak_during  # the peak never goes down
+    if now_before is not None:  # None on macOS
+        assert now_after is not None and now_during is not None
+        assert now_during - now_before > 150 * 2**20
+        assert now_during - now_after > 150 * 2**20  # freed memory leaves "now"
 
 
 def test_drawn_screens_are_full_hd_pngs() -> None:
@@ -64,7 +72,11 @@ def test_folder_without_images(tmp_path: Path) -> None:
 
 
 def test_markdown_table() -> None:
-    row = benchmark.Measurement(576, 50, 12.34, 501.2, 812.9, 530.0, 1650.4)
-    lines = benchmark.markdown_table([row]).splitlines()
+    rows = [
+        benchmark.Measurement(576, 50, 12.34, 501.2, 812.9, 530.0, 1650.4, 1049.6),
+        benchmark.Measurement(256, 50, 8.0, 200.0, 250.0, 210.0, 1600.0, None),
+    ]
+    lines = benchmark.markdown_table(rows).splitlines()
     assert lines[0].startswith("| max_num_patches |")
-    assert lines[2] == "| 576 | 50 | 12.3 | 501 | 813 | 530 | 1650 |"
+    assert lines[2] == "| 576 | 50 | 12.3 | 501 | 813 | 530 | 1650 | 1050 |"
+    assert lines[3] == "| 256 | 50 | 8.0 | 200 | 250 | 210 | 1600 | n/a |"

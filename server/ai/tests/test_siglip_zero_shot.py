@@ -17,7 +17,6 @@ from screen_classifier.backends import Backend
 from screen_classifier.backends.siglip_zero_shot import (
     TEXT_MAX_LENGTH,
     SiglipZeroShotBackend,
-    _features,
     category_vectors,
     probabilities,
 )
@@ -147,31 +146,21 @@ def test_scores_drawn_screens(backend: SiglipZeroShotBackend) -> None:
 
 
 @pytest.mark.slow
-def test_matches_the_models_own_scoring(backend: SiglipZeroShotBackend) -> None:
+def test_matches_the_full_models_own_scoring() -> None:
     # With one prompt per category, our scores must equal a softmax over the
-    # logits that the model's own forward pass computes. This proves we read
-    # the right embedding and use the right scale.
+    # logits that a full, untouched copy of the model computes. This proves we
+    # read the right embedding and scale, and that freeing the text encoder
+    # after load (T-13a) changes nothing.
+    from transformers import AutoModel, AutoProcessor
+
     one_prompt = {key: prompts[:1] for key, prompts in DEFAULT_CONFIG.categories.items()}
     ours = SiglipZeroShotBackend(ClassifierConfig(categories=one_prompt))
-    # Reuse the loaded model instead of loading a second copy.
-    ours._model, ours._processor = backend._model, backend._processor
-    ours._category_vectors = category_vectors(
-        _features(
-            backend._model.get_text_features(
-                **backend._processor(
-                    text=[p[0] for p in one_prompt.values()],
-                    padding="max_length",
-                    max_length=TEXT_MAX_LENGTH,
-                    return_tensors="pt",
-                )
-            )
-        ),
-        [1] * len(one_prompt),
-    )
-    ours._logit_scale = backend._logit_scale
+    ours.load()
     images = [code_editor_screen(), blank_screen()]
 
-    inputs = backend._processor(
+    full = AutoModel.from_pretrained(DEFAULT_CONFIG.model_id).float().eval()
+    processor = AutoProcessor.from_pretrained(DEFAULT_CONFIG.model_id)  # type: ignore[no-untyped-call]
+    inputs = processor(
         text=[p[0] for p in one_prompt.values()],
         images=images,
         padding="max_length",
@@ -180,8 +169,16 @@ def test_matches_the_models_own_scoring(backend: SiglipZeroShotBackend) -> None:
         return_tensors="pt",
     )
     with torch.inference_mode():
-        expected = torch.softmax(backend._model(**inputs).logits_per_image, dim=-1).numpy()
+        expected = torch.softmax(full(**inputs).logits_per_image, dim=-1).numpy()
     assert np.allclose(ours.predict_proba(images), expected, atol=1e-4)
+
+
+@pytest.mark.slow
+def test_text_encoder_is_freed_after_load(backend: SiglipZeroShotBackend) -> None:
+    model = backend._model
+    assert model.text_model is None
+    params = sum(p.numel() for p in model.parameters())
+    assert params < 100_000_000  # the image encoder alone is about 93M
 
 
 @pytest.mark.slow

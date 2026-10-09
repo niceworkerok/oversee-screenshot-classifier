@@ -42,6 +42,9 @@ class Measurement:
     p95_ms: float
     mean_ms: float
     peak_rss_mb: float
+    # Memory after the timed runs. The peak can be higher, because loading
+    # holds the text encoder for a moment before it is freed (T-13a).
+    rss_after_mb: float | None
 
 
 def summarize(times_s: Sequence[float]) -> tuple[float, float, float]:
@@ -50,8 +53,11 @@ def summarize(times_s: Sequence[float]) -> tuple[float, float, float]:
     return float(np.percentile(ms, 50)), float(np.percentile(ms, 95)), float(ms.mean())
 
 
-def peak_rss_bytes() -> int:
-    """The most memory this process has held in RAM at one time."""
+def memory_bytes() -> tuple[int | None, int]:
+    """RAM this process holds now, and the most it has held at one time.
+
+    "Now" is None on macOS, which only reports the peak.
+    """
     if sys.platform == "win32":
         from ctypes import wintypes
 
@@ -80,13 +86,20 @@ def peak_rss_bytes() -> int:
         ok = get_info(kernel32.GetCurrentProcess(), ctypes.byref(counters), counters.cb)
         if not ok:
             raise ctypes.WinError(ctypes.get_last_error())
-        return int(counters.PeakWorkingSetSize)
+        return int(counters.WorkingSetSize), int(counters.PeakWorkingSetSize)
+
+    if sys.platform == "linux":
+        fields = {}
+        for line in Path("/proc/self/status").read_text().splitlines():
+            key, _, value = line.partition(":")
+            fields[key] = value
+        # Both are in kilobytes; VmHWM is the peak ("high water mark").
+        return int(fields["VmRSS"].split()[0]) * 1024, int(fields["VmHWM"].split()[0]) * 1024
 
     import resource
 
-    peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss
-    # Linux reports kilobytes, macOS reports bytes.
-    return int(peak) if sys.platform == "darwin" else int(peak) * 1024
+    # macOS reports bytes.
+    return None, int(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss)
 
 
 def drawn_screens() -> list[bytes]:
@@ -151,18 +164,22 @@ def run_child(patches: int, runs: int, threads: int | None, images_dir: str | No
         classifier.classify(images[i % len(images)])
         times.append(time.perf_counter() - start)
     p50, p95, mean = summarize(times)
-    return Measurement(patches, runs, load_s, p50, p95, mean, peak_rss_bytes() / 2**20)
+    now, peak = memory_bytes()
+    after_mb = None if now is None else now / 2**20
+    return Measurement(patches, runs, load_s, p50, p95, mean, peak / 2**20, after_mb)
 
 
 def markdown_table(results: Sequence[Measurement]) -> str:
     lines = [
-        "| max_num_patches | runs | load (s) | p50 (ms) | p95 (ms) | mean (ms) | peak RAM (MB) |",
-        "|---:|---:|---:|---:|---:|---:|---:|",
+        "| max_num_patches | runs | load (s) | p50 (ms) | p95 (ms) | mean (ms) "
+        "| peak RAM (MB) | RAM after runs (MB) |",
+        "|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
     for r in results:
         lines.append(
             f"| {r.max_num_patches} | {r.runs} | {r.load_s:.1f} | {r.p50_ms:.0f} | "
-            f"{r.p95_ms:.0f} | {r.mean_ms:.0f} | {r.peak_rss_mb:.0f} |"
+            f"{r.p95_ms:.0f} | {r.mean_ms:.0f} | {r.peak_rss_mb:.0f} | "
+            f"{'n/a' if r.rss_after_mb is None else f'{r.rss_after_mb:.0f}'} |"
         )
     return "\n".join(lines)
 

@@ -7,6 +7,7 @@ only runs the image encoder.
 
 from __future__ import annotations
 
+import gc
 from typing import Any
 
 import numpy as np
@@ -65,7 +66,13 @@ class SiglipZeroShotBackend:
         with torch.inference_mode():
             text_features = _features(self._model.get_text_features(**text_inputs))
         self._category_vectors = category_vectors(text_features, counts)
-        self._logit_scale = float(self._model.logit_scale.exp())
+        self._logit_scale = float(self._model.logit_scale.detach().exp())
+
+        # The text encoder was only needed for the prompts above. It holds 282M
+        # of the model's 375M numbers, so freeing it roughly halves the memory
+        # (about 2.15 GB to 1.07 GB) and does not change any score (T-13a).
+        self._model.text_model = None
+        gc.collect()
 
     def predict_proba(self, images: list[Image.Image]) -> Probabilities:
         if self._category_vectors is None:

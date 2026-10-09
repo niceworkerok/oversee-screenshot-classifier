@@ -157,6 +157,7 @@ Every backend returns probabilities. `ScreenClassifier` only formats them, so it
   - `AutoProcessor.from_pretrained(model_id, revision=...)`
   - Encodes all prompts. Use `padding="max_length", max_length=64`, which SigLIP 2 was trained with. Then builds `cat_vecs` `[C, D]` (section 2, step 1).
   - Caches `logit_scale.exp()`.
+  - Frees the text encoder (`model.text_model = None`, then `gc.collect()`). It is only needed for the prompts, and it holds 282M of the model's 375M numbers. This cuts the worker's memory from about 2.15 GB to about 1.07 GB and changes no score. Memory still reaches about 2.2 GB for a moment during `load()`, before the text encoder is freed (task T-13a).
 - `predict_proba(images)`:
   - `inputs = processor(images=images, max_num_patches=cfg.max_num_patches, return_tensors="pt")`
   - Under `torch.inference_mode()`: `img = model.get_image_features(**inputs)`, then L2-normalize.
@@ -344,7 +345,7 @@ How it behaves:
 
 ### 5.4 Notes for deployment
 
-- **The worker process loads its own copy of the model (~1.5 GB).** Web processes never load it. Run one worker per machine, and set `torch_threads` to the number of CPU cores.
+- **The worker process loads its own copy of the model.** It uses about 1.1 GB while running, but needs about 2.2 GB free for a moment while it loads (section 4.4). Web processes never load it. Run one worker per machine, and set `torch_threads` to the number of CPU cores.
 - Keep the worker running with the process manager you already use (for example systemd, supervisor, or a Windows service), with restart on failure.
 - Do **not** call `classify()` inside a web view. That would load the model in every gunicorn worker and add about 0.5 s to each upload.
 - Download the model during the build or deploy step (`python -m screen_classifier --download`), then run with `HF_HUB_OFFLINE=1` (NFR-4). Set `HF_HOME` to a persistent path.
@@ -358,7 +359,7 @@ Redis, so the main `specs/design.md` section 12 must be updated at the same time
 
 ## 6. Performance plan (CPU)
 
-- Text vectors are computed **once** at load, so each request only runs the image encoder.
+- Text vectors are computed **once** at load, so each request only runs the image encoder. The text encoder is then freed, which about halves the memory (section 4.4).
 - `max_num_patches` is the main speed/accuracy knob: 256 is fastest, 576 is the default, 1024 gives sharper text but is ~2x slower. We pick the value with `eval/benchmark.py`.
 - `classify_batch` groups images (batch size 8) for better throughput.
 - Optional later: dynamic int8 quantization (`torch.ao.quantization.quantize_dynamic` on Linear layers) or ONNX Runtime export. Use these only if NFR-1 is not met, and re-check accuracy after.
@@ -385,6 +386,6 @@ The module never catches and hides errors silently. The Django worker loop decid
 |---|---|
 | Zero-shot mixes up `doc` / `web` | Prompt tuning |
 | Category list changes later | Config-driven; only the config file changes |
-| RAM use with many workers | One worker process per machine (~1.5 GB); more threads per process |
+| RAM use with many workers | Text encoder freed after load (~1.1 GB per worker, ~2.2 GB peak while loading); one worker process per machine; more threads per process |
 | HF model updated upstream changes results | Pin `revision` to a commit hash (NFR-7) |
 | Very tall or ultra-wide screenshots | NaFlex keeps aspect ratio; patch budget caps the cost |
