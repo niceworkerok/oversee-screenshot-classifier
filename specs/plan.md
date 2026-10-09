@@ -596,7 +596,7 @@ gaps, and neither is a reason to run this on an untrusted network.
 | V06 | ☑ | 3bb4661, 331e969. Enrol and policy endpoints, ETag revalidation. |
 | V07 | ☑ | 30db3bf plus the upload endpoint and blob-rename retry. 687 tests, ruff and mypy clean. Driven over real HTTP on 2026-10-09: enrol, 451 before consent, policy 200 then 304, consent, two-display upload, retry convergence, suppressed capture, digest mismatch 409 — all as specified. |
 | V08 | ☑ | 719 tests, ruff and mypy clean. Driven over real HTTP: 451 before consent, two frames leaving exactly one row and one file holding the newer bytes, 409 on a bad digest, 400 on a full-size frame, 405 on POST, and no capture history or `last_capture_at` touched. Revocation removed the frame and recorded it. |
-| V09 | ☐ | |
+| V09 | ☑ | Three commits: activity intervals, heartbeat, fake-agent harness. 823 tests, ruff and mypy clean. **Milestone A acceptance met** — `tests/test_milestone_a.py` drives enrol, policy, consent, a two-display upload, a live frame, a working day of intervals and a heartbeat through the real endpoints, and the uploaded screenshots are in the database and on disk under the right device. Intervals and heartbeat were also driven over real HTTP against a running server. |
 | V10–V16 | ☐ | |
 | V17–V23 | ☐ | |
 | V24–V26 | ☐ | |
