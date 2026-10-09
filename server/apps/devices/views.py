@@ -6,11 +6,114 @@ from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
+from rest_framework.throttling import AnonRateThrottle
+from rest_framework.views import APIView
 
 from apps.common.errors import ErrorCode, OverseeAPIError
 from apps.devices.api import AgentAPIView
-from apps.devices.serializers import ConsentResponseSerializer, ConsentSerializer
-from apps.devices.services import StaleDisclosureError, consent_is_current, record_consent
+from apps.devices.auth import issue_device_tokens
+from apps.devices.serializers import (
+    ConsentResponseSerializer,
+    ConsentSerializer,
+    EnrollResponseSerializer,
+    EnrollSerializer,
+    policy_document,
+)
+from apps.devices.services import (
+    DeviceAlreadyEnrolledError,
+    StaleDisclosureError,
+    TokenAlreadyUsedError,
+    TokenExpiredError,
+    TokenNotFoundError,
+    consent_is_current,
+    consume_token,
+    record_consent,
+)
+
+# Each enrolment failure maps to its own code, so an administrator helping
+# somebody enrol can tell a typo from a lapsed code from one already used
+# (specs/spec.md FR-A1).
+ENROLLMENT_ERROR_CODES = {
+    TokenNotFoundError: ErrorCode.ENROLLMENT_CODE_UNKNOWN,
+    TokenExpiredError: ErrorCode.ENROLLMENT_CODE_EXPIRED,
+    TokenAlreadyUsedError: ErrorCode.ENROLLMENT_CODE_USED,
+    DeviceAlreadyEnrolledError: ErrorCode.DEVICE_ALREADY_ENROLLED,
+}
+
+
+class EnrollmentThrottle(AnonRateThrottle):
+    """Limit enrolment attempts per address.
+
+    The enrolment code is the whole credential at this point, so this is the
+    one endpoint where guessing is worth attempting. Roughly 100 bits of
+    entropy makes that hopeless anyway, but a limit turns a flood into a
+    handful of audit rows instead of a flood of them.
+
+    Counted in the default local-memory cache, which is per process. With
+    several workers the effective allowance multiplies, which is acceptable at
+    this scale and is the sort of thing a shared cache fixes later.
+    """
+
+    scope = "enrollment"
+
+
+class EnrollView(APIView):
+    """Exchange an enrolment code for device credentials.
+
+    The only agent endpoint without a device token, because the device does not
+    exist until this succeeds.
+    """
+
+    authentication_classes = ()
+    permission_classes = ()
+    throttle_classes = (EnrollmentThrottle,)
+    serializer_class = EnrollSerializer
+
+    @extend_schema(
+        request=EnrollSerializer,
+        responses={200: EnrollResponseSerializer},
+        summary="Enrol a workstation",
+        description=(
+            "Redeems a single-use enrolment code and returns the device's credentials "
+            "and the policy it must run under. The device starts awaiting consent: "
+            "capture endpoints refuse it until the monitoring notice has been shown "
+            "and acknowledged."
+        ),
+        auth=[],
+    )
+    def post(self, request: Request) -> Response:
+        serializer = EnrollSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        try:
+            device = consume_token(
+                data["enrollment_code"],
+                hostname=data["hostname"],
+                machine_fingerprint=data["machine_fingerprint"],
+                os_version=data.get("os_version", ""),
+                agent_version=data.get("agent_version", ""),
+                os_username=data.get("os_username", ""),
+                os_user_sid=data.get("os_user_sid", ""),
+                display_topology=data.get("display_topology") or [],
+                device_timezone=data.get("device_timezone", "UTC"),
+            )
+        except tuple(ENROLLMENT_ERROR_CODES) as exc:
+            raise OverseeAPIError(ENROLLMENT_ERROR_CODES[type(exc)], detail=str(exc)) from exc
+
+        tokens = issue_device_tokens(device)
+        return Response(
+            {
+                "device_id": device.pk,
+                "device_status": device.status,
+                "access_token": tokens.access_token,
+                "access_expires_at": tokens.access_expires_at,
+                "refresh_token": tokens.refresh_token,
+                "refresh_expires_at": tokens.refresh_expires_at,
+                "policy": policy_document(device.policy),
+            },
+            status=status.HTTP_200_OK,
+        )
 
 
 class ConsentView(AgentAPIView):

@@ -9,5 +9,6 @@ from apps.devices import views
 app_name = "agent"
 
 urlpatterns = [
+    path("enroll", views.EnrollView.as_view(), name="enroll"),
     path("consent", views.ConsentView.as_view(), name="consent"),
 ]

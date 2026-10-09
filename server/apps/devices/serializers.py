@@ -13,9 +13,102 @@ from typing import Any
 from django.utils import timezone
 from rest_framework import serializers
 
+from apps.common.validators import validate_timezone
+
 # An acknowledgement timestamped further ahead than this is not a clock being
 # slightly wrong, it is a value that cannot be trusted.
 MAX_ACKNOWLEDGEMENT_SKEW = timedelta(hours=24)
+
+
+class DisplaySerializer(serializers.Serializer):
+    """One display as the agent found it."""
+
+    index = serializers.IntegerField(min_value=0, max_value=16)
+    width = serializers.IntegerField(min_value=1, max_value=16384)
+    height = serializers.IntegerField(min_value=1, max_value=16384)
+    scale_factor = serializers.FloatField(min_value=0.5, max_value=8.0, required=False)
+    is_primary = serializers.BooleanField(required=False, default=False)
+
+
+class EnrollSerializer(serializers.Serializer):
+    """What a workstation sends to join.
+
+    This is the one agent endpoint with no device token, because the device
+    does not exist yet. The enrolment code is the entire credential, which is
+    why it is single-use, short-lived and rate-limited.
+    """
+
+    enrollment_code = serializers.CharField(
+        max_length=64,
+        help_text="The code an administrator issued. Case and dashes are ignored.",
+    )
+    hostname = serializers.CharField(max_length=200)
+    machine_fingerprint = serializers.CharField(max_length=128)
+
+    os_version = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    agent_version = serializers.CharField(max_length=40, required=False, allow_blank=True)
+    os_username = serializers.CharField(max_length=200, required=False, allow_blank=True)
+    os_user_sid = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    device_timezone = serializers.CharField(
+        max_length=64,
+        required=False,
+        default="UTC",
+        validators=[validate_timezone],
+    )
+    display_topology = DisplaySerializer(many=True, required=False, default=list)
+
+
+class PolicyDocumentSerializer(serializers.Serializer):
+    """The rules an agent runs under.
+
+    Every value the agent needs is here, because an agent must hold no defaults
+    of its own: one that invented a capture interval when a field was missing
+    would be monitoring on terms nobody approved (specs/spec.md FR-L1).
+    """
+
+    policy_version = serializers.IntegerField(source="version")
+    disclosure_text = serializers.CharField()
+    disclosure_sha256 = serializers.CharField()
+
+    capture_interval_seconds = serializers.IntegerField()
+    interval_jitter_pct = serializers.IntegerField()
+    min_capture_gap_seconds = serializers.IntegerField()
+    idle_threshold_seconds = serializers.IntegerField()
+    keyframe_interval_seconds = serializers.IntegerField()
+    phash_dedup_distance = serializers.IntegerField()
+
+    image_long_edge_px = serializers.IntegerField()
+    webp_quality = serializers.IntegerField()
+    max_image_bytes = serializers.IntegerField()
+
+    max_spool_mb = serializers.IntegerField()
+    max_upload_kbps = serializers.IntegerField()
+    defer_on_metered = serializers.BooleanField()
+    heartbeat_interval_seconds = serializers.IntegerField()
+    policy_poll_interval_seconds = serializers.IntegerField()
+
+    pause_max_minutes = serializers.IntegerField()
+    pause_daily_budget_minutes = serializers.IntegerField()
+    blocked_processes = serializers.ListField(child=serializers.CharField())
+    blocked_title_patterns = serializers.ListField(child=serializers.CharField())
+
+    retention_days = serializers.IntegerField()
+
+
+class EnrollResponseSerializer(serializers.Serializer):
+    """What a newly enrolled agent receives.
+
+    The refresh token appears here once and is never retrievable again: only
+    its digest is stored.
+    """
+
+    device_id = serializers.UUIDField()
+    device_status = serializers.CharField()
+    access_token = serializers.CharField()
+    access_expires_at = serializers.DateTimeField()
+    refresh_token = serializers.CharField()
+    refresh_expires_at = serializers.DateTimeField()
+    policy = PolicyDocumentSerializer()
 
 
 class ConsentSerializer(serializers.Serializer):
@@ -56,3 +149,37 @@ class ConsentResponseSerializer(serializers.Serializer):
     policy_version = serializers.IntegerField(help_text="Policy version acknowledged.")
     acknowledged_at = serializers.DateTimeField()
     may_capture = serializers.BooleanField(help_text="Whether the agent may now send captures.")
+
+
+def policy_document(policy: Any) -> dict[str, Any]:
+    """The policy as an agent receives it.
+
+    Built explicitly rather than by serializing the model, so adding a field to
+    CapturePolicy cannot silently widen what agents are told, and the two
+    computed values the agent needs (version and digest) sit alongside the
+    stored ones.
+    """
+    return {
+        "policy_version": policy.version,
+        "disclosure_text": policy.disclosure_text,
+        "disclosure_sha256": policy.disclosure_sha256,
+        "capture_interval_seconds": policy.capture_interval_seconds,
+        "interval_jitter_pct": policy.interval_jitter_pct,
+        "min_capture_gap_seconds": policy.min_capture_gap_seconds,
+        "idle_threshold_seconds": policy.idle_threshold_seconds,
+        "keyframe_interval_seconds": policy.keyframe_interval_seconds,
+        "phash_dedup_distance": policy.phash_dedup_distance,
+        "image_long_edge_px": policy.image_long_edge_px,
+        "webp_quality": policy.webp_quality,
+        "max_image_bytes": policy.max_image_bytes,
+        "max_spool_mb": policy.max_spool_mb,
+        "max_upload_kbps": policy.max_upload_kbps,
+        "defer_on_metered": policy.defer_on_metered,
+        "heartbeat_interval_seconds": policy.heartbeat_interval_seconds,
+        "policy_poll_interval_seconds": policy.policy_poll_interval_seconds,
+        "pause_max_minutes": policy.pause_max_minutes,
+        "pause_daily_budget_minutes": policy.pause_daily_budget_minutes,
+        "blocked_processes": list(policy.blocked_processes or []),
+        "blocked_title_patterns": list(policy.blocked_title_patterns or []),
+        "retention_days": policy.retention_days,
+    }

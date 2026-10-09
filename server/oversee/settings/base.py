@@ -171,6 +171,11 @@ REST_FRAMEWORK = {
     "DEFAULT_RENDERER_CLASSES": [
         "rest_framework.renderers.JSONRenderer",
     ],
+    # Enrolment is the one endpoint where an attacker has something to guess,
+    # since the code is the whole credential at that moment.
+    "DEFAULT_THROTTLE_RATES": {
+        "enrollment": env.str("OVERSEE_ENROLLMENT_RATE", default="10/min"),
+    },
 }
 
 SPECTACULAR_SETTINGS = {

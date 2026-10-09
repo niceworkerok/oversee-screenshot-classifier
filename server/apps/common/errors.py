@@ -58,6 +58,14 @@ class ErrorCode(StrEnum):
     CROSS_DEVICE_WRITE = "cross_device_write"
     CONSENT_REQUIRED = "consent_required"
 
+    # Enrolment. Four codes rather than one, because an administrator helping
+    # somebody enrol needs to tell a mistyped code from one that has lapsed
+    # from one somebody else already used (specs/spec.md FR-A1).
+    ENROLLMENT_CODE_UNKNOWN = "enrollment_code_unknown"
+    ENROLLMENT_CODE_EXPIRED = "enrollment_code_expired"
+    ENROLLMENT_CODE_USED = "enrollment_code_used"
+    DEVICE_ALREADY_ENROLLED = "device_already_enrolled"
+
     # Ingest
     DIGEST_MISMATCH = "digest_mismatch"
     IMAGE_TOO_LARGE = "image_too_large"
@@ -125,6 +133,28 @@ ERROR_SPECS: dict[ErrorCode, ErrorSpec] = {
         # acknowledged the disclosure is not permitted (constitution P1).
         451,
         "Monitoring disclosure has not been acknowledged.",
+        terminal=True,
+    ),
+    ErrorCode.ENROLLMENT_CODE_UNKNOWN: ErrorSpec(
+        http.HTTP_400_BAD_REQUEST,
+        "That enrolment code is not recognised.",
+        terminal=True,
+    ),
+    ErrorCode.ENROLLMENT_CODE_EXPIRED: ErrorSpec(
+        http.HTTP_400_BAD_REQUEST,
+        "That enrolment code has expired.",
+        terminal=True,
+    ),
+    ErrorCode.ENROLLMENT_CODE_USED: ErrorSpec(
+        http.HTTP_400_BAD_REQUEST,
+        "That enrolment code has already been used.",
+        terminal=True,
+    ),
+    ErrorCode.DEVICE_ALREADY_ENROLLED: ErrorSpec(
+        # A conflict with existing state rather than a bad request: the code
+        # was fine, the machine is already known.
+        http.HTTP_409_CONFLICT,
+        "This machine is already enrolled.",
         terminal=True,
     ),
     ErrorCode.DIGEST_MISMATCH: ErrorSpec(
