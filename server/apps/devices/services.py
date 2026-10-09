@@ -23,6 +23,7 @@ from apps.audit.models import AuditEvent
 from apps.devices.models import (
     ENROLLMENT_TOKEN_LIFETIME,
     Device,
+    DeviceCredential,
     DeviceStatus,
     EnrollmentToken,
 )
@@ -276,4 +277,80 @@ def consume_token(
         organization=token.organization.slug,
         policy_version=token.policy.version,
     )
+    return device
+
+
+@transaction.atomic
+def revoke_device(
+    device: Device,
+    *,
+    revoked_by: Any | None = None,
+    reason: str = "",
+) -> Device:
+    """Withdraw a device.
+
+    The agent stops capturing and purges its spool at the next policy poll, so
+    revocation is not instantaneous — it is bounded by that interval. Existing
+    captures are left alone: they are evidence covering a period when
+    monitoring was authorised, and removing them is retention's job.
+
+    Credentials are revoked at the same time, so the device cannot renew its
+    access token and is locked out within the access token's lifetime rather
+    than its refresh credential's.
+    """
+    if device.status == DeviceStatus.REVOKED:
+        return device
+
+    now = timezone.now()
+    device.status = DeviceStatus.REVOKED
+    device.revoked_at = now
+    device.revoked_by = revoked_by
+    device.save(update_fields=["status", "revoked_at", "revoked_by"])
+
+    revoked_credentials = DeviceCredential.objects.filter(
+        device=device, revoked_at__isnull=True
+    ).update(revoked_at=now)
+
+    AuditEvent.objects.record(
+        "device.revoked",
+        target=device,
+        detail={
+            "hostname": device.hostname,
+            "organization": device.organization.slug,
+            "reason": reason,
+            "credentials_revoked": revoked_credentials,
+        },
+    )
+    logger.info(
+        "device_revoked",
+        device_id=str(device.pk),
+        credentials_revoked=revoked_credentials,
+    )
+    return device
+
+
+@transaction.atomic
+def decommission_device(device: Device, *, reason: str = "") -> Device:
+    """Record that the agent has been removed from a machine.
+
+    Distinct from revocation: revoking is something an administrator does to a
+    device, decommissioning is the device reporting that it is gone. Keeping
+    them apart means the record says which happened.
+    """
+    if device.status == DeviceStatus.DECOMMISSIONED:
+        return device
+
+    now = timezone.now()
+    device.status = DeviceStatus.DECOMMISSIONED
+    device.decommissioned_at = now
+    device.save(update_fields=["status", "decommissioned_at"])
+
+    DeviceCredential.objects.filter(device=device, revoked_at__isnull=True).update(revoked_at=now)
+
+    AuditEvent.objects.record(
+        "device.decommissioned",
+        target=device,
+        detail={"hostname": device.hostname, "reason": reason},
+    )
+    logger.info("device_decommissioned", device_id=str(device.pk))
     return device

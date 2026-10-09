@@ -20,7 +20,6 @@ import hashlib
 import re
 from typing import Any, ClassVar
 
-from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
@@ -270,8 +269,12 @@ class CapturePolicy(models.Model):
         help_text="Captures older than this are deleted. 0 deletes on the next run.",
     )
     created_at = models.DateTimeField(default=timezone.now, editable=False)
+    # Points at the Oversee profile, not the Django user, so "who created
+    # this" means the same thing here as on an audit row and an enrolment
+    # token. A string reference avoids importing accounts, which imports this
+    # module for Organization.
     created_by = models.ForeignKey(
-        settings.AUTH_USER_MODEL,
+        "accounts.UserProfile",
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
