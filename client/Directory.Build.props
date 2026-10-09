@@ -1,4 +1,4 @@
-<Project>
+﻿<Project>
 
   <!--
     Settings shared by every project in the agent solution.
@@ -16,5 +16,44 @@
     <InvariantGlobalization>true</InvariantGlobalization>
     <Deterministic>true</Deterministic>
   </PropertyGroup>
+
+  <!--
+    ImageSharp advisories, accepted knowingly.
+
+    ImageSharp 2.1.13 is the newest release on the Apache-2.0 line. Every
+    version from 2.0.0 to 4.1.1 carries the five advisories below, and all of
+    them are fixed only in 4.1.2, which is under the Six Labors Split Licence.
+    Staying on Apache-2.0 means accepting these five, and that is defensible
+    only because of what they have in common: every one of them needs the
+    agent to DECODE an image file.
+
+      GHSA-jjfr-hcj7-qf5w  high      TIFF Group 4 encoder, reached by
+                                     re-encoding a decoded TIFF
+      GHSA-j9gm-c75j-xc9q  high      TIFF Group 3 encoder, same route
+      GHSA-j3p4-wp97-rph4  high      TIFF decoder plus histogram equalisation
+      GHSA-wmxv-xphr-5c9g  moderate  BigTIFF decoder, infinite loop
+      GHSA-gwg2-r3hj-4w44  moderate  ICC profile parsing while decoding any
+                                     format
+
+    This agent never decodes an image. WebPEncoder wraps a raw BGRA buffer
+    that came from the screen and writes a WebP file, so no file parser and no
+    ICC profile parser ever runs. ArchitectureTests enforces that, which is
+    what keeps this suppression honest: the moment a decode call appears, the
+    test fails and this comment becomes a lie that CI catches.
+
+    Here rather than in Oversee.Core.csproj because NuGet reports a transitive
+    advisory against every project that depends on it, so a suppression in one
+    project file would leave the others failing.
+
+    Suppressed individually by URL rather than by turning the audit off, so a
+    sixth advisory still fails the build.
+  -->
+  <ItemGroup>
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-jjfr-hcj7-qf5w" />
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-j9gm-c75j-xc9q" />
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-j3p4-wp97-rph4" />
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-wmxv-xphr-5c9g" />
+    <NuGetAuditSuppress Include="https://github.com/advisories/GHSA-gwg2-r3hj-4w44" />
+  </ItemGroup>
 
 </Project>

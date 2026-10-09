@@ -58,4 +58,108 @@ public class ArchitectureTests
         // If this test runs at all, Oversee.Core loaded in a plain test host.
         Assert.NotNull(CoreAssembly.FullName);
     }
+
+    [Fact]
+    public void Core_never_decodes_an_image()
+    {
+        // This is what makes the suppressed ImageSharp advisories acceptable.
+        // All five of them are reachable only through a decoder — four need a
+        // TIFF, the fifth needs an embedded ICC profile — and the agent is
+        // supposed to only ever encode, wrapping a BGRA buffer that came off
+        // the screen. Directory.Build.props says so in writing; this is the
+        // test that stops that comment from quietly becoming a lie.
+        //
+        // Checked against the compiled IL rather than the source, so a decode
+        // reached through a helper or an extension method is still caught.
+        var decodeEntryPoints = new[]
+        {
+            "Load",
+            "LoadAsync",
+            "Identify",
+            "IdentifyAsync",
+            "Decode",
+            "DecodeAsync",
+        };
+
+        var violations = new List<string>();
+
+        foreach (var type in CoreAssembly.GetTypes())
+        {
+            var methods = type.GetMethods(
+                BindingFlags.Public
+                | BindingFlags.NonPublic
+                | BindingFlags.Instance
+                | BindingFlags.Static
+                | BindingFlags.DeclaredOnly);
+
+            foreach (var method in methods)
+            {
+                var body = method.GetMethodBody();
+                if (body is null)
+                {
+                    continue;
+                }
+
+                foreach (var name in CalledMethodNames(method, body))
+                {
+                    if (decodeEntryPoints.Contains(name, StringComparer.Ordinal))
+                    {
+                        violations.Add($"{type.Name}.{method.Name} calls {name}");
+                    }
+                }
+            }
+        }
+
+        Assert.Empty(violations);
+    }
+
+    /// <summary>
+    /// Names of the methods a method body calls, read out of its IL.
+    /// </summary>
+    /// <remarks>
+    /// Crude on purpose: it walks the bytes looking for call and callvirt
+    /// opcodes and resolves their metadata tokens. A full IL reader would be
+    /// better but is a dependency, and this is enough to answer the one
+    /// question asked of it.
+    /// </remarks>
+    private static IEnumerable<string> CalledMethodNames(MethodInfo method, MethodBody body)
+    {
+        const byte Call = 0x28;
+        const byte Callvirt = 0x6F;
+
+        var il = body.GetILAsByteArray();
+        if (il is null)
+        {
+            yield break;
+        }
+
+        var module = method.Module;
+        var generics = method.DeclaringType?.GetGenericArguments() ?? [];
+
+        for (var i = 0; i + 4 < il.Length; i++)
+        {
+            if (il[i] != Call && il[i] != Callvirt)
+            {
+                continue;
+            }
+
+            var token = BitConverter.ToInt32(il, i + 1);
+            string? name = null;
+            try
+            {
+                name = module.ResolveMethod(token, generics, null)?.Name;
+            }
+            catch (Exception)
+            {
+                // A token that is not a method reference, or one this crude
+                // scan mistook for an opcode. Either way there is nothing to
+                // report.
+            }
+
+            if (name is not null)
+            {
+                yield return name;
+            }
+        }
+    }
 }

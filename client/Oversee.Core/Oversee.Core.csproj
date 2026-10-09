@@ -14,6 +14,11 @@
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.12" />
+    <!-- 2.1.13 is the last Apache-2.0 release. It carries five advisories,
+         all reachable only through a decoder this agent never calls; the
+         reasoning and the per-advisory suppressions are in
+         Directory.Build.props. -->
+    <PackageReference Include="SixLabors.ImageSharp" Version="2.1.13" />
   </ItemGroup>
 
   <ItemGroup>
