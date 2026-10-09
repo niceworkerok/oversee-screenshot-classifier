@@ -15,15 +15,13 @@ same permission is how someone ends up with access nobody granted.
 
 from __future__ import annotations
 
-from functools import lru_cache
 from typing import ClassVar
-from zoneinfo import available_timezones
 
 from django.conf import settings
-from django.core.exceptions import ValidationError
 from django.db import models
 from django.utils import timezone
 
+from apps.common.validators import validate_timezone
 from apps.org.models import Organization
 
 
@@ -37,26 +35,6 @@ class Role(models.TextChoices):
 # in the review application, which logs every screenshot they open; letting
 # them into the admin site would route around that.
 ADMIN_SITE_ROLES = frozenset({Role.ADMIN, Role.AUDITOR})
-
-
-@lru_cache(maxsize=1)
-def _known_timezones() -> frozenset[str]:
-    """Cached because available_timezones() walks the tz database each call."""
-    return frozenset(available_timezones())
-
-
-def validate_timezone(value: str) -> None:
-    """A display timezone must be a real IANA zone name.
-
-    Timestamps are stored in UTC and rendered per viewer, so a typo here does
-    not corrupt data, but it does mean a reviewer reads a capture against the
-    wrong wall clock. That is the sort of error that gets noticed during a
-    dispute rather than before one.
-    """
-    if value not in _known_timezones():
-        raise ValidationError(
-            f"{value!r} is not a known IANA timezone, for example 'Europe/London'."
-        )
 
 
 class UserProfile(models.Model):

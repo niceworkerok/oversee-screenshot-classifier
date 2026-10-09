@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import pytest
 
+from apps.devices.models import Device
 from apps.org.models import CapturePolicy, Organization, PolicyImmutableError
 from apps.org.services import (
     NoActivePolicyError,
@@ -40,9 +41,9 @@ def policy(organization: Organization) -> CapturePolicy:
 def referenced(monkeypatch: pytest.MonkeyPatch) -> None:
     """Make every policy look as though an agent already uses it.
 
-    Nothing points at a policy yet, so the real condition cannot be created.
-    Devices and consent records arrive in later steps and will trip this
-    naturally, through the same reverse-relation scan.
+    A shortcut for the cases that only care how the guard behaves once it
+    trips, so they need no device of their own. Two tests below use a real
+    enrolled device to prove the condition is detected for real.
     """
     monkeypatch.setattr(CapturePolicy, "is_referenced", property(lambda self: True))
 
@@ -143,15 +144,41 @@ class TestFreezing:
         policy.refresh_from_db()
         assert policy.capture_interval_seconds == 240
 
-    def test_nothing_references_a_policy_yet(self, policy: CapturePolicy) -> None:
-        """An honest statement of where the guard stands today.
+    def test_a_policy_an_agent_runs_is_frozen_for_real(self, policy: CapturePolicy) -> None:
+        """The guard with a genuine relation rather than a forced one.
 
-        is_referenced scans reverse relations and nothing points at a policy,
-        so it is False. Devices and consent records arrive later and will lock
-        a version without this file or the model changing.
+        is_referenced scans reverse relations, so enrolling a device locks its
+        policy version without the policy model knowing devices exist.
         """
-        assert policy._meta.related_objects == ()
-        assert policy.is_referenced is False
+        Device.objects.create(
+            organization=policy.organization,
+            policy=policy,
+            hostname="WS-0001",
+            machine_fingerprint="fp-0001",
+        )
+
+        assert policy.is_referenced is True
+
+        policy.capture_interval_seconds = 600
+        with pytest.raises(PolicyImmutableError):
+            policy.save()
+
+    def test_a_policy_no_device_uses_is_not_frozen(
+        self, policy: CapturePolicy, organization: Organization
+    ) -> None:
+        other = clone_to_new_version(policy)
+        Device.objects.create(
+            organization=organization,
+            policy=policy,
+            hostname="WS-0001",
+            machine_fingerprint="fp-0001",
+        )
+
+        other.capture_interval_seconds = 600
+        other.save()
+
+        other.refresh_from_db()
+        assert other.capture_interval_seconds == 600
 
     def test_a_referenced_version_refuses_a_behavioural_change(
         self, policy: CapturePolicy, referenced: None
