@@ -15,6 +15,7 @@ from PIL import Image
 
 from screen_classifier.backends.base import Probabilities
 from screen_classifier.config import ClassifierConfig
+from screen_classifier.errors import ScreenClassifierError
 
 # SigLIP 2 was trained with text padded to 64 tokens; other lengths score worse.
 TEXT_MAX_LENGTH = 64
@@ -39,11 +40,22 @@ class SiglipZeroShotBackend:
             torch.set_num_threads(self.config.torch_threads)
 
         revision = self.config.revision
-        self._model = AutoModel.from_pretrained(self.model_id, revision=revision).float().eval()
-        # transformers ships this method without type hints.
-        self._processor = AutoProcessor.from_pretrained(  # type: ignore[no-untyped-call]
-            self.model_id, revision=revision
-        )
+        try:
+            model = AutoModel.from_pretrained(self.model_id, revision=revision)
+            # transformers ships this method without type hints.
+            self._processor = AutoProcessor.from_pretrained(  # type: ignore[no-untyped-call]
+                self.model_id, revision=revision
+            )
+        except OSError as e:
+            # transformers' own message names neither the model nor our
+            # download command (design §7).
+            raise ScreenClassifierError(
+                f"cannot load model {self.model_id!r}: {e}\n"
+                "If this machine has no internet (HF_HUB_OFFLINE=1), first run "
+                "`python -m screen_classifier --download` with internet access, "
+                "using the same HF_HOME, so the model is in the cache."
+            ) from e
+        self._model = model.float().eval()
 
         prompts = [p for ps in self.config.categories.values() for p in ps]
         counts = [len(ps) for ps in self.config.categories.values()]

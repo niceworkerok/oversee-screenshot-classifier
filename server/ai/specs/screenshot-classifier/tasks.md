@@ -38,7 +38,7 @@ Do them in order inside each phase. Tasks marked (P) can run in parallel with th
   Done: `from screen_classifier import classify` works in a fresh Python shell.
 - [x] **T-10 CLI.** `python -m screen_classifier img.png [--config] [--download]`.
   Done: prints valid JSON; `--download` fills the HF cache. Covers FR-8.
-- [ ] **T-11 Offline check.** Integration test run with `HF_HUB_OFFLINE=1` after `--download`.
+- [x] **T-11 Offline check.** Integration test run with `HF_HUB_OFFLINE=1` after `--download`.
   Done: passes. Covers NFR-4, AC-4.
 
 ## Phase 3 — Measure and tune v1
