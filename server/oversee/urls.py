@@ -17,6 +17,7 @@ urlpatterns = [
     # Agent endpoints. Authentication is attached per view rather than here,
     # so nothing else in the project accepts a device access token.
     path("api/v1/agent/", include("apps.devices.urls")),
+    path("api/v1/agent/", include("apps.captures.urls")),
     # Unauthenticated on purpose: the reverse proxy and the container runtime
     # poll these before a session exists.
     path("healthz", common_views.healthz, name="healthz"),

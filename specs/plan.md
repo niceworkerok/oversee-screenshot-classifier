@@ -588,13 +588,13 @@ gaps, and neither is a reason to run this on an untrusted network.
 
 | Step | Status | Verified |
 |---|---|---|
-| V01 | ☐ | |
-| V02 | ☐ | |
-| V03 | ☐ | |
-| V04 | ☐ | |
-| V05 | ☐ | |
-| V06 | ☐ | |
-| V07 | ☐ | |
+| V01 | ☑ | 817f86a. Device token auth and role gates; suite green. |
+| V02 | ☑ | 817f86a. Cross-device write refused with `cross_device_write` and audited. |
+| V03 | ☑ | bc4e22d. Admin screens for org, policy, device, audit; routes resolve. |
+| V04 | ☑ | 41d258d, 01524d6, 313a606. Blob store, capture models, append-only access log. |
+| V05 | ☑ | 6fb565d. Consent keyed on the disclosure digest, not the policy version. |
+| V06 | ☑ | 3bb4661, 331e969. Enrol and policy endpoints, ETag revalidation. |
+| V07 | ☑ | 30db3bf plus the upload endpoint and blob-rename retry. 687 tests, ruff and mypy clean. Driven over real HTTP on 2026-10-09: enrol, 451 before consent, policy 200 then 304, consent, two-display upload, retry convergence, suppressed capture, digest mismatch 409 — all as specified. |
 | V08 | ☐ | |
 | V09 | ☐ | |
 | V10–V16 | ☐ | |

@@ -29,6 +29,7 @@ from django.db.models import F
 from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
 
+from apps.audit.models import AuditEvent
 from apps.captures.models import (
     MAX_CLOCK_SKEW_AHEAD,
     CaptureGroup,
@@ -99,6 +100,29 @@ class ImageFacts:
     height: int
     image_format: str
     byte_size: int
+
+
+def _record_group_hijack_attempt(device: Device, existing: CaptureGroup) -> None:
+    """Record a device claiming a capture identifier that is not its own.
+
+    Recorded here, where it is detected, rather than in the view: it is worth
+    knowing about however the upload arrived, and a run of these is what an
+    agent probing for other devices' data would look like.
+    """
+    AuditEvent.objects.record(
+        "security.capture_group_hijack_attempt",
+        target=device,
+        detail={
+            "claiming_device": str(device.pk),
+            "group_id": str(existing.pk),
+            "group_owner": str(existing.device_id),
+        },
+    )
+    logger.warning(
+        "capture_group_hijack_attempt",
+        claiming_device_id=str(device.pk),
+        group_owner_id=str(existing.device_id),
+    )
 
 
 def verify_digest(data: bytes, declared_sha256: str) -> str:
@@ -286,6 +310,7 @@ def record_suppressed_capture(
     existing = CaptureGroup.objects.filter(pk=group_id).first()
     if existing is not None:
         if existing.device_id != device.pk:
+            _record_group_hijack_attempt(device, existing)
             raise GroupBelongsToAnotherDeviceError(
                 "That capture identifier belongs to another device."
             )
@@ -331,6 +356,7 @@ def _resolve_group(
         if existing.device_id != device.pk:
             # The agent chooses this identifier, so this is the one place a
             # device could try to attach a capture to somebody else's history.
+            _record_group_hijack_attempt(device, existing)
             raise GroupBelongsToAnotherDeviceError(
                 "That capture identifier belongs to another device."
             )
