@@ -33,6 +33,16 @@ ENROLLMENT_TOKEN_LIFETIME = timedelta(hours=48)
 # like an absent person.
 MISSED_HEARTBEATS_BEFORE_OFFLINE = 3
 
+# Past this the agent is told its clock is wrong, because beyond a few minutes
+# a capture's own timestamp stops being a reliable account of when it happened.
+# The same five minutes the capture models treat as suspicious.
+SUSPICIOUS_CLOCK_OFFSET_MS = 5 * 60 * 1000
+
+# Heartbeats are cleared after this. They are operational telemetry rather than
+# a record of anyone's work, and keeping a month of them would say nothing a
+# week does not. Enforced by retention (specs/plan.md V24).
+HEARTBEAT_RETENTION = timedelta(days=7)
+
 
 class ConsentImmutableError(Exception):
     """Raised on any attempt to change or remove a consent record."""
@@ -171,10 +181,31 @@ class Device(models.Model):
 
     @property
     def is_policy_stale(self) -> bool:
-        """Whether the agent is running an older policy than the active one."""
+        """Whether the agent is running older rules than the ones in force.
+
+        Compared against the organization's active policy, not against this
+        device's own. Those are not the same question. A poll moves the device
+        onto the active policy and records the version in one step, so
+        comparing the two would only ever disagree in the instant between, and
+        a whole fleet that had not polled since an administrator activated new
+        rules would read as up to date.
+
+        Imported locally because this is the one place a model needs a service,
+        and a module-level import would tie model loading to it.
+        """
         if self.policy_version_applied is None:
             return True
-        return self.policy_version_applied < self.policy.version
+
+        from apps.org.services import NoActivePolicyError, active_policy_for
+
+        try:
+            in_force = active_policy_for(self.organization).version
+        except NoActivePolicyError:
+            # No active policy means nothing newer to move to, so the rules the
+            # agent is running are the best available.
+            in_force = self.policy.version
+
+        return self.policy_version_applied < in_force
 
 
 class EnrollmentToken(models.Model):
@@ -393,3 +424,72 @@ class ConsentRecord(models.Model):
 
     def delete(self, *args: Any, **kwargs: Any) -> tuple[int, dict[str, int]]:  # noqa: ARG002
         raise ConsentImmutableError("A consent record cannot be deleted.")
+
+
+class Heartbeat(models.Model):
+    """One liveness report from an agent.
+
+    Operational telemetry, not evidence. A row per beat exists so a supervisor
+    can see *why* a device went quiet — uploads backing up, the agent crashing
+    and restarting, a clock drifting — rather than only that it did. Retention
+    clears these after a week (specs/design.md §3), which is why they are
+    deletable where consent records and audit events are not.
+
+    What the agent reports is deliberately limited to what the server cannot
+    otherwise know: how much is waiting on the workstation, which build is
+    running, which policy version it applied, and what time it thinks it is.
+    The server already knows authoritatively when it last received a capture,
+    so asking the agent for that too would create a second answer to a question
+    that already has one.
+    """
+
+    device = models.ForeignKey(
+        Device,
+        on_delete=models.CASCADE,
+        related_name="heartbeats",
+    )
+
+    received_at = models.DateTimeField(default=timezone.now, editable=False)
+    reported_at = models.DateTimeField(
+        help_text="The time the workstation believed it was when it sent this."
+    )
+    # Measured here by subtracting the two above, rather than accepted from the
+    # agent. A clock that is wrong cannot be trusted to say how wrong it is.
+    clock_offset_ms = models.IntegerField(
+        default=0, help_text="Agent clock minus server clock, in milliseconds."
+    )
+
+    agent_version = models.CharField(max_length=40, blank=True)
+    policy_version_applied = models.PositiveIntegerField(null=True, blank=True)
+
+    spool_depth = models.PositiveIntegerField(
+        default=0,
+        help_text="Captures waiting on the workstation. A rising number means uploads are failing.",
+    )
+    spool_bytes = models.PositiveBigIntegerField(default=0)
+
+    # What the agent *says* about its pause state, which is not the same as a
+    # pause the server granted. Recorded so a supervisor can see the claim; it
+    # is deliberately not copied onto the device, so nothing authoritative
+    # treats a self-declared pause as an authorisation.
+    paused_until_reported = models.DateTimeField(
+        null=True,
+        blank=True,
+        help_text="Pause the agent claims to be observing. A claim, not a grant.",
+    )
+
+    class Meta:
+        ordering: ClassVar[list[str]] = ["-received_at"]
+        indexes: ClassVar[list] = [
+            # The question asked of this table: what was this device doing
+            # around the time it went quiet.
+            models.Index(fields=["device", "-received_at"], name="heartbeat_device_recent"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.device_id} at {self.received_at:%Y-%m-%d %H:%M:%S}"
+
+    @property
+    def has_suspicious_clock(self) -> bool:
+        """Whether this agent's clock is far enough out to distrust its times."""
+        return abs(self.clock_offset_ms) > SUSPICIOUS_CLOCK_OFFSET_MS

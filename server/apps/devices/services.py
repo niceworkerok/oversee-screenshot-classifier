@@ -12,7 +12,7 @@ from __future__ import annotations
 import hashlib
 import secrets
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 import structlog
@@ -23,11 +23,13 @@ from apps.audit.models import AuditEvent
 from apps.captures.services import discard_live_frame
 from apps.devices.models import (
     ENROLLMENT_TOKEN_LIFETIME,
+    SUSPICIOUS_CLOCK_OFFSET_MS,
     ConsentRecord,
     Device,
     DeviceCredential,
     DeviceStatus,
     EnrollmentToken,
+    Heartbeat,
 )
 from apps.org.models import CapturePolicy, Organization
 from apps.org.services import NoActivePolicyError, active_policy_for
@@ -537,3 +539,105 @@ def sync_device_policy(device: Device) -> CapturePolicy:
         device.save(update_fields=changed_fields)
 
     return active
+
+
+class AgentCommand:
+    """What the server tells an agent to do at its next beat.
+
+    Strings rather than an enum because the agent branches on them, so they are
+    a published contract and changing one is a breaking change.
+
+    There is deliberately no `revoked` command. A withdrawn device cannot reach
+    this endpoint at all — `IsEnrolledDevice` refuses it with a 403 carrying
+    `device_revoked` — so a command saying the same thing would be unreachable
+    code pretending to be a safeguard.
+    """
+
+    # The active policy is newer than the one the agent applied. Fetch it.
+    POLICY_CHANGED = "policy_changed"
+    # The disclosure wording in force has not been acknowledged on this
+    # machine. Show it and post consent; captures are being refused until then.
+    CONSENT_REQUIRED = "consent_required"
+    # The workstation clock is far enough out that capture timestamps cannot be
+    # trusted. The agent should resynchronise.
+    CLOCK_SKEWED = "clock_skewed"
+
+
+def pending_commands_for(device: Device, *, clock_offset_ms: int) -> list[str]:
+    """What this device needs to do, in the order it should do it.
+
+    Consent first: a device that has not shown the current notice is having its
+    captures refused, so every other instruction is secondary to fixing that.
+    """
+    commands: list[str] = []
+
+    if not consent_is_current(device):
+        commands.append(AgentCommand.CONSENT_REQUIRED)
+    if device.is_policy_stale:
+        commands.append(AgentCommand.POLICY_CHANGED)
+    if abs(clock_offset_ms) > SUSPICIOUS_CLOCK_OFFSET_MS:
+        commands.append(AgentCommand.CLOCK_SKEWED)
+
+    return commands
+
+
+def record_heartbeat(
+    device: Device,
+    *,
+    reported_at: datetime,
+    agent_version: str = "",
+    policy_version_applied: int | None = None,
+    spool_depth: int = 0,
+    spool_bytes: int = 0,
+    paused_until_reported: datetime | None = None,
+) -> tuple[Heartbeat, list[str]]:
+    """Record one beat and return it with whatever the agent must be told.
+
+    The clock offset is measured here rather than accepted from the agent: a
+    clock that is wrong cannot be trusted to report how wrong it is.
+
+    The device row carries the latest values so a roster can be rendered
+    without reading the whole heartbeat history, and the history is kept so a
+    supervisor can see how a device got into the state it is in.
+    """
+    received_at = timezone.now()
+    clock_offset_ms = round((reported_at - received_at).total_seconds() * 1000)
+
+    heartbeat = Heartbeat.objects.create(
+        device=device,
+        received_at=received_at,
+        reported_at=reported_at,
+        clock_offset_ms=clock_offset_ms,
+        agent_version=agent_version,
+        policy_version_applied=policy_version_applied,
+        spool_depth=spool_depth,
+        spool_bytes=spool_bytes,
+        paused_until_reported=paused_until_reported,
+    )
+
+    updates = {
+        "last_heartbeat_at": received_at,
+        "spool_depth": spool_depth,
+        "clock_offset_ms": clock_offset_ms,
+    }
+    if agent_version:
+        updates["agent_version"] = agent_version
+    if policy_version_applied is not None:
+        updates["policy_version_applied"] = policy_version_applied
+
+    Device.objects.filter(pk=device.pk).update(**updates)
+    # Refreshed because the commands below are decided from this row, and a
+    # stale in-memory copy would report a policy as unapplied immediately after
+    # the agent told us it had applied it.
+    device.refresh_from_db()
+
+    commands = pending_commands_for(device, clock_offset_ms=clock_offset_ms)
+
+    logger.info(
+        "heartbeat_recorded",
+        device_id=str(device.pk),
+        spool_depth=spool_depth,
+        clock_offset_ms=clock_offset_ms,
+        commands=commands,
+    )
+    return heartbeat, commands

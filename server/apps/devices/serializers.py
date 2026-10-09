@@ -197,3 +197,60 @@ class PolicyResponseSerializer(serializers.Serializer):
         help_text="True when the person must acknowledge the notice before capture resumes."
     )
     device_status = serializers.CharField()
+
+
+class HeartbeatSerializer(serializers.Serializer):
+    """What an agent reports when it checks in.
+
+    Limited to what the server cannot otherwise know. There is no field for the
+    last capture time, because the server already knows when it last received
+    one and a second answer to that question would only ever disagree with the
+    first.
+    """
+
+    reported_at = serializers.DateTimeField(
+        help_text="The time the workstation believes it is. Used to measure clock drift."
+    )
+    agent_version = serializers.CharField(
+        max_length=40, required=False, allow_blank=True, default=""
+    )
+    policy_version_applied = serializers.IntegerField(
+        min_value=1,
+        required=False,
+        allow_null=True,
+        default=None,
+        help_text="Policy version the agent is currently running.",
+    )
+    spool_depth = serializers.IntegerField(
+        min_value=0,
+        required=False,
+        default=0,
+        help_text="Captures waiting on the workstation. A rising number means uploads are failing.",
+    )
+    spool_bytes = serializers.IntegerField(min_value=0, required=False, default=0)
+    paused_until = serializers.DateTimeField(
+        required=False,
+        allow_null=True,
+        default=None,
+        help_text="Pause the agent claims to be observing. Recorded as a claim, not a grant.",
+    )
+
+
+class HeartbeatResponseSerializer(serializers.Serializer):
+    """What the agent learns from checking in.
+
+    `commands` is the part it acts on. An empty list means carry on.
+    """
+
+    received_at = serializers.DateTimeField()
+    clock_offset_ms = serializers.IntegerField(
+        help_text="Agent clock minus server clock, as the server measured it."
+    )
+    commands = serializers.ListField(
+        child=serializers.CharField(),
+        help_text="Instructions, most urgent first. Empty means nothing to do.",
+    )
+    policy_version = serializers.IntegerField(help_text="The policy version now in force.")
+    next_heartbeat_seconds = serializers.IntegerField(
+        help_text="How long to wait before checking in again."
+    )

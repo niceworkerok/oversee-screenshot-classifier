@@ -16,7 +16,7 @@ from django.contrib import admin, messages
 from django.http import HttpRequest
 
 from apps.accounts.services import profile_of
-from apps.devices.models import Device, DeviceCredential, EnrollmentToken
+from apps.devices.models import Device, DeviceCredential, EnrollmentToken, Heartbeat
 from apps.devices.services import (
     decommission_device,
     issue_enrollment_token,
@@ -182,4 +182,31 @@ class DeviceCredentialAdmin(admin.ModelAdmin):
         return False
 
     def has_delete_permission(self, request: HttpRequest, obj: Any = None) -> bool:  # noqa: ARG002
+        return False
+
+
+@admin.register(Heartbeat)
+class HeartbeatAdmin(admin.ModelAdmin):
+    """Read-only. Telemetry a person edited would answer the question "why did
+    this device go quiet" with whatever they preferred."""
+
+    list_display = (
+        "device",
+        "received_at",
+        "agent_version",
+        "spool_depth",
+        "clock_offset_ms",
+        "policy_version_applied",
+    )
+    list_filter: ClassVar[tuple[str, ...]] = ("device", "agent_version")
+    date_hierarchy = "received_at"
+    ordering: ClassVar[tuple[str, ...]] = ("-received_at",)
+
+    def get_queryset(self, request: HttpRequest) -> Any:
+        return super().get_queryset(request).select_related("device")
+
+    def has_add_permission(self, request: HttpRequest) -> bool:  # noqa: ARG002
+        return False
+
+    def has_change_permission(self, request: HttpRequest, obj: Any = None) -> bool:  # noqa: ARG002
         return False

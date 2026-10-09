@@ -1,4 +1,4 @@
-"""Agent endpoints for consent."""
+"""Agent endpoints: enrolment, policy, consent and heartbeat."""
 
 from __future__ import annotations
 
@@ -17,6 +17,8 @@ from apps.devices.serializers import (
     ConsentSerializer,
     EnrollResponseSerializer,
     EnrollSerializer,
+    HeartbeatResponseSerializer,
+    HeartbeatSerializer,
     PolicyDocumentSerializer,
     PolicyResponseSerializer,
     policy_document,
@@ -31,6 +33,7 @@ from apps.devices.services import (
     consume_token,
     policy_etag,
     record_consent,
+    record_heartbeat,
     sync_device_policy,
 )
 
@@ -230,3 +233,59 @@ class ConsentView(AgentAPIView):
         from apps.audit.middleware import client_ip
 
         return client_ip(request)
+
+
+class HeartbeatView(AgentAPIView):
+    """Record that an agent is alive, and tell it what to do next.
+
+    Reachable by a device still awaiting consent, deliberately. A machine that
+    has been enrolled but whose user has not yet acknowledged the notice is a
+    state a supervisor needs to see, and refusing its heartbeat would make it
+    look identical to a machine that was switched off.
+
+    A withdrawn device cannot reach this at all: the permission refuses it with
+    device_revoked, which is already the instruction to stop and purge. That is
+    why no command here says the same thing.
+    """
+
+    serializer_class = HeartbeatSerializer
+
+    @extend_schema(
+        request=HeartbeatSerializer,
+        responses={200: HeartbeatResponseSerializer},
+        summary="Report liveness and collect pending instructions",
+        description=(
+            "Records one beat and returns whatever the agent needs to act on: fetch a "
+            "new policy, show the disclosure again, or resynchronise a drifting clock. "
+            "The clock offset is measured by the server from the time the agent "
+            "reports, because a wrong clock cannot be trusted to say how wrong it is. "
+            "An empty command list means carry on."
+        ),
+    )
+    def post(self, request: Request) -> Response:
+        device = request.device  # type: ignore[attr-defined]
+
+        serializer = HeartbeatSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        heartbeat, commands = record_heartbeat(
+            device,
+            reported_at=data["reported_at"],
+            agent_version=data.get("agent_version", ""),
+            policy_version_applied=data.get("policy_version_applied"),
+            spool_depth=data.get("spool_depth", 0),
+            spool_bytes=data.get("spool_bytes", 0),
+            paused_until_reported=data.get("paused_until"),
+        )
+
+        return Response(
+            {
+                "received_at": heartbeat.received_at,
+                "clock_offset_ms": heartbeat.clock_offset_ms,
+                "commands": commands,
+                "policy_version": device.policy.version,
+                "next_heartbeat_seconds": device.policy.heartbeat_interval_seconds,
+            },
+            status=status.HTTP_200_OK,
+        )
