@@ -478,6 +478,80 @@ public class CaptureTests
         }
     }
 
+    public class ChoosingASource
+    {
+        private sealed class Unavailable : IScreenSource
+        {
+            public string Name => "unavailable";
+
+            public bool IsAvailable => false;
+
+            public IReadOnlyList<DisplayInfo> EnumerateDisplays() => [];
+
+            public Task<CapturedFrame> CaptureAsync(DisplayInfo display, CancellationToken token) =>
+                throw new ScreenCaptureException("not available");
+        }
+
+        [Fact]
+        public void The_most_preferred_available_source_wins()
+        {
+            var selector = new ScreenSourceSelector(new FakeScreenSource(), new Unavailable());
+
+            Assert.Equal("fake", selector.Resolve().Name);
+            Assert.Empty(selector.SkippedInFavourOfFallback());
+        }
+
+        [Fact]
+        public void An_unavailable_source_is_skipped_quietly()
+        {
+            // "Too old for the modern path" is a normal condition on a mixed
+            // fleet, not an error to log on every capture.
+            var selector = new ScreenSourceSelector(new Unavailable(), new FakeScreenSource());
+
+            Assert.Equal("fake", selector.Resolve().Name);
+        }
+
+        [Fact]
+        public void A_fallback_records_what_it_skipped()
+        {
+            // For the heartbeat and the device page. A fleet that fell back
+            // captures protected content as blank, and that is an explanation
+            // an operator wants before having to ask for it.
+            var selector = new ScreenSourceSelector(new Unavailable(), new FakeScreenSource());
+
+            Assert.Equal(["unavailable"], selector.SkippedInFavourOfFallback());
+        }
+
+        [Fact]
+        public void The_choice_is_remembered()
+        {
+            // Re-deciding per capture would let a machine drift between paths
+            // mid-day, and a reviewer comparing two screenshots would have no
+            // way to know why they differ.
+            var selector = new ScreenSourceSelector(new FakeScreenSource(), new FakeScreenSource());
+
+            Assert.Same(selector.Resolve(), selector.Resolve());
+        }
+
+        [Fact]
+        public void No_usable_source_is_fatal_and_says_so()
+        {
+            // An agent that cannot capture must report that. A silent agent
+            // and a working one look the same from the dashboard.
+            var selector = new ScreenSourceSelector(new Unavailable());
+
+            var failure = Assert.Throws<ScreenCaptureException>(() => selector.Resolve());
+
+            Assert.Contains("unavailable", failure.Message, StringComparison.Ordinal);
+        }
+
+        [Fact]
+        public void Offering_no_sources_at_all_is_a_programming_error()
+        {
+            Assert.Throws<ArgumentException>(() => new ScreenSourceSelector());
+        }
+    }
+
     public class TheWholePipelineHeadless
     {
         [Fact]
