@@ -21,6 +21,9 @@ pip install -e .[dev]
 pytest
 ```
 
+`pytest` skips the slow tests, which load the real model. Run them with `pytest -m slow`. The
+first run downloads the model (about 1.5 GB) into the Hugging Face cache.
+
 Lint and type checks:
 
 ```bash

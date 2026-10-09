@@ -27,7 +27,7 @@ Do them in order inside each phase. Tasks marked (P) can run in parallel with th
 
 - [x] **T-06 Backend interface.** `backends/base.py` plus a `FakeBackend` for tests.
   Done: the protocol is defined; the fake returns fixed probabilities. Covers FR-9.
-- [ ] **T-07 SigLIP zero-shot backend.** `backends/siglip_zero_shot.py` per design §4.4 (prompt ensemble, cached category vectors, NaFlex `max_num_patches`, temperature softmax).
+- [x] **T-07 SigLIP zero-shot backend.** `backends/siglip_zero_shot.py` per design §4.4 (prompt ensemble, cached category vectors, NaFlex `max_num_patches`, temperature softmax).
   Done: a slow test on 2–3 sample images gives rows that sum to 1, with the expected top category. Covers FR-1, FR-5.
   The sample images are drawn by the test itself with Pillow (for example, monospaced code text on a dark
   background for `code`, and a plain single-color screen for `other`). No real screenshot is committed to git,
