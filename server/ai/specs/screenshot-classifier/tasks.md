@@ -20,7 +20,7 @@ Do them in order inside each phase. Tasks marked (P) can run in parallel with th
   Done: the workflow runs on a pull request and passes.
 - [x] **T-04 Errors + config.** `errors.py`, `config.py`, `default_config.yaml` with the prompts in design §2.1. Includes validation rules from design §4.1.
   Done: unit tests for valid config, missing `other`, empty prompts, bad temperature. Covers FR-4, FR-5.
-- [ ] **T-05 Image loading.** `image_io.load_image` per design §4.2.
+- [x] **T-05 Image loading.** `image_io.load_image` per design §4.2.
   Done: tests for path, bytes, `BytesIO`, PIL input, RGBA→RGB, broken bytes, empty bytes, and oversized image. Covers FR-6, NFR-6.
 
 ## Phase 2 — v1 zero-shot
