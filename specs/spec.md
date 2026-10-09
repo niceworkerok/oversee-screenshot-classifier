@@ -52,8 +52,15 @@ ethical grounds and **must not** be added without a documented legal review
 - ❌ **Remote control / remote desktop / file exfiltration** from the client.
 - ❌ **Credential, clipboard, or password-field capture.**
 - ❌ Monitoring of personal (BYOD / non-company-owned) devices.
-- ❌ Automated disciplinary action, productivity scoring, or ML-derived behavioural
-  inference from screenshots.
+- ❌ **Automated disciplinary action.** Nothing in Oversee may act on a measurement it
+  produces. A number is input to a conversation between people, never a trigger.
+- ❌ **Inference from screenshot pixels.** No OCR, no vision model, no classification of
+  image content. A guess nobody can inspect or correct has no place in a record used to
+  judge someone's work.
+  *Amended 2026-10-09: time categorisation from observed foreground application is now in
+  scope as `FR-T1`–`FR-T4` (§5.9). That is observation against readable rules, not
+  inference from images, and it replaces the previous blanket exclusion of "productivity
+  scoring". See [`plan.md` §2.1](./plan.md#21-specmd-3--time-categorisation).*
 - ❌ Multi-tenant SaaS isolation (POC is single-organization).
 - ❌ macOS / Linux agents.
 - ❌ Timelapse / video encoding.
@@ -367,6 +374,49 @@ consent records, and the list of who viewed their screenshots — in one archive
 **FR-D6 — Legal-hold exemption** · P2
 Specific devices or time ranges can be exempted from retention deletion, with a reason and an
 expiry.
+
+### 5.9 Time categorisation — `FR-T*`
+
+> Added 2026-10-09. Supersedes the blanket exclusion of "productivity scoring" in §3.
+> Inference from screenshot pixels and automated disciplinary action remain excluded.
+
+**FR-T1 — Observed application time** · P0
+The agent reports which application held the foreground, and for how long, as explicit closed
+intervals. This is observation of process name, window title and idle state — not inference
+from image content.
+
+- *Given* a workstation where the user works in an editor for 20 minutes, then a browser for 5
+- *When* the intervals are reported
+- *Then* two intervals exist with those durations and process names
+- *And* their durations sum to the elapsed wall-clock time, leaving no unattributed remainder.
+
+**FR-T2 — Readable rules** · P0
+An administrator defines ordered rules mapping a process name or a window-title pattern to a
+category. The rules are the entire algorithm: there is no model, no weighting, and no training.
+Correcting a wrong answer means editing a rule.
+
+- *Given* a rule mapping `Code.exe` to "Coding"
+- *When* the day is summarised
+- *Then* time in that process counts as Coding
+- *And* changing the rule and recomputing changes the answer, with no other step involved.
+
+**FR-T3 — Uncategorised time and gaps are shown as themselves** · P0
+Time matching no rule is reported as **Uncategorised**. Time for which no agent data exists is
+reported as a **gap**, separately from idle.
+
+- *Given* a day with 1h in an unrecognised application and 2h with the machine switched off
+- *When* the day is summarised
+- *Then* 1h is Uncategorised and 2h is a gap
+- *And* neither is folded into idle or into any named category, because "we do not know" and
+  "they were present but inactive" are different facts about a person's day.
+
+**FR-T4 — The measured person can see their own figures** · P1
+A monitored user can view their own daily breakdown for their own device.
+
+- *Given* a developer whose device reported yesterday
+- *When* they open their own view
+- *Then* they see the same categories and totals their supervisor sees for that device
+- *And* they can see no other device.
 
 ## 6. Non-functional requirements
 

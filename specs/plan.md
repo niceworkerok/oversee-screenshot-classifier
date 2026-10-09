@@ -1,0 +1,602 @@
+# Oversee V1 — Implementation Plan
+
+| | |
+|---|---|
+| **Document** | `specs/plan.md` — the single implementation plan for V1 |
+| **Status** | Active |
+| **Date** | 2026-10-09 |
+| **Scope** | One administrator who is also the supervisor; five to ten monitored Windows developer workstations |
+| **Target** | [`spec.md`](./spec.md) remains the long-term specification. This plan is the subset being built now, plus the amendments §2 records. |
+
+---
+
+## 1. Where the project actually stands
+
+Verified by running the tools on 2026-10-09, not read from notes.
+
+| Check | Result |
+|---|---|
+| `uv run pytest` | **406 passed** |
+| `uv run ruff check .` | clean |
+| `uv run mypy` | clean, 51 source files |
+| `manage.py makemigrations --check` | no changes pending |
+| `manage.py check` | no issues |
+| `dotnet build` | succeeded, 0 warnings |
+| `dotnet test` | **20 passed** |
+| `dotnet format --verify-no-changes` | clean |
+
+### 1.1 Built and committed
+
+Server foundations: Django 5.2 project with split settings; SQLite in WAL mode; JSON logging with a
+request id and secret redaction; `/healthz` and `/readyz`; an RFC 9457 error contract with 19
+stable machine codes; `Organization` and versioned `CapturePolicy` with the immutability guard;
+`UserProfile` with three roles and deny-by-default permission predicates; an append-only
+`AuditEvent` with request-scoped actor binding and automatic receivers; UUIDv7 identifiers;
+`Device`, `EnrollmentToken` and `DeviceCredential` models; enrolment token issuing and redemption.
+
+Agent foundations: a four-project .NET 10 solution; `IClock` with a controllable fake; five
+registered worker shells that start and stop cleanly; an architecture test keeping WPF out of the
+capture pipeline.
+
+### 1.2 On disk but **not committed**
+
+`server/apps/devices/auth.py` and `server/tests/test_device_auth.py` — device access-token issuing
+and JWT authentication. 27 of the 406 passing tests come from it. It works; it was never staged.
+**Step V01 commits it before anything builds on it.**
+
+### 1.3 Missing — this is the gap to a working system
+
+There is **no HTTP API at all**. No app contains `views.py`, `serializers.py`, `urls.py`,
+`permissions.py` or `admin.py`. The only routed paths are `/admin/`, `/healthz` and `/readyz`.
+Concretely absent:
+
+- No admin registrations, so an administrator cannot create an organization, policy or enrolment
+  token without a Django shell.
+- No capture models, no file storage for images, no access log.
+- No consent record or endpoint — and a device starts in `pending_consent` with `may_capture`
+  false, so **uploads cannot succeed until consent exists**. This is a hard sequencing
+  constraint, not a nicety.
+- No agent capture, encoding, spool, uploader, tray icon or enrolment screen.
+- No dashboard of any kind.
+- No OpenAPI schema route and no generated C# client.
+- No activity categorisation.
+- `web/` and `docs/` contain only placeholders.
+
+### 1.4 Conflicts and blockers found
+
+| # | Finding | Resolution |
+|---|---|---|
+| 1 | `spec.md` §3 lists productivity scoring as a non-goal, but V1 requires time categorisation | Amended in §2.1 below. Agreed with the owner. |
+| 2 | `DEFAULT_AUTHENTICATION_CLASSES` has only session auth; device JWT auth is not wired in | V01 wires it per-view rather than globally, so a stray view cannot accidentally accept a device token |
+| 3 | Constitution P2 requires an access-log row *before* image bytes are served, and no such model exists | `AccessLog` lands in V04 with the capture models, before any view can serve an image |
+| 4 | `design.md` §4 specifies chunked resumable upload | Amended in §2.2: V1 uses a single POST. A 250 KB image on an office network is cheaper to retry whole. |
+| 5 | `design.md` specifies a React review SPA | Amended in §2.2: Django templates. One reviewer does not justify a separate frontend build. |
+| 6 | `design.md` §1 names Django 5.1 and .NET 8 | Both are past or near end of support. Amended in §2.2 to the versions actually in use: Django 5.2 LTS, .NET 10 LTS. |
+| 7 | Live preview at a short interval would cost ~4 GB per device per month if retained | Two streams, §3.3. Live frames overwrite and are never retained. |
+
+---
+
+## 2. Amendments to the specifications
+
+### 2.1 `spec.md` §3 — time categorisation
+
+The single bullet forbidding "automated disciplinary action, productivity scoring, or ML-derived
+behavioural inference from screenshots" is split. What remains forbidden:
+
+- **Automated disciplinary action.** Nothing in Oversee may act on a measurement.
+- **Inference from screenshot pixels.** No OCR, no vision model, no classification of image
+  content. A guess nobody can inspect or correct has no place in a record used to judge someone.
+
+What V1 adds, as new requirements `FR-T1`–`FR-T4`:
+
+- **FR-T1** The agent reports which application was in the foreground, and for how long, as
+  explicit intervals. This is observation, not inference.
+- **FR-T2** An administrator defines readable rules mapping a process name or window-title pattern
+  to a category. The rules are the whole algorithm, and correcting a wrong answer means editing a
+  rule.
+- **FR-T3** Time that matches no rule is reported as **Uncategorised**, and time with no agent
+  data at all as a **gap**. Neither is silently folded into another category or into idle.
+- **FR-T4** A monitored person can see their own daily breakdown. A measurement used to judge
+  someone must be visible to them.
+
+### 2.2 `design.md` — V1 construction choices
+
+Recorded here rather than rewriting the design document, which stays the longer-term target.
+
+| Design says | V1 does | Why |
+|---|---|---|
+| Chunked resumable upload | Single `POST`, digest-verified, idempotent on the client id | ~250 KB on a LAN; retrying whole is simpler than resuming and loses nothing |
+| React SPA | Django templates with small vanilla JavaScript | One reviewer; a separate build and API client is unjustified |
+| Django 5.1, .NET 8 | Django 5.2 LTS, .NET 10 LTS | 5.1 lost security support Dec 2025; .NET 8 LTS ends Nov 2026 |
+| Supervisor-to-device scoping | Omitted; the single administrator sees every device | Nothing to scope with one reviewer. `SupervisorScope` returns when there are several. |
+| Perceptual-hash deduplication, bandwidth cap, metered deferral | Omitted | Optimisations for a fleet; ten machines do not need them |
+
+### 2.3 What stays, non-negotiably
+
+These are cheap and they are the integrity of the product. None is deferred.
+
+Visible tray indicator whenever monitoring runs, and the agent exits rather than run without one.
+Consent recorded before the first capture is accepted. Every screenshot a reviewer opens writes an
+access-log row **before** the bytes are sent. Sensitive-application exclusions. A user-initiated
+pause with a budget. Automatic deletion after the retention period. No covert mode, no keylogging,
+no audio or webcam, no remote control.
+
+---
+
+## 3. V1 architecture
+
+### 3.1 Shape
+
+```
+Windows workstation                     Django server
+┌──────────────────────────┐            ┌─────────────────────────────────────┐
+│ Tray shell (WPF)         │            │ /api/v1/agent/*   device JWT        │
+│ Capture → WebP           │  HTTPS     │   enroll, policy, consent,          │
+│ Foreground sampler       │ ─────────► │   captures, live-frame, events,     │
+│ SQLite spool             │  single    │   heartbeat                         │
+│ Uploader (retry)         │  POST      │                                     │
+│ Live frame sender        │            │ /dashboard/*      session + admin   │
+└──────────────────────────┘            │   live wall, device day, viewer,    │
+                                        │   daily report                      │
+                                        │ /admin/           configuration     │
+                                        │ SQLite + MEDIA_ROOT                 │
+                                        └─────────────────────────────────────┘
+```
+
+### 3.2 New data model
+
+New app `captures`:
+
+- `ImageAsset` — content-addressed by SHA-256: bytes on disk, dimensions, thumbnail path, refcount.
+- `CaptureGroup` — one capture instant: client UUIDv7 as primary key, device, captured and received
+  times, device timezone, reason, foreground process and title, suppression reason.
+- `Screenshot` — one image for one display within a group.
+- `LiveFrame` — exactly one row per device, overwritten. Never retained, never part of history.
+- `AccessLog` — who opened which image, written before the bytes are served.
+
+New app `activity`:
+
+- `ActivityInterval` — device, kind (`foreground`, `idle`, `locked`), process, window title, start
+  and end. Sent as intervals, not samples, so a day is a few hundred rows rather than thousands.
+- `ActivityCategory` — organization, name, colour, `counts_as_idle` flag.
+- `CategoryRule` — category, match type (`process` or `title_regex`), pattern, priority.
+- `DailySummary` — device, date, category, seconds, computed at.
+
+In `devices`:
+
+- `ConsentRecord` — device, policy version, acknowledged time, disclosure digest, agent version.
+
+### 3.3 Two capture streams
+
+| | Live frame | Retained capture |
+|---|---|---|
+| Interval | 15s | 60s |
+| Size | 960px long edge, quality 45 (~40 KB) | 1920px, quality 70 (~250 KB) |
+| Storage | one row per device, overwritten | kept until retention expiry |
+| Purpose | the live wall | history, timeline, evidence |
+
+Ten devices at an eight-hour day: about 4,800 retained captures, roughly 1.2 GB per day, about
+20 GB held under a 30-day retention. The live stream adds nothing to that, because each frame
+replaces the last.
+
+---
+
+## 4. Milestones
+
+- **A — Django ingestion and data model.** V01–V09. An automated fake agent can enrol, consent,
+  upload, and have it stored.
+- **B — C# agent and secure upload.** V10–V16. A real workstation does the same.
+- **C — Dashboard, timeline, categorisation, reports.** V17–V23.
+- **D — Deployment, documentation, pilot.** V24–V26.
+
+**First acceptance test, after V16:** an authorised Windows agent enrols, uploads a permitted
+screenshot, and that screenshot appears on the dashboard under the correct device.
+
+---
+
+## 5. Steps
+
+Each step is one commit. Format: objective, files, dependencies, implementation notes, tests,
+acceptance.
+
+### Milestone A — Django ingestion and data model
+
+---
+
+#### V01 · Commit and wire device authentication
+**Objective** Get the uncommitted device auth into history and make it usable by views.
+**Files** `server/apps/devices/auth.py`, `server/apps/devices/permissions.py` (new),
+`server/tests/test_device_auth.py`, `server/tests/test_device_permissions.py` (new).
+**Depends on** nothing.
+**Implementation** Commit the existing file unchanged. Add `IsEnrolledDevice`: requires
+`request.device`, refuses `revoked` with `device_revoked` and `decommissioned`, allows
+`pending_consent` and `active`. Add `RequiresConsentedDevice` for ingest endpoints, refusing with
+`consent_required` (451) when the device has no consent record for its current policy version.
+Authentication is attached per-view, never as a global default, so no view can accidentally accept
+a device token.
+**Tests** `uv run pytest`, `ruff`, `mypy`.
+**Acceptance** A revoked device's request is refused with code `device_revoked`; a device with no
+consent is refused from ingest with `consent_required` but allowed to fetch policy.
+
+---
+
+#### V02 · Cross-device write guard
+**Objective** Make it impossible for one agent to write another device's data.
+**Files** `server/apps/devices/mixins.py` (new), `server/tests/test_device_scoping.py` (new).
+**Depends on** V01.
+**Implementation** `DeviceScopedSerializer` takes the device from `request.device` only. A payload
+containing any device identifier is rejected with `cross_device_write` (403) and an audit event,
+rather than ignored — a client sending one is either broken or probing, and both are worth knowing.
+**Tests** `uv run pytest -k scoping`, full suite.
+**Acceptance** `test_cross_device_write_rejected` passes: device A's token sending device B's id
+gets 403 `cross_device_write` and an audit row exists.
+
+---
+
+#### V03 · Admin configuration screens
+**Objective** Let an administrator run the system without a shell. Required by the acceptance test.
+**Files** `server/apps/org/admin.py`, `server/apps/accounts/admin.py`,
+`server/apps/devices/admin.py`, `server/apps/audit/admin.py`, `server/tests/test_admin.py` (new).
+**Depends on** nothing.
+**Implementation** Organization and policy admin with a clone-to-new-version action; enrolment
+token admin showing the plaintext exactly once in a post-save message; device admin with revoke and
+decommission actions and roster columns; audit and access log registered strictly read-only with
+add, change and delete permissions all false. `Screenshot` is deliberately **not** registered: the
+admin site must not become an unaudited way to view images.
+**Tests** Admin smoke tests per model; a test asserting no admin route serves image bytes.
+**Acceptance** An administrator creates an organization, a policy and a token through the browser
+and sees the token value once.
+
+---
+
+#### V04 · Capture models, image store, access log
+**Objective** Somewhere to put a screenshot, and the record of who looks at it.
+**Files** `server/apps/captures/` (new app: models, migration), `server/apps/common/blobstore.py`
+(new), `server/tests/test_capture_models.py`, `server/tests/test_blobstore.py` (new).
+**Depends on** nothing.
+**Implementation** Models per §3.2. `BlobStore` interface plus a local filesystem implementation,
+content-addressed with two-level fan-out, promoting a temporary file into place with a single
+atomic rename. Paths are derived only from a validated 64-character hex digest, so no
+client-supplied string reaches the filesystem. `AccessLog` is a separate model from `AuditEvent`
+because it is high-volume and queried differently.
+**Tests** Index presence; atomic promotion; a non-hex digest is refused; refcount behaviour.
+**Acceptance** A blob can be stored and read back; a traversal attempt raises.
+
+---
+
+#### V05 · Consent record and endpoint
+**Objective** Satisfy the gate that currently blocks every upload.
+**Files** `server/apps/devices/models.py`, `server/apps/devices/serializers.py` (new),
+`server/apps/devices/views.py` (new), `server/apps/devices/urls.py` (new),
+`server/tests/test_consent.py` (new).
+**Depends on** V01.
+**Implementation** `ConsentRecord` storing the device, the acknowledged policy version, the
+disclosure digest, the local and UTC times, the agent version and the source address.
+`POST /api/v1/agent/consent` records it and moves the device from `pending_consent` to `active`.
+Append-only: a new policy version needs a new acknowledgement.
+**Tests** Consent moves the device to active; ingest is refused before it and allowed after; a
+digest that does not match the current policy's disclosure is rejected.
+**Acceptance** A newly enrolled device cannot upload, consents, and then can.
+
+---
+
+#### V06 · Enrol and policy endpoints
+**Objective** Let an agent join and learn its rules.
+**Files** `server/apps/devices/views.py`, `serializers.py`, `urls.py`,
+`server/apps/org/views.py` (new), `server/tests/test_agent_endpoints.py` (new).
+**Depends on** V01, V05.
+**Implementation** `POST /api/v1/agent/enroll` — unauthenticated, throttled per address, calls the
+existing `consume_token`, returns the device id, token pair and policy. Each of the four refusals
+maps to its own error code. `GET /api/v1/agent/policy` returns the policy document with an `ETag`,
+answering 304 when unchanged, and records `policy_version_applied`.
+**Tests** Each enrolment failure returns its distinct code; policy returns 304 on revalidation.
+**Acceptance** A fake agent enrols with a token created in the admin and receives a usable token.
+
+---
+
+#### V07 · Capture upload endpoint
+**Objective** Accept a screenshot and store it.
+**Files** `server/apps/captures/{serializers,views,urls,services}.py`,
+`server/tests/test_capture_upload.py` (new).
+**Depends on** V02, V04, V05.
+**Implementation** `POST /api/v1/agent/captures` as multipart: the client group UUIDv7, captured
+time, reason, foreground process and title, display index, declared SHA-256, and the image. The
+server verifies the digest, validates the image with Pillow under a decompression-bomb guard,
+re-encodes the thumbnail itself, promotes the blob, and commits the rows in one transaction. The
+group id makes a retry idempotent: the same id returns 200 with the existing record rather than a
+second row. Rejects an image over the policy's size limit, a timestamp more than 24 hours ahead,
+and a device whose status forbids capture.
+**Tests** Digest mismatch is refused; the same id twice creates one row; an oversized image is
+refused; bytes land where the asset says.
+**Acceptance** A fake agent uploads a PNG and both the row and the file exist.
+
+---
+
+#### V08 · Live frame endpoint
+**Objective** The stream behind the live wall, without the storage cost.
+**Files** `server/apps/captures/{models,views,serializers}.py`,
+`server/tests/test_live_frame.py` (new).
+**Depends on** V07.
+**Implementation** `PUT /api/v1/agent/live-frame` stores one small frame per device, replacing the
+previous one and deleting its file. Never retained, never shown in history, and still access-logged
+when viewed, because it is a picture of somebody's screen.
+**Tests** A second frame replaces the first and removes the old file; a live frame does not appear
+in capture history.
+**Acceptance** Repeated uploads leave exactly one row and one file per device.
+
+---
+
+#### V09 · Activity intervals, heartbeat, and a fake agent harness
+**Objective** The data categorisation needs, plus liveness, plus a way to drive all of it.
+**Files** `server/apps/activity/` (new app), `server/apps/devices/views.py`,
+`server/tests/fake_agent.py` (new), `server/tests/test_activity_ingest.py`,
+`server/tests/test_heartbeat.py` (new).
+**Depends on** V07.
+**Implementation** `POST /api/v1/agent/events` accepts a batch of activity intervals, idempotent on
+a client interval id. `POST /api/v1/agent/heartbeat` reports agent version, spool depth and pause
+state, and returns pending commands such as `device_revoked`. The harness performs a full enrol,
+consent, upload, interval and heartbeat cycle and is reused by every later test and by the
+acceptance script.
+**Tests** Replayed batches add no duplicates; a silent device reads offline; the harness drives the
+whole surface.
+**Acceptance** Milestone A complete: the harness enrols, consents, uploads and is visible in the
+database.
+
+---
+
+### Milestone B — C# agent and secure upload
+
+---
+
+#### V10 · OpenAPI schema and generated client
+**Objective** One contract, generated, never hand-written.
+**Files** `server/oversee/urls.py`, `server/openapi/schema.json` (new),
+`client/Oversee.Api/`, `.github/workflows/contract.yml` (new).
+**Depends on** V09.
+**Implementation** Publish the schema route, commit the schema, generate the C# client, and add a
+CI job that fails when the committed schema and the live one differ.
+**Tests** Schema generates; drift check fails on a deliberate change.
+**Acceptance** `Oversee.Api` compiles against the real contract.
+
+---
+
+#### V11 · Screen capture and encoding
+**Objective** Get pixels off the screen.
+**Files** `client/Oversee.Core/Capture/{IScreenSource,WgcScreenSource,BitBltScreenSource,WebPEncoder}.cs`,
+`client/Oversee.Agent.Tests/Fakes/FakeScreenSource.cs`, tests.
+**Depends on** nothing.
+**Implementation** Windows.Graphics.Capture with a BitBlt fallback, per-monitor DPI awareness, one
+image per display. A capture that comes back black or empty is discarded rather than uploaded.
+**Tests** Two displays at mixed scaling produce correct sizes; a 1080p frame encodes under 250 KB;
+the fake source drives the pipeline headless.
+**Acceptance** `dotnet test` green with no desktop session required.
+
+---
+
+#### V12 · Foreground sampling and idle detection
+**Objective** The observation that categorisation is built from.
+**Files** `client/Oversee.Core/Activity/{ForegroundWatcher,IdleDetector,SessionWatcher,IntervalBuilder}.cs`, tests.
+**Depends on** V11.
+**Implementation** Watch foreground window changes, input idleness and session lock. Emit closed
+intervals rather than samples. An interval is attributed to exactly one state, and a locked or
+disconnected session produces a `locked` interval rather than a gap.
+**Tests** Under the fake clock: an app switch closes one interval and opens another; six idle
+minutes produce an idle interval of the right length.
+**Acceptance** A scripted hour produces intervals whose durations sum to that hour.
+
+---
+
+#### V13 · Durable spool
+**Objective** Lose nothing when the network or the process goes away.
+**Files** `client/Oversee.Core/Spool/{SpoolStore,SpoolQuota}.cs`, tests.
+**Depends on** V11.
+**Implementation** SQLite plus image files. Write the file, then the row, then flush. A capture is
+spooled before any network call. At the size cap the oldest unsent captures are dropped and the
+drop is recorded, so the timeline shows an explained gap rather than silence.
+**Tests** Forty unsent captures survive a killed process; at quota the oldest go first and an
+overflow record exists.
+**Acceptance** Kill and restart loses nothing.
+
+---
+
+#### V14 · Enrolment, credential storage, policy polling
+**Objective** Let the agent join and stay current.
+**Files** `client/Oversee.Core/{Security/DpapiCredentialStore,Security/TokenManager,Policy/PolicyClient}.cs`,
+`client/Oversee.Agent/Views/EnrollmentWindow.xaml`, tests.
+**Depends on** V10.
+**Implementation** Credentials under DPAPI at machine scope with a restrictive ACL. Refresh on 401,
+single-flight. Poll policy with the `ETag`, cache the last known good copy for offline use, and
+never widen limits beyond the last policy the server actually served. Enrolment UI maps each
+refusal to its own message.
+**Tests** Credentials round-trip; no token-shaped string reaches any log; an offline start uses the
+cached policy.
+**Acceptance** A real agent enrols against the running server.
+
+---
+
+#### V15 · Tray indicator, disclosure gate, pause
+**Objective** The transparency the product stands on.
+**Files** `client/Oversee.Agent/Tray/TrayIconController.cs`,
+`client/Oversee.Agent/Views/{DisclosureWindow,PauseWindow,WhatIsMonitoredWindow}.xaml`, tests.
+**Depends on** V14.
+**Implementation** A tray icon in a recording state whenever monitoring runs; the agent terminates
+if the icon cannot be created. A non-dismissable disclosure on first run, posted to the consent
+endpoint before any capture. A pause dialog with reason, countdown and remaining budget.
+**Tests** No spool entry can exist before a consent record; a forced icon failure terminates the
+agent before capturing.
+**Acceptance** Starting a fresh agent shows the disclosure and captures nothing until accepted.
+
+---
+
+#### V16 · Capture worker, uploader, live frame sender — **first acceptance test**
+**Objective** Close the loop.
+**Files** `client/Oversee.Core/Workers/{CaptureWorker,UploadWorker,TelemetryWorker}.cs`,
+`client/Oversee.Core/Upload/{CaptureUploader,BackoffPolicy}.cs`, tests.
+**Depends on** V13, V15.
+**Implementation** Capture on interval with jitter and on significant activity change, gated by
+consent, pause, idle and blocklist. Upload oldest first with exponential backoff and jitter,
+deleting the spool entry only after a 2xx. Send a live frame on its own shorter interval, dropped
+rather than queued when it fails, because a stale live frame is worth nothing.
+**Tests** Full agent test suite; a scripted offline period then reconnection loses nothing.
+**Acceptance** **A Windows agent enrols, consents, uploads a screenshot, and it is visible in the
+database under the right device.**
+
+---
+
+### Milestone C — Dashboard, timeline, categorisation, reports
+
+---
+
+#### V17 · Dashboard shell and device list
+**Objective** Somewhere for a reviewer to start.
+**Files** `server/apps/dashboard/` (new app), templates, `server/tests/test_dashboard.py` (new).
+**Depends on** V09.
+**Implementation** Login-protected Django templates. A device list showing online state, last
+capture age, today's capture count and pause state. An administrator sees every device; anyone
+without a role sees nothing.
+**Tests** Anonymous access redirects to login; a user with no profile sees no devices.
+**Acceptance** The administrator signs in and sees all enrolled devices.
+
+---
+
+#### V18 · Guarded image serving
+**Objective** Serve a screenshot, and never without recording it.
+**Files** `server/apps/dashboard/views.py`, `server/tests/test_image_serving.py` (new).
+**Depends on** V04, V17.
+**Implementation** A scoped lookup, then the `AccessLog` row committed in its own transaction,
+then the bytes. `Cache-Control: no-store`, because a screenshot sitting in a shared cache defeats
+the record. Media is never served statically.
+**Tests** The access row exists even when the client aborts mid-stream; no code path serves bytes
+without one.
+**Acceptance** Opening an image creates exactly one access-log row naming the viewer.
+
+---
+
+#### V19 · Live wall
+**Objective** The real-time view.
+**Files** `server/apps/dashboard/{views,templates}`, a small polling script.
+**Depends on** V08, V18.
+**Implementation** A grid of the newest live frame per device, refreshed by polling a JSON endpoint
+rather than reloading images blindly, so a device that has stopped sending is shown as stale rather
+than as a frozen picture pretending to be current.
+**Tests** A stale frame renders as stale; each view is access-logged.
+**Acceptance** Frames from a running agent appear within about 20 seconds.
+
+---
+
+#### V20 · Device day timeline
+**Objective** History, with its gaps explained.
+**Files** `server/apps/dashboard/{views,templates}`, `server/apps/captures/services.py`.
+**Depends on** V18.
+**Implementation** A day's captures in order with bands for idle, paused, locked, offline, blocked
+and overflow. A gap with no attribution is rendered as **unexplained** and is treated as a defect
+rather than hidden.
+**Tests** Each band type renders from fixture data; a day spanning a daylight-saving change renders
+correctly.
+**Acceptance** A day with an idle period and a pause shows both, labelled.
+
+---
+
+#### V21 · Categories and rules
+**Objective** The readable algorithm behind the time report.
+**Files** `server/apps/activity/{models,admin,services}.py`, `server/tests/test_categorisation.py`.
+**Depends on** V09.
+**Implementation** Categories and ordered rules matching on process name or window-title pattern.
+Patterns are compiled when saved, so a mistake is caught by the administrator rather than silently
+matching nothing. A seed command installs a sensible starting set for developers.
+**Tests** Rule priority resolves overlaps; an invalid pattern is refused at save; an unmatched
+interval is Uncategorised, never guessed.
+**Acceptance** An administrator adds a rule and sees previously uncategorised time move.
+
+---
+
+#### V22 · Daily time attribution
+**Objective** "3 hours coding, 4 hours gaming, 3 hours idle."
+**Files** `server/apps/activity/services.py`, a management command, tests.
+**Depends on** V21.
+**Implementation** Walk a device's intervals for a day, apply the rules, and sum seconds per
+category into a summary. Report time with no agent data as a gap, separate from idle, because
+"the machine was off" and "the person was away from a running machine" are different facts.
+**Tests** Overlapping intervals are not double-counted; the day's totals plus gaps equal the
+working window; a timezone boundary splits correctly.
+**Acceptance** A scripted day produces totals matching the intervals that produced them.
+
+---
+
+#### V23 · Daily report and self-view
+**Objective** Show the numbers, to the reviewer and to the person measured.
+**Files** `server/apps/dashboard/{views,templates}`, tests.
+**Depends on** V22.
+**Implementation** Per device per day: hours by category, uncategorised time, and gaps, with a link
+through to the timeline. A read-only self-view a developer can open for their own device.
+**Tests** The report matches the computed summary; the self-view exposes only its own device.
+**Acceptance** The report reads as hours per category for each device and day.
+
+---
+
+### Milestone D — Deployment, documentation, pilot
+
+---
+
+#### V24 · Retention enforcement
+**Objective** Bound how long anything is kept.
+**Files** `server/apps/captures/management/commands/oversee_retention.py`, tests.
+**Depends on** V07.
+**Implementation** Delete captures past the policy's retention, decrement asset refcounts, unlink
+files at zero, and write a summary to the audit log. Audit and access-log rows are deliberately
+exempt: the screenshots expire, the record of who viewed them does not.
+**Tests** Zero-day retention removes rows **and** files; an asset shared by two screenshots is not
+unlinked early.
+**Acceptance** The job deletes expired images and records what it deleted.
+
+---
+
+#### V25 · Windows deployment
+**Objective** Something that survives a reboot on both sides.
+**Files** `docs/runbook.md`, `server/deploy/`, agent autostart.
+**Depends on** V16, V23.
+**Implementation** Server behind a TLS reverse proxy with a scheduled retention task. Agent
+registered to start at logon with a single-instance guard. TLS enforced client-side with no
+override, because the agent must not be talked into trusting a proxy.
+**Tests** A reboot on both sides leaves the system running and uploading.
+**Acceptance** A second person brings the system up from the runbook alone.
+
+---
+
+#### V26 · End-to-end acceptance and pilot notes
+**Objective** Prove it, then hand it over.
+**Files** `scripts/acceptance.py`, `docs/{admin-guide,monitored-user-notice}.md`,
+`docs/acceptance-report.md`.
+**Depends on** V25.
+**Implementation** A script driving enrol, consent, upload, live frame, intervals and retention
+against a running server, plus a short checklist for the parts needing a real screen. A
+plain-language notice template for the five developers, and an administrator guide.
+**Tests** The script passes against a clean deployment.
+**Acceptance** The report records what was run, what passed, and what remains.
+
+---
+
+## 6. Deliberately not in V1
+
+Chunked resumable upload. Supervisor-to-device scoping. React SPA. Perceptual-hash deduplication.
+Bandwidth limiting and metered-connection deferral. ZIP export. Flagging and notes. Legal hold.
+Subject access export. MSI installer. Docker Compose. Multi-tenancy. Agent self-update. Timelapse.
+At-rest encryption of image files and hash-chained audit entries — both still recorded as known
+gaps, and neither is a reason to run this on an untrusted network.
+
+## 7. Progress
+
+| Step | Status | Verified |
+|---|---|---|
+| V01 | ☐ | |
+| V02 | ☐ | |
+| V03 | ☐ | |
+| V04 | ☐ | |
+| V05 | ☐ | |
+| V06 | ☐ | |
+| V07 | ☐ | |
+| V08 | ☐ | |
+| V09 | ☐ | |
+| V10–V16 | ☐ | |
+| V17–V23 | ☐ | |
+| V24–V26 | ☐ | |
