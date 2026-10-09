@@ -69,6 +69,7 @@ class CaptureUploadView(CapturingAgentAPIView):
             200: CaptureUploadResponseSerializer,
             201: CaptureUploadResponseSerializer,
         },
+        operation_id="uploadCapture",
         summary="Upload a capture",
         description=(
             "Stores one display's screenshot. Multi-monitor captures send one request "
@@ -169,6 +170,7 @@ class LiveFrameView(CapturingAgentAPIView):
     @extend_schema(
         request=LiveFrameUploadSerializer,
         responses={200: LiveFrameResponseSerializer},
+        operation_id="sendLiveFrame",
         summary="Send a live preview frame",
         description=(
             "Replaces this device's single preview frame. Frames are never retained, "

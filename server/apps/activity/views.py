@@ -37,6 +37,7 @@ class ActivityBatchView(CapturingAgentAPIView):
     @extend_schema(
         request=ActivityBatchSerializer,
         responses={200: ActivityBatchResponseSerializer},
+        operation_id="reportIntervals",
         summary="Report activity intervals",
         description=(
             "Stores closed intervals of observed activity: which application held "

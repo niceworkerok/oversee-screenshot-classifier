@@ -52,12 +52,20 @@ class CaptureUploadSerializer(serializers.Serializer):
         help_text="Digest of the image bytes, so a truncated upload is refused.",
     )
 
+    # Absent means "not suppressed". Deliberately not a blank member of the
+    # enum: an empty string standing for "none of these" is a Django form
+    # artefact, and it published as a two-branch oneOf that no generated client
+    # can express — the C# generator produced a default naming an enum value
+    # that does not exist, and the build caught it.
     suppressed = serializers.ChoiceField(
         choices=SuppressionReason.choices,
         required=False,
-        allow_blank=True,
-        default="",
-        help_text="Set instead of an image when the moment was deliberately not captured.",
+        allow_null=True,
+        default=None,
+        help_text=(
+            "Set instead of an image when the moment was deliberately not captured. "
+            "Omit the field entirely when a picture was taken."
+        ),
     )
 
     def validate(self, attrs: dict[str, Any]) -> dict[str, Any]:

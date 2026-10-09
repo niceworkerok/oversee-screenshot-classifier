@@ -1,0 +1,37 @@
+{
+  "$schema": "http://json.schemastore.org/nswag",
+  "runtime": "Net100",
+  "documentGenerator": {
+    "fromDocument": {
+      "json": "../../server/openapi/schema.json"
+    }
+  },
+  "codeGenerators": {
+    "openApiToCSharpClient": {
+      "className": "OverseeClient",
+      "namespace": "Oversee.Api",
+      "output": "Generated/OverseeClient.cs",
+
+      "generateClientInterfaces": true,
+      "injectHttpClient": true,
+      "useBaseUrl": true,
+      "generateBaseUrlProperty": true,
+      "disposeHttpClient": false,
+
+      "jsonLibrary": "SystemTextJson",
+      "generateNullableReferenceTypes": true,
+      "generateOptionalParameters": false,
+      "generateDtoTypes": true,
+      "wrapResponses": false,
+      "generateExceptionClasses": true,
+      "exceptionClass": "OverseeApiException",
+
+      "operationGenerationMode": "SingleClientFromOperationId",
+      "generateSyncMethods": false,
+      "parameterDateTimeFormat": "o",
+      "requiredPropertiesMustBeDefined": true,
+      "generateDataAnnotations": false,
+      "classStyle": "Poco"
+    }
+  }
+}

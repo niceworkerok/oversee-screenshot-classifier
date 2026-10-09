@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
+from rest_framework.parsers import JSONParser
 from rest_framework.request import Request
 from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
@@ -74,11 +75,16 @@ class EnrollView(APIView):
     authentication_classes = ()
     permission_classes = ()
     throttle_classes = (EnrollmentThrottle,)
+    # JSON only. DRF would otherwise also accept form and multipart bodies,
+    # which widens the surface for no reason and makes the published contract
+    # claim three ways to enrol a workstation when there is one.
+    parser_classes = (JSONParser,)
     serializer_class = EnrollSerializer
 
     @extend_schema(
         request=EnrollSerializer,
         responses={200: EnrollResponseSerializer},
+        operation_id="enrollDevice",
         summary="Enrol a workstation",
         description=(
             "Redeems a single-use enrolment code and returns the device's credentials "
@@ -140,6 +146,7 @@ class PolicyView(AgentAPIView):
             200: PolicyResponseSerializer,
             304: OpenApiResponse(description="Unchanged since the supplied ETag."),
         },
+        operation_id="getPolicy",
         summary="Fetch the current capture policy",
         description=(
             "Returns every value the agent needs, including the disclosure text and "
@@ -181,11 +188,13 @@ class ConsentView(AgentAPIView):
     is where the agent gets the wording to show.
     """
 
+    parser_classes = (JSONParser,)
     serializer_class = ConsentSerializer
 
     @extend_schema(
         request=ConsentSerializer,
         responses={200: ConsentResponseSerializer},
+        operation_id="recordConsent",
         summary="Record acknowledgement of the monitoring notice",
         description=(
             "Called once the monitored person has read and accepted the disclosure. "
@@ -248,11 +257,13 @@ class HeartbeatView(AgentAPIView):
     why no command here says the same thing.
     """
 
+    parser_classes = (JSONParser,)
     serializer_class = HeartbeatSerializer
 
     @extend_schema(
         request=HeartbeatSerializer,
         responses={200: HeartbeatResponseSerializer},
+        operation_id="sendHeartbeat",
         summary="Report liveness and collect pending instructions",
         description=(
             "Records one beat and returns whatever the agent needs to act on: fetch a "

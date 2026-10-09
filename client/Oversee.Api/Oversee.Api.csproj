@@ -1,16 +1,78 @@
-<Project Sdk="Microsoft.NET.Sdk">
+﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <!--
     The typed HTTP client for the Oversee server.
 
-    Its contents are generated from the server's OpenAPI schema and are not
-    hand-written (specs/constitution.md P6). Generation arrives with the
-    contract pipeline; until then this project is deliberately empty.
+    Nothing in this project is hand-written. Generated/OverseeClient.cs is
+    produced from server/openapi/schema.json by NSwag, and is not committed:
+    the schema is the contract, and code generated from it is a build output
+    (see .gitignore and specs/design.md section 4).
 
-    Plain net10.0, with no Windows dependency, because it is only HTTP.
+    Plain net10.0, with no Windows dependency, because it is only HTTP. That
+    keeps the contract buildable on any machine, including a Linux runner.
   -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Oversee.Api</RootNamespace>
   </PropertyGroup>
+
+  <PropertyGroup>
+    <OverseeSchema>$(MSBuildThisFileDirectory)..\..\server\openapi\schema.json</OverseeSchema>
+    <OverseeNSwagConfig>$(MSBuildThisFileDirectory)nswag.json</OverseeNSwagConfig>
+    <OverseeGeneratedClient>$(MSBuildThisFileDirectory)Generated\OverseeClient.cs</OverseeGeneratedClient>
+  </PropertyGroup>
+
+  <!--
+    Generate before compiling, and only when the contract has moved.
+
+    Inputs and Outputs let MSBuild skip this on an unchanged build, so the
+    common case costs nothing. The version of NSwag is pinned in
+    .config/dotnet-tools.json, because a generator that drifts would change
+    this client without anybody changing the contract.
+  -->
+  <Target Name="GenerateOverseeClient"
+          BeforeTargets="BeforeCompile"
+          Inputs="$(OverseeSchema);$(OverseeNSwagConfig)"
+          Outputs="$(OverseeGeneratedClient)">
+
+    <Error Condition="!Exists('$(OverseeSchema)')"
+           Text="The OpenAPI schema is missing at $(OverseeSchema). Regenerate it with: cd server &amp;&amp; uv run python manage.py spectacular --fail-on-warn --format openapi-json --file openapi/schema.json" />
+
+    <Message Importance="high" Text="Generating the Oversee API client from $(OverseeSchema)" />
+
+    <!--
+      Two attempts on purpose. The pinned local tool is the intended route, but
+      some Windows installations run under an Application Control policy that
+      refuses to execute assemblies out of the NuGet cache, and on those
+      machines only a globally installed nswag will run. Trying the manifest
+      first keeps the pinned version authoritative where it works.
+
+      The config is named relatively with the working directory set, because
+      nswag resolves the paths inside its config against the current directory
+      rather than against the config file.
+    -->
+    <Exec Command="dotnet nswag run nswag.json"
+          WorkingDirectory="$(MSBuildThisFileDirectory)"
+          ContinueOnError="true"
+          StandardOutputImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="LocalToolExit" />
+    </Exec>
+
+    <Exec Condition="'$(LocalToolExit)' != '0'"
+          Command="nswag run nswag.json"
+          WorkingDirectory="$(MSBuildThisFileDirectory)"
+          ContinueOnError="true"
+          StandardOutputImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="GlobalToolExit" />
+    </Exec>
+
+    <Error Condition="!Exists('$(OverseeGeneratedClient)')"
+           Text="Could not generate the API client. Install the pinned generator with: cd client &amp;&amp; dotnet tool restore — or, if your machine blocks tools run from the NuGet cache: dotnet tool install --global NSwag.ConsoleCore --version 14.7.1" />
+  </Target>
+
+  <!-- So a rebuild after a contract change regenerates rather than reusing. -->
+  <Target Name="CleanOverseeClient" AfterTargets="Clean">
+    <Delete Files="$(OverseeGeneratedClient)" />
+  </Target>
 
 </Project>

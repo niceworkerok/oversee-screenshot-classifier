@@ -190,6 +190,13 @@ SPECTACULAR_SETTINGS = {
     "SCHEMA_PATH_PREFIX": "/api/v1",
     "SERVE_INCLUDE_SCHEMA": False,
     "COMPONENT_SPLIT_REQUEST": True,
+    # The served schema and docs are for the administrator, not the public.
+    # The committed openapi/schema.json is what the C# client is generated
+    # from, so locking the route down costs the build nothing — and an
+    # unauthenticated endpoint enumerating every field of a monitoring API is
+    # free reconnaissance.
+    "SERVE_AUTHENTICATION": ["rest_framework.authentication.SessionAuthentication"],
+    "SERVE_PERMISSIONS": ["rest_framework.permissions.IsAdminUser"],
 }
 
 # ---------------------------------------------------------------------------
