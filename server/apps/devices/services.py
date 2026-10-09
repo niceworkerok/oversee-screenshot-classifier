@@ -29,6 +29,7 @@ from apps.devices.models import (
     EnrollmentToken,
 )
 from apps.org.models import CapturePolicy, Organization
+from apps.org.services import NoActivePolicyError, active_policy_for
 
 logger = structlog.get_logger("oversee.devices")
 
@@ -460,3 +461,66 @@ def record_consent(
             )
 
     return record
+
+
+def policy_etag(policy: CapturePolicy) -> str:
+    """A tag that changes whenever anything the agent must notice changes.
+
+    Weak, because this is semantic equivalence rather than byte-identity: the
+    same policy serialised twice is the same policy. The disclosure digest is
+    included alongside the version so it is obvious from the tag itself that
+    changed wording is a change the agent has to act on.
+    """
+    return f'W/"{policy.version}-{policy.disclosure_sha256[:16]}"'
+
+
+@transaction.atomic
+def sync_device_policy(device: Device) -> CapturePolicy:
+    """Move a device onto its organization's active policy and record the poll.
+
+    This is how a rule change reaches a fleet: an administrator activates a new
+    version, and each agent picks it up at its next poll. Moving the device is
+    what makes the consent check meaningful — if the new version changed the
+    disclosure, the device is immediately no longer consented and its captures
+    are refused until the person has seen the new notice.
+
+    When an organization has no active policy the device keeps the one it has
+    rather than being stopped. An agent with no rules would have to either stop
+    monitoring or invent its own, and continuing under rules that were approved
+    is the better of the three.
+    """
+    try:
+        active = active_policy_for(device.organization)
+    except NoActivePolicyError:
+        logger.warning(
+            "policy_poll_without_active_policy",
+            device_id=str(device.pk),
+            organization=device.organization.slug,
+            serving_version=device.policy.version,
+        )
+        active = device.policy
+
+    changed_fields: list[str] = []
+
+    if device.policy_id != active.pk:
+        previous_version = device.policy.version
+        device.policy = active
+        changed_fields.append("policy")
+        AuditEvent.objects.record(
+            "device.policy_changed",
+            target=device,
+            detail={
+                "hostname": device.hostname,
+                "from_version": previous_version,
+                "to_version": active.version,
+            },
+        )
+
+    if device.policy_version_applied != active.version:
+        device.policy_version_applied = active.version
+        changed_fields.append("policy_version_applied")
+
+    if changed_fields:
+        device.save(update_fields=changed_fields)
+
+    return active

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -17,6 +17,8 @@ from apps.devices.serializers import (
     ConsentSerializer,
     EnrollResponseSerializer,
     EnrollSerializer,
+    PolicyDocumentSerializer,
+    PolicyResponseSerializer,
     policy_document,
 )
 from apps.devices.services import (
@@ -27,7 +29,9 @@ from apps.devices.services import (
     TokenNotFoundError,
     consent_is_current,
     consume_token,
+    policy_etag,
     record_consent,
+    sync_device_policy,
 )
 
 # Each enrolment failure maps to its own code, so an administrator helping
@@ -114,6 +118,56 @@ class EnrollView(APIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class PolicyView(AgentAPIView):
+    """Serve the rules a device must run under.
+
+    Readable by a device still awaiting consent, because the disclosure it has
+    to show comes from here. Polling this is also how a rule change reaches a
+    fleet: the device is moved onto its organization's active version, and if
+    that version changed the wording, the agent is told it must show the notice
+    again before it may capture.
+    """
+
+    serializer_class = PolicyDocumentSerializer
+
+    @extend_schema(
+        responses={
+            200: PolicyResponseSerializer,
+            304: OpenApiResponse(description="Unchanged since the supplied ETag."),
+        },
+        summary="Fetch the current capture policy",
+        description=(
+            "Returns every value the agent needs, including the disclosure text and "
+            "its digest. Send the previous ETag in If-None-Match to get 304 when "
+            "nothing has changed. consent_required is true when the person must be "
+            "shown the notice again before capture may resume."
+        ),
+    )
+    def get(self, request: Request) -> Response:
+        device = request.device  # type: ignore[attr-defined]
+        policy = sync_device_policy(device)
+        etag = policy_etag(policy)
+
+        # The poll is recorded either way, because an agent that is up to date
+        # is still an agent that checked in.
+        if request.headers.get("If-None-Match") == etag:
+            unchanged = Response(status=status.HTTP_304_NOT_MODIFIED)
+            unchanged["ETag"] = etag
+            return unchanged
+
+        device.refresh_from_db()
+        response = Response(
+            {
+                "policy": policy_document(policy),
+                "consent_required": not consent_is_current(device),
+                "device_status": device.status,
+            },
+            status=status.HTTP_200_OK,
+        )
+        response["ETag"] = etag
+        return response
 
 
 class ConsentView(AgentAPIView):

@@ -183,3 +183,17 @@ def policy_document(policy: Any) -> dict[str, Any]:
         "blocked_title_patterns": list(policy.blocked_title_patterns or []),
         "retention_days": policy.retention_days,
     }
+
+
+class PolicyResponseSerializer(serializers.Serializer):
+    """What a policy poll returns.
+
+    consent_required saves the agent from having to attempt an upload and be
+    refused in order to discover that the notice must be shown again.
+    """
+
+    policy = PolicyDocumentSerializer()
+    consent_required = serializers.BooleanField(
+        help_text="True when the person must acknowledge the notice before capture resumes."
+    )
+    device_status = serializers.CharField()
