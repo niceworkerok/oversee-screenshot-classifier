@@ -20,6 +20,7 @@
          reasoning and the per-advisory suppressions are in
          Directory.Build.props. -->
     <PackageReference Include="SixLabors.ImageSharp" Version="2.1.13" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="10.0.0" />
   </ItemGroup>
 
   <ItemGroup>

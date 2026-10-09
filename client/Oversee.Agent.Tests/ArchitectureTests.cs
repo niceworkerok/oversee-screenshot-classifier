@@ -144,10 +144,10 @@ public class ArchitectureTests
             }
 
             var token = BitConverter.ToInt32(il, i + 1);
-            string? name = null;
+            MethodBase? called = null;
             try
             {
-                name = module.ResolveMethod(token, generics, null)?.Name;
+                called = module.ResolveMethod(token, generics, null);
             }
             catch (Exception)
             {
@@ -156,10 +156,18 @@ public class ArchitectureTests
                 // report.
             }
 
-            if (name is not null)
+            // Only calls into the imaging library count. Matching on the
+            // method name alone was too crude: it flagged
+            // ICredentialStore.Load, which has nothing to do with images, and
+            // a guard that cries wolf gets deleted.
+            var declaringAssembly = called?.DeclaringType?.Assembly.GetName().Name;
+            if (called is not null && ImagingAssemblies.Contains(declaringAssembly, StringComparer.OrdinalIgnoreCase))
             {
-                yield return name;
+                yield return called.Name;
             }
         }
     }
+
+    /// <summary>The assemblies whose decoders the suppressed advisories live in.</summary>
+    private static readonly string[] ImagingAssemblies = ["SixLabors.ImageSharp"];
 }
