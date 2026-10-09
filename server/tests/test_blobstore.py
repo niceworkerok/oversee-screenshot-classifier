@@ -219,3 +219,62 @@ class TestConfiguration:
 
         assert media_root != static_root
         assert static_root not in media_root.parents
+
+
+class TestTransientFileLocks:
+    """Windows holds a just-written file open for a few milliseconds while a
+    scanner or the search indexer looks at it, and a rename then fails. This
+    was not theoretical: it broke a real upload the first time the endpoint was
+    driven against a running server.
+    """
+
+    def test_a_rename_is_retried(
+        self, store: LocalFileSystemBlobStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        real_replace = Path.replace
+        attempts = {"count": 0}
+
+        def flaky(self: Path, target: object) -> object:
+            attempts["count"] += 1
+            if attempts["count"] == 1:
+                raise PermissionError("being used by another process")
+            return real_replace(self, target)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(Path, "replace", flaky)
+
+        store.store_bytes(IMAGE, DIGEST)
+
+        assert attempts["count"] == 2
+        assert store.exists(DIGEST)
+
+    def test_a_persistent_lock_eventually_raises(
+        self, store: LocalFileSystemBlobStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A retry loop that never gives up would hang an upload."""
+
+        def always_locked(self: Path, target: object) -> object:
+            raise PermissionError("being used by another process")
+
+        monkeypatch.setattr(Path, "replace", always_locked)
+        monkeypatch.setattr("apps.common.blobstore.RENAME_BACKOFF_SECONDS", 0)
+
+        with pytest.raises(PermissionError):
+            store.store_bytes(IMAGE, DIGEST)
+
+    def test_a_locked_scratch_file_does_not_fail_the_write(
+        self, store: LocalFileSystemBlobStore, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The bytes are in place; a scratch file nobody can delete yet is for
+        the reaper, not a reason to reject a capture."""
+        real_unlink = Path.unlink
+
+        def refuse_unlink(self: Path, **kwargs: object) -> None:
+            if self.suffix == ".part":
+                raise PermissionError("being used by another process")
+            real_unlink(self, **kwargs)  # type: ignore[arg-type]
+
+        monkeypatch.setattr(Path, "unlink", refuse_unlink)
+
+        store.store_bytes(IMAGE, DIGEST)
+
+        assert store.exists(DIGEST)

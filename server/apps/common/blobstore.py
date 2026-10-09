@@ -26,8 +26,10 @@ import os
 import re
 import shutil
 import tempfile
+import time
 import uuid
 from collections.abc import Iterator
+from contextlib import suppress
 from pathlib import Path
 from typing import BinaryIO, Protocol
 
@@ -76,6 +78,36 @@ def validate_variant(variant: str) -> str:
     if variant not in VARIANTS:
         raise UnknownVariantError(f"{variant!r} is not one of {VARIANTS}")
     return variant
+
+
+# Windows lets a virus scanner or the search indexer hold a just-written file
+# open for a few milliseconds, during which a rename fails with "the process
+# cannot access the file because it is being used by another process". This was
+# not theoretical: it broke a real upload the first time the endpoint was
+# driven against a running server.
+#
+# Retrying briefly is the remedy. The alternative is losing a capture for a
+# reason nothing in this codebase controls, and the agent would retry the whole
+# upload over the network to work around a 50-millisecond local lock.
+RENAME_ATTEMPTS = 5
+RENAME_BACKOFF_SECONDS = 0.05
+
+
+def _replace_with_retry(source: Path, destination: Path) -> None:
+    for attempt in range(RENAME_ATTEMPTS):
+        try:
+            source.replace(destination)
+        except PermissionError:
+            if attempt == RENAME_ATTEMPTS - 1:
+                logger.exception(
+                    "blob_rename_failed_after_retries",
+                    attempts=RENAME_ATTEMPTS,
+                    destination=destination.name,
+                )
+                raise
+            time.sleep(RENAME_BACKOFF_SECONDS * (attempt + 1))
+        else:
+            return
 
 
 class BlobStore(Protocol):
@@ -148,7 +180,11 @@ class LocalFileSystemBlobStore:
             temporary.write_bytes(data)
             return self._move_into_place(temporary, destination)
         finally:
-            temporary.unlink(missing_ok=True)
+            # Cleanup must not raise. A scratch file still held by a scanner is
+            # untidiness that the reaper clears; an exception here would turn a
+            # stored capture into a failed request.
+            with suppress(OSError):
+                temporary.unlink(missing_ok=True)
 
     def promote(self, source: Path, digest: str, variant: str = DEFAULT_VARIANT) -> Path:
         """Move an already-written file into place.
@@ -163,7 +199,7 @@ class LocalFileSystemBlobStore:
         # A rename, atomic within a filesystem, overwriting silently. Silent
         # overwrite is right here: the bytes are identical by construction, so
         # a concurrent write of the same digest is not a conflict.
-        source.replace(destination)
+        _replace_with_retry(source, destination)
         return destination
 
     def open(self, digest: str, variant: str = DEFAULT_VARIANT) -> BinaryIO:
@@ -199,7 +235,11 @@ class LocalFileSystemBlobStore:
             temporary.write_bytes(data)
             return self._move_into_place(temporary, self.live_frame_path(device_id))
         finally:
-            temporary.unlink(missing_ok=True)
+            # Cleanup must not raise. A scratch file still held by a scanner is
+            # untidiness that the reaper clears; an exception here would turn a
+            # stored capture into a failed request.
+            with suppress(OSError):
+                temporary.unlink(missing_ok=True)
 
     def delete_live_frame(self, device_id: uuid.UUID | str) -> bool:
         path = self.live_frame_path(device_id)
