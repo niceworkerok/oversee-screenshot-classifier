@@ -40,6 +40,12 @@ SENSITIVE_KEY_PARTS: frozenset[str] = frozenset(
     }
 )
 
+# Key names ending in one of these are identifiers, not credentials, and are
+# left alone even when they also contain a word from the list above. A primary
+# key called token_id carries no secret, and redacting it would remove the one
+# field that makes a failed enrolment traceable.
+IDENTIFIER_KEY_SUFFIXES: tuple[str, ...] = ("_id", "_pk", "_ids", "_count", "_version")
+
 # A JSON Web Token is unmistakable, so it is stripped out of any string value
 # wherever it appears, including inside a longer message.
 _JWT = re.compile(r"eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+")
@@ -82,6 +88,8 @@ class SecretRedactor:
 
     def _is_sensitive_key(self, key: str) -> bool:
         lowered = key.lower()
+        if lowered.endswith(IDENTIFIER_KEY_SUFFIXES):
+            return False
         return any(part in lowered for part in self._key_parts)
 
     def _scrub_mapping(self, data: Mapping[str, Any], depth: int) -> dict[str, Any]:

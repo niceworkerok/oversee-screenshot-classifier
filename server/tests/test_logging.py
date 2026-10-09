@@ -65,6 +65,14 @@ class TestSecretRedaction:
         digest = "a" * 64
         assert redact({"sha256": digest})["sha256"] == digest
 
+    @pytest.mark.parametrize(
+        "key", ["token_id", "access_token_id", "credential_pk", "policy_version"]
+    )
+    def test_identifiers_are_not_treated_as_secrets(self, key: str) -> None:
+        """A primary key called token_id carries no secret, and redacting it
+        removes the one field that makes a failed enrolment traceable."""
+        assert redact({key: 42})[key] == 42
+
     def test_ordinary_values_are_untouched(self) -> None:
         event = {"route": "healthz", "status": 200, "latency_ms": 1.25}
         assert redact(dict(event)) == event
