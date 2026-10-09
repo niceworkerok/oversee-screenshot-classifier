@@ -32,6 +32,10 @@ dev = [
 [tool.setuptools.packages.find]
 include = ["screen_classifier*"]
 
+[tool.setuptools.package-data]
+# config.py reads the default categories from this file at import time.
+screen_classifier = ["default_config.yaml"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 
