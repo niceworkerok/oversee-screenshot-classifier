@@ -1,28 +1,15 @@
 """Fast checks for the helpers in eval/benchmark.py. The benchmark itself is
 run by hand; its numbers go in eval/RESULTS.md."""
 
-import importlib.util
 import io
-import sys
 from pathlib import Path
-from types import ModuleType
 
 import pytest
 from PIL import Image
 
+from tests.eval_scripts import load_eval_script
 
-def load_benchmark() -> ModuleType:
-    path = Path(__file__).parents[1] / "eval" / "benchmark.py"
-    spec = importlib.util.spec_from_file_location("benchmark", path)
-    assert spec is not None and spec.loader is not None
-    module = importlib.util.module_from_spec(spec)
-    # dataclasses looks the module up here while the file runs.
-    sys.modules["benchmark"] = module
-    spec.loader.exec_module(module)
-    return module
-
-
-benchmark = load_benchmark()
+benchmark = load_eval_script("benchmark")
 
 
 def test_summarize_gives_milliseconds() -> None:
