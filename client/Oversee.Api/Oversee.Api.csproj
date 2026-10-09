@@ -68,6 +68,25 @@
 
     <Error Condition="!Exists('$(OverseeGeneratedClient)')"
            Text="Could not generate the API client. Install the pinned generator with: cd client &amp;&amp; dotnet tool restore — or, if your machine blocks tools run from the NuGet cache: dotnet tool install --global NSwag.ConsoleCore --version 14.7.1" />
+
+    <!--
+      Add the file to the compile list here, not only to disk.
+
+      The default Compile glob is evaluated when the project loads, which is
+      before this target runs, so on a build where Generated/ does not yet
+      exist the file is produced and then ignored. That failed silently: the
+      build reported success and produced an assembly containing no client, and
+      the first sign of trouble was an unrelated project failing to find the
+      types. Caught by deleting Generated/ and checking what was actually in
+      the output.
+
+      Removed first, so the common case — the file already globbed, nothing
+      regenerated — does not end up compiling it twice.
+    -->
+    <ItemGroup>
+      <Compile Remove="$(OverseeGeneratedClient)" />
+      <Compile Include="$(OverseeGeneratedClient)" />
+    </ItemGroup>
   </Target>
 
   <!-- So a rebuild after a contract change regenerates rather than reusing. -->

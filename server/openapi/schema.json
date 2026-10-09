@@ -272,6 +272,38 @@
                     }
                 }
             }
+        },
+        "/api/v1/agent/token/refresh": {
+            "post": {
+                "operationId": "refreshToken",
+                "description": "Returns a new access token and a new refresh credential, and invalidates the one presented. Rotation happens on every use, so a credential read from disk is useful only until the agent next refreshes. Presenting a credential twice returns refresh_reused and revokes the device, because a second presentation cannot be told from a stolen copy.",
+                "summary": "Exchange a refresh credential",
+                "tags": [
+                    "agent"
+                ],
+                "requestBody": {
+                    "content": {
+                        "application/json": {
+                            "schema": {
+                                "$ref": "#/components/schemas/RefreshRequest"
+                            }
+                        }
+                    },
+                    "required": true
+                },
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "$ref": "#/components/schemas/RefreshResponse"
+                                }
+                            }
+                        },
+                        "description": ""
+                    }
+                }
+            }
         }
     },
     "components": {
@@ -983,6 +1015,47 @@
                 ],
                 "type": "string",
                 "description": "* `interval` - Scheduled interval\n* `activity` - Application changed\n* `resume_from_idle` - Returned from idle\n* `topology_change` - Displays changed\n* `manual_keyframe` - Periodic keyframe"
+            },
+            "RefreshRequest": {
+                "type": "object",
+                "description": "What an agent sends to exchange a refresh credential.",
+                "properties": {
+                    "refresh_token": {
+                        "type": "string",
+                        "minLength": 1,
+                        "description": "The refresh credential issued at enrolment or at the last refresh. Exchanged exactly once: presenting it twice revokes the device.",
+                        "maxLength": 200
+                    }
+                },
+                "required": [
+                    "refresh_token"
+                ]
+            },
+            "RefreshResponse": {
+                "type": "object",
+                "description": "The new pair.\n\nThe refresh token is returned once and never again, so an agent that loses\nthe response must re-enrol. That is the cost of rotating on every use, and\nit is the right side of the trade: a credential readable from disk is only\nuseful until the next refresh.",
+                "properties": {
+                    "access_token": {
+                        "type": "string"
+                    },
+                    "access_expires_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    },
+                    "refresh_token": {
+                        "type": "string"
+                    },
+                    "refresh_expires_at": {
+                        "type": "string",
+                        "format": "date-time"
+                    }
+                },
+                "required": [
+                    "access_expires_at",
+                    "access_token",
+                    "refresh_expires_at",
+                    "refresh_token"
+                ]
             },
             "SuppressedEnum": {
                 "enum": [

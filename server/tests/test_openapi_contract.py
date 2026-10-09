@@ -44,12 +44,13 @@ EXPECTED_OPERATIONS = {
     "sendLiveFrame": ("/api/v1/agent/live-frame", "put"),
     "reportIntervals": ("/api/v1/agent/events", "post"),
     "sendHeartbeat": ("/api/v1/agent/heartbeat", "post"),
+    "refreshToken": ("/api/v1/agent/token/refresh", "post"),
 }
 
-# Enrolment is the one unauthenticated operation: it is how a device gets a
-# token, so requiring one would be circular. Everything else carries the
-# device access token.
-UNAUTHENTICATED_OPERATIONS = {"enrollDevice"}
+# Enrolment is how a device gets its first credential, and refresh is what it
+# calls because its access token has expired. Requiring a token for either
+# would be circular. Everything else carries the device access token.
+UNAUTHENTICATED_OPERATIONS = {"enrollDevice", "refreshToken"}
 
 
 def generated_schema() -> dict[str, Any]:

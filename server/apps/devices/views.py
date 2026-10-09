@@ -22,10 +22,16 @@ from apps.devices.serializers import (
     HeartbeatSerializer,
     PolicyDocumentSerializer,
     PolicyResponseSerializer,
+    RefreshResponseSerializer,
+    RefreshSerializer,
     policy_document,
 )
 from apps.devices.services import (
     DeviceAlreadyEnrolledError,
+    RefreshTokenExpiredError,
+    RefreshTokenReusedError,
+    RefreshTokenRevokedError,
+    RefreshTokenUnknownError,
     StaleDisclosureError,
     TokenAlreadyUsedError,
     TokenExpiredError,
@@ -35,6 +41,7 @@ from apps.devices.services import (
     policy_etag,
     record_consent,
     record_heartbeat,
+    rotate_device_credential,
     sync_device_policy,
 )
 
@@ -300,3 +307,72 @@ class HeartbeatView(AgentAPIView):
             },
             status=status.HTTP_200_OK,
         )
+
+
+class TokenRefreshView(APIView):
+    """Exchange a refresh credential for a new access token.
+
+    Unauthenticated by the access token, deliberately: this is what an agent
+    calls *because* its access token has expired, so requiring one would be
+    circular. The refresh credential in the body is the authentication.
+
+    Throttled like enrolment. The body is a bearer secret, so an unthrottled
+    endpoint would be somewhere to guess at them — 384 bits of randomness makes
+    that hopeless, but a rate limit costs nothing and removes the argument.
+    """
+
+    authentication_classes = ()
+    permission_classes = ()
+    throttle_classes = (EnrollmentThrottle,)
+    parser_classes = (JSONParser,)
+    serializer_class = RefreshSerializer
+
+    @extend_schema(
+        request=RefreshSerializer,
+        responses={200: RefreshResponseSerializer},
+        operation_id="refreshToken",
+        auth=[],
+        summary="Exchange a refresh credential",
+        description=(
+            "Returns a new access token and a new refresh credential, and invalidates "
+            "the one presented. Rotation happens on every use, so a credential read "
+            "from disk is useful only until the agent next refreshes. Presenting a "
+            "credential twice returns refresh_reused and revokes the device, because a "
+            "second presentation cannot be told from a stolen copy."
+        ),
+    )
+    def post(self, request: Request) -> Response:
+        serializer = RefreshSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        try:
+            tokens = rotate_device_credential(
+                serializer.validated_data["refresh_token"],
+                source_ip=self._source_ip(request),
+            )
+        except RefreshTokenReusedError as exc:
+            raise OverseeAPIError(ErrorCode.REFRESH_REUSED, detail=str(exc)) from exc
+        except RefreshTokenRevokedError as exc:
+            raise OverseeAPIError(ErrorCode.DEVICE_REVOKED, detail=str(exc)) from exc
+        except (RefreshTokenUnknownError, RefreshTokenExpiredError) as exc:
+            # One code for both, on purpose. Telling an unauthenticated caller
+            # whether a credential exists but has expired, or never existed at
+            # all, is an oracle for no benefit: the agent's response to either
+            # is to enrol again.
+            raise OverseeAPIError(ErrorCode.AUTHENTICATION_FAILED, detail=str(exc)) from exc
+
+        return Response(
+            {
+                "access_token": tokens.access_token,
+                "access_expires_at": tokens.access_expires_at,
+                "refresh_token": tokens.refresh_token,
+                "refresh_expires_at": tokens.refresh_expires_at,
+            },
+            status=status.HTTP_200_OK,
+        )
+
+    @staticmethod
+    def _source_ip(request: Request) -> str | None:
+        from apps.audit.middleware import client_ip
+
+        return client_ip(request)

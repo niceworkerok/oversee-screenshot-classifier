@@ -254,3 +254,31 @@ class HeartbeatResponseSerializer(serializers.Serializer):
     next_heartbeat_seconds = serializers.IntegerField(
         help_text="How long to wait before checking in again."
     )
+
+
+class RefreshSerializer(serializers.Serializer):
+    """What an agent sends to exchange a refresh credential."""
+
+    refresh_token = serializers.CharField(
+        max_length=200,
+        trim_whitespace=False,
+        help_text=(
+            "The refresh credential issued at enrolment or at the last refresh. "
+            "Exchanged exactly once: presenting it twice revokes the device."
+        ),
+    )
+
+
+class RefreshResponseSerializer(serializers.Serializer):
+    """The new pair.
+
+    The refresh token is returned once and never again, so an agent that loses
+    the response must re-enrol. That is the cost of rotating on every use, and
+    it is the right side of the trade: a credential readable from disk is only
+    useful until the next refresh.
+    """
+
+    access_token = serializers.CharField()
+    access_expires_at = serializers.DateTimeField()
+    refresh_token = serializers.CharField()
+    refresh_expires_at = serializers.DateTimeField()
