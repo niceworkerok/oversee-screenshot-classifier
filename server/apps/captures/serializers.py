@@ -95,3 +95,30 @@ class CaptureUploadResponseSerializer(serializers.Serializer):
     display_index = serializers.IntegerField()
     created = serializers.BooleanField()
     suppressed = serializers.CharField(allow_blank=True)
+
+
+class LiveFrameUploadSerializer(serializers.Serializer):
+    """The newest preview frame from a device.
+
+    Smaller than a capture upload because there is less to say about it. There
+    is no capture identifier, because a frame is not a retryable unit of work:
+    a frame that fails to upload is dropped rather than resent, since by the
+    time it arrived it would no longer be live. There is no display index
+    either, because the live wall shows one tile per device.
+    """
+
+    captured_at = serializers.DateTimeField(help_text="When the agent took the frame, in UTC.")
+    image = serializers.FileField(help_text="A small WebP preview of the primary display.")
+    sha256 = serializers.RegexField(
+        r"^[0-9a-f]{64}$",
+        help_text="Digest of the frame bytes, so a truncated upload is refused.",
+    )
+
+
+class LiveFrameResponseSerializer(serializers.Serializer):
+    """What the agent learns after sending a frame."""
+
+    received_at = serializers.DateTimeField()
+    width = serializers.IntegerField()
+    height = serializers.IntegerField()
+    byte_size = serializers.IntegerField()

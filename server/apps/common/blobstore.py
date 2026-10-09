@@ -129,6 +129,14 @@ class BlobStore(Protocol):
 
     def temporary_path(self, suffix: str = "") -> Path: ...
 
+    # The preview stream. Addressed by device rather than by digest, so it is
+    # part of what storage must provide rather than a detail of one backend.
+    def live_frame_path(self, device_id: uuid.UUID | str) -> Path: ...
+
+    def store_live_frame(self, data: bytes, device_id: uuid.UUID | str) -> Path: ...
+
+    def delete_live_frame(self, device_id: uuid.UUID | str) -> bool: ...
+
 
 class LocalFileSystemBlobStore:
     """Blobs under a directory, fanned out two levels deep.

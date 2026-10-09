@@ -34,6 +34,7 @@ from apps.captures.models import (
     MAX_CLOCK_SKEW_AHEAD,
     CaptureGroup,
     ImageAsset,
+    LiveFrame,
     Screenshot,
 )
 from apps.common.blobstore import get_blob_store
@@ -56,6 +57,15 @@ Image.MAX_IMAGE_PIXELS = 50_000_000
 
 THUMBNAIL_LONG_EDGE = 320
 THUMBNAIL_QUALITY = 70
+
+# A live preview frame is a different thing from a retained capture, so it has
+# its own ceilings. The agent is asked for 960px at quality 45, which costs
+# about 40 KB; these limits leave room for a worse encoder without letting a
+# full-size screenshot in through the preview door. A frame that arrives
+# oversized is a misconfigured agent, and accepting it would quietly turn the
+# cheap stream into the expensive one.
+MAX_LIVE_FRAME_BYTES = 400 * 1024
+LIVE_FRAME_MAX_DIMENSION = 2_000
 
 
 class CaptureRejectedError(Exception):
@@ -135,14 +145,14 @@ def verify_digest(data: bytes, declared_sha256: str) -> str:
     return actual
 
 
-def inspect_image(data: bytes, *, max_bytes: int) -> ImageFacts:
+def inspect_image(data: bytes, *, max_bytes: int, max_dimension: int = MAX_DIMENSION) -> ImageFacts:
     """Decode far enough to be sure this is an image we can serve.
 
     Size is checked before decoding, because the cheapest way to refuse an
     enormous upload is to not parse it.
     """
     if len(data) > max_bytes:
-        raise ImageTooLargeError(f"The image is {len(data)} bytes; the policy allows {max_bytes}.")
+        raise ImageTooLargeError(f"The image is {len(data)} bytes; the limit here is {max_bytes}.")
 
     try:
         with Image.open(io.BytesIO(data)) as probe:
@@ -165,7 +175,7 @@ def inspect_image(data: bytes, *, max_bytes: int) -> ImageFacts:
     except (UnidentifiedImageError, OSError) as exc:
         raise UnsupportedImageError("That file could not be read as an image.") from exc
 
-    if width > MAX_DIMENSION or height > MAX_DIMENSION or width < 1 or height < 1:
+    if width > max_dimension or height > max_dimension or width < 1 or height < 1:
         raise UnsupportedImageError(f"{width}x{height} is not a plausible screen size.")
 
     return ImageFacts(width=width, height=height, image_format=image_format, byte_size=len(data))
@@ -372,3 +382,91 @@ def _resolve_group(
         foreground_title=foreground_title,
         display_count=display_count,
     )
+
+
+def store_live_frame(
+    device: Device,
+    *,
+    image_data: bytes,
+    declared_sha256: str,
+    captured_at: datetime,
+) -> LiveFrame:
+    """Replace a device's preview frame.
+
+    Deliberately unlike `store_capture` in three ways, and each difference is
+    the point of this stream rather than a simplification of it.
+
+    No `ImageAsset` row and no content-addressed file. The frame lives at a
+    path named after the device, so writing a new one overwrites the old one
+    and there is nothing to deduplicate, reference-count or expire. One file
+    per device, forever, no matter how long the agent runs.
+
+    No `CaptureGroup` and no `Screenshot`. Nothing that reads the timeline can
+    reach a live frame, so a preview can never be presented as a record of
+    what happened (specs/plan.md §3.3).
+
+    No thumbnail. The frame is already small enough to be the thumbnail.
+
+    `last_capture_at` is left alone, because a preview frame is not a capture.
+    A device sending previews while its captures fail is a fault a supervisor
+    has to be able to see.
+    """
+    check_timestamp(captured_at)
+    # The digest is checked and then discarded. It is here to prove the bytes
+    # arrived intact, not to name them: a live frame is addressed by device.
+    verify_digest(image_data, declared_sha256)
+    facts = inspect_image(
+        image_data,
+        max_bytes=MAX_LIVE_FRAME_BYTES,
+        max_dimension=LIVE_FRAME_MAX_DIMENSION,
+    )
+
+    store = get_blob_store()
+    # Replacing the file *is* deleting the previous one: same path, atomic
+    # rename. Nothing else may point at it, which is why the live frame is kept
+    # out of the content-addressed tree — a digest shared with a retained
+    # capture would make this overwrite destroy evidence.
+    store.store_live_frame(image_data, device.pk)
+
+    frame, _ = LiveFrame.objects.update_or_create(
+        device=device,
+        defaults={
+            "captured_at": captured_at,
+            "received_at": timezone.now(),
+            "byte_size": facts.byte_size,
+            "width": facts.width,
+            "height": facts.height,
+        },
+    )
+
+    logger.info(
+        "live_frame_stored",
+        device_id=str(device.pk),
+        byte_size=facts.byte_size,
+        width=facts.width,
+        height=facts.height,
+    )
+    return frame
+
+
+def discard_live_frame(device: Device) -> bool:
+    """Remove a device's preview frame and its file.
+
+    Called when a device stops being monitored. Retained captures survive
+    revocation because they cover a period when monitoring was authorised, but
+    a live frame is not evidence and was never meant to outlive the moment it
+    showed, so leaving one behind would keep a picture of somebody's screen on
+    disk and on the live wall after the device was withdrawn.
+    """
+    rows, _ = LiveFrame.objects.filter(device=device).delete()
+
+    # The file is removed only once the row deletion commits. Deleting it first
+    # would, if the surrounding transaction rolled back, leave a frame row
+    # pointing at a picture that no longer exists, and the live wall would show
+    # a broken tile for a device that is still being monitored.
+    device_id = device.pk
+    transaction.on_commit(lambda: get_blob_store().delete_live_frame(device_id))
+
+    if rows:
+        logger.info("live_frame_discarded", device_id=str(device.pk))
+    return bool(rows)

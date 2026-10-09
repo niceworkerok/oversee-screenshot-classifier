@@ -11,8 +11,11 @@ from rest_framework.response import Response
 from apps.captures.serializers import (
     CaptureUploadResponseSerializer,
     CaptureUploadSerializer,
+    LiveFrameResponseSerializer,
+    LiveFrameUploadSerializer,
 )
 from apps.captures.services import (
+    MAX_LIVE_FRAME_BYTES,
     DigestMismatchError,
     GroupBelongsToAnotherDeviceError,
     ImageTooLargeError,
@@ -20,6 +23,7 @@ from apps.captures.services import (
     UnsupportedImageError,
     record_suppressed_capture,
     store_capture,
+    store_live_frame,
 )
 from apps.common.errors import ErrorCode, OverseeAPIError
 from apps.devices.api import CapturingAgentAPIView
@@ -144,4 +148,70 @@ class CaptureUploadView(CapturingAgentAPIView):
                 "suppressed": group.suppressed,
             },
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
+        )
+
+
+class LiveFrameView(CapturingAgentAPIView):
+    """Accept the newest preview frame from a device.
+
+    PUT rather than POST, because there is exactly one frame per device and
+    sending another replaces it. Repeating the request is harmless by
+    construction, which is the behaviour an agent on a flaky network needs
+    without any client-chosen identifier to arrange it.
+
+    Requires consent like any other monitoring data: a preview is still a
+    picture of somebody's screen (specs/constitution.md P1).
+    """
+
+    parser_classes = (MultiPartParser, FormParser)
+    serializer_class = LiveFrameUploadSerializer
+
+    @extend_schema(
+        request=LiveFrameUploadSerializer,
+        responses={200: LiveFrameResponseSerializer},
+        summary="Send a live preview frame",
+        description=(
+            "Replaces this device's single preview frame. Frames are never retained, "
+            "never appear in capture history, and are not a substitute for a capture: "
+            "a frame that fails to upload should be dropped rather than queued, "
+            "because a stale preview is worth nothing."
+        ),
+    )
+    def put(self, request: Request) -> Response:
+        device = request.device  # type: ignore[attr-defined]
+
+        serializer = LiveFrameUploadSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        upload = data["image"]
+        # Checked before reading, so an oversized frame is refused without
+        # pulling it into memory.
+        if upload.size > MAX_LIVE_FRAME_BYTES:
+            raise OverseeAPIError(
+                ErrorCode.IMAGE_TOO_LARGE,
+                detail=(
+                    f"The frame is {upload.size} bytes; a live frame may be at most "
+                    f"{MAX_LIVE_FRAME_BYTES}."
+                ),
+            )
+
+        try:
+            frame = store_live_frame(
+                device,
+                image_data=upload.read(),
+                declared_sha256=data["sha256"],
+                captured_at=data["captured_at"],
+            )
+        except tuple(CAPTURE_ERROR_CODES) as exc:
+            raise OverseeAPIError(CAPTURE_ERROR_CODES[type(exc)], detail=str(exc)) from exc
+
+        return Response(
+            {
+                "received_at": frame.received_at,
+                "width": frame.width,
+                "height": frame.height,
+                "byte_size": frame.byte_size,
+            },
+            status=status.HTTP_200_OK,
         )

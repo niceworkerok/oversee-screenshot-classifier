@@ -20,6 +20,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from apps.audit.models import AuditEvent
+from apps.captures.services import discard_live_frame
 from apps.devices.models import (
     ENROLLMENT_TOKEN_LIFETIME,
     ConsentRecord,
@@ -313,6 +314,11 @@ def revoke_device(
         device=device, revoked_at__isnull=True
     ).update(revoked_at=now)
 
+    # Retained captures stay; the preview frame goes. One is evidence covering
+    # an authorised period, the other is a picture of a screen that was only
+    # ever meant to be current.
+    frame_discarded = discard_live_frame(device)
+
     AuditEvent.objects.record(
         "device.revoked",
         target=device,
@@ -321,6 +327,7 @@ def revoke_device(
             "organization": device.organization.slug,
             "reason": reason,
             "credentials_revoked": revoked_credentials,
+            "live_frame_discarded": frame_discarded,
         },
     )
     logger.info(
@@ -349,10 +356,16 @@ def decommission_device(device: Device, *, reason: str = "") -> Device:
 
     DeviceCredential.objects.filter(device=device, revoked_at__isnull=True).update(revoked_at=now)
 
+    frame_discarded = discard_live_frame(device)
+
     AuditEvent.objects.record(
         "device.decommissioned",
         target=device,
-        detail={"hostname": device.hostname, "reason": reason},
+        detail={
+            "hostname": device.hostname,
+            "reason": reason,
+            "live_frame_discarded": frame_discarded,
+        },
     )
     logger.info("device_decommissioned", device_id=str(device.pk))
     return device
