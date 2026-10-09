@@ -36,7 +36,7 @@ Do them in order inside each phase. Tasks marked (P) can run in parallel with th
   Done: tests with `FakeBackend` check the JSON shape, rounding, the sum, `top`, and a 10-thread concurrent call. Covers FR-1, FR-2, FR-3, FR-7, AC-2.
 - [x] **T-09 Module API + env config.** `classify / classify_batch / warmup` in `__init__.py`; `SCREEN_CLASSIFIER_CONFIG` env var.
   Done: `from screen_classifier import classify` works in a fresh Python shell.
-- [ ] **T-10 CLI.** `python -m screen_classifier img.png [--config] [--download]`.
+- [x] **T-10 CLI.** `python -m screen_classifier img.png [--config] [--download]`.
   Done: prints valid JSON; `--download` fills the HF cache. Covers FR-8.
 - [ ] **T-11 Offline check.** Integration test run with `HF_HUB_OFFLINE=1` after `--download`.
   Done: passes. Covers NFR-4, AC-4.
