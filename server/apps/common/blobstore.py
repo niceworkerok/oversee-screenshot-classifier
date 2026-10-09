@@ -26,6 +26,7 @@ import os
 import re
 import shutil
 import tempfile
+import uuid
 from collections.abc import Iterator
 from pathlib import Path
 from typing import BinaryIO, Protocol
@@ -53,6 +54,13 @@ class InvalidDigestError(ValueError):
 
 class UnknownVariantError(ValueError):
     """The variant is not one this store knows."""
+
+
+class InvalidDeviceIdError(ValueError):
+    """The device id is not a UUID.
+
+    Checked for the same reason a digest is: the value ends up in a path.
+    """
 
 
 def validate_digest(digest: str) -> str:
@@ -173,6 +181,45 @@ class LocalFileSystemBlobStore:
     def delete_all_variants(self, digest: str) -> int:
         """Remove every variant of a blob. Used by retention."""
         return sum(1 for variant in VARIANTS if self.delete(digest, variant))
+
+    def live_frame_path(self, device_id: uuid.UUID | str) -> Path:
+        """Where a device's newest preview frame sits.
+
+        Keyed by device, not by content digest, and so deliberately outside the
+        content-addressed tree. A live frame is replaced constantly, and if it
+        shared a path with a retained capture that happened to be identical,
+        overwriting or deleting one would damage the other.
+        """
+        return self.root / "live" / f"{self._device_key(device_id)}.webp"
+
+    def store_live_frame(self, data: bytes, device_id: uuid.UUID | str) -> Path:
+        """Replace a device's preview frame."""
+        temporary = self.temporary_path(suffix=".live")
+        try:
+            temporary.write_bytes(data)
+            return self._move_into_place(temporary, self.live_frame_path(device_id))
+        finally:
+            temporary.unlink(missing_ok=True)
+
+    def delete_live_frame(self, device_id: uuid.UUID | str) -> bool:
+        path = self.live_frame_path(device_id)
+        try:
+            path.unlink()
+        except FileNotFoundError:
+            return False
+        return True
+
+    @staticmethod
+    def _device_key(device_id: uuid.UUID | str) -> str:
+        """A device id reduced to bare hex.
+
+        Parsed as a UUID rather than trusted as a string, for the same reason
+        digests are validated: this value ends up in a path.
+        """
+        try:
+            return uuid.UUID(str(device_id)).hex
+        except (ValueError, AttributeError, TypeError) as exc:
+            raise InvalidDeviceIdError(f"{device_id!r} is not a device id") from exc
 
     def iter_digests(self) -> Iterator[str]:
         """Every original blob present on disk.

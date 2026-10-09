@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "apps.accounts",
     "apps.audit",
     "apps.devices",
+    "apps.captures",
 ]
 
 MIDDLEWARE = [
