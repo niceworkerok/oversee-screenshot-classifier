@@ -42,6 +42,7 @@ INSTALLED_APPS = [
     "axes",
     "apps.common",
     "apps.org",
+    "apps.accounts",
 ]
 
 MIDDLEWARE = [
