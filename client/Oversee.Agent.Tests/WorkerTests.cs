@@ -84,7 +84,10 @@ public class WorkerTests : IDisposable
             gate.ConsentGiven();
         }
 
-        var spool = new SpoolStore(_directory, _clock);
+        // Relaxed durability: these tests are about what the workers do, not
+        // about surviving lost power, and an fsync per commit was costing them
+        // about five seconds each.
+        var spool = new SpoolStore(_directory, _clock, Durability.Relaxed);
         var server = new FakeOverseeServer();
         var screens = new FakeScreenSource(FakeScreenSource.External());
 
@@ -476,7 +479,7 @@ public class WorkerTests : IDisposable
             await rig.Upload.DrainOnceAsync(CancellationToken.None);
             rig.Spool.Dispose();
 
-            using var reopened = new SpoolStore(_directory, _clock);
+            using var reopened = new SpoolStore(_directory, _clock, Durability.Relaxed);
             Assert.Equal(4, reopened.PendingCaptureCount());
         }
     }

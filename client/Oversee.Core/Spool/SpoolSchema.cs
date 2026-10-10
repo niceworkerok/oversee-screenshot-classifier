@@ -11,6 +11,24 @@ namespace Oversee.Core.Spool;
 /// left is one row per image, one row per interval, a few key-value settings,
 /// and a record of anything the quota destroyed.
 /// </remarks>
+/// <summary>How hard SQLite works to survive losing power.</summary>
+/// <remarks>
+/// Public only so a test can choose the relaxed setting; the agent never
+/// passes anything but <see cref="Durability.Full"/>, which is also the
+/// default, and a test asserts an ordinary spool really is running under it.
+/// </remarks>
+public enum Durability
+{
+    /// <summary>fsync on every commit. Survives the machine losing power.</summary>
+    Full = 0,
+
+    /// <summary>
+    /// Survives the process being killed, but not the machine losing power.
+    /// For tests about query behaviour rather than about durability.
+    /// </summary>
+    Relaxed = 1,
+}
+
 internal static class SpoolSchema
 {
     /// <summary>
@@ -42,10 +60,24 @@ internal static class SpoolSchema
     /// <c>busy_timeout</c> so a brief overlap between the two workers waits
     /// instead of throwing "database is locked".
     /// </remarks>
-    public static readonly string[] Pragmas =
+    /// <summary>How hard SQLite works to survive losing power.</summary>
+    /// <remarks>
+    /// Configurable for one reason, and it is not a production one: FULL means
+    /// an fsync on every commit, and a test suite that creates a spool per test
+    /// spends almost all of its time waiting for the disk. Four hundred of the
+    /// client suite's four hundred and eighty processor-seconds were fsyncs in
+    /// tests that were not about durability at all.
+    ///
+    /// The agent never passes anything but <see cref="Durability.Full"/>, the
+    /// default is Full so a caller that says nothing gets the safe answer, and
+    /// a test asserts that an ordinary SpoolStore really is running under it.
+    /// </remarks>
+    public static string[] PragmasFor(Durability durability) =>
     [
         "PRAGMA journal_mode = WAL;",
-        "PRAGMA synchronous = FULL;",
+        durability == Durability.Full
+            ? "PRAGMA synchronous = FULL;"
+            : "PRAGMA synchronous = NORMAL;",
         "PRAGMA foreign_keys = ON;",
         "PRAGMA busy_timeout = 5000;",
     ];

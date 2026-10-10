@@ -129,7 +129,7 @@ public class MonitoringGateTests
             try
             {
                 var clock = new FakeClock(NineAm);
-                using var spool = new SpoolStore(directory, clock);
+                using var spool = new SpoolStore(directory, clock, Durability.Relaxed);
                 var (gate, _, _, _) = Build(consentRequired: true);
 
                 // A capture worker written the way the real one must be.
@@ -169,7 +169,7 @@ public class MonitoringGateTests
             try
             {
                 var clock = new FakeClock(NineAm);
-                using var spool = new SpoolStore(directory, clock);
+                using var spool = new SpoolStore(directory, clock, Durability.Relaxed);
                 var (gate, _, _, _) = Build(consentRequired: false);
 
                 if (gate.MayCapture().IsAllowed)
@@ -285,7 +285,7 @@ public class MonitoringGateTests
             try
             {
                 var clock = new FakeClock(NineAm);
-                using var spool = new SpoolStore(directory, clock);
+                using var spool = new SpoolStore(directory, clock, Durability.Relaxed);
                 var (gate, indicator, _, _) = Build();
                 indicator.VanishSilently();
 

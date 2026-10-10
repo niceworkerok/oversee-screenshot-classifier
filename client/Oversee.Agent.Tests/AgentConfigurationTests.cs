@@ -90,3 +90,4 @@ public class AgentConfigurationTests : IDisposable
         GC.SuppressFinalize(this);
     }
 }
+

@@ -42,7 +42,26 @@ public class SpoolStoreTests : IDisposable
         GC.SuppressFinalize(this);
     }
 
-    private SpoolStore NewStore() => new(_directory, _clock);
+    /// <summary>
+    /// A spool for a test, with the relaxed durability setting.
+    /// </summary>
+    /// <remarks>
+    /// The agent runs with synchronous = FULL, which fsyncs on every commit.
+    /// That is the right setting for a spool holding the only copy of
+    /// somebody's morning, and the wrong one for a suite that builds a fresh
+    /// database per test: these thirty-eight tests were spending about six
+    /// seconds each waiting for the disk, which was most of the client
+    /// suite's running time.
+    ///
+    /// Nothing about durability is being assumed away. Relaxed still survives
+    /// a killed process, which is what the restart test actually exercises;
+    /// surviving lost power rests on the pragma, and TheDatabaseSettings
+    /// below opens a default store and asserts FULL really is in force.
+    /// </remarks>
+    private SpoolStore NewStore() => new(_directory, _clock, Durability.Relaxed);
+
+    /// <summary>A spool configured exactly as the agent configures one.</summary>
+    private SpoolStore NewProductionStore() => new(_directory, _clock);
 
     private static EncodedImage Image(int bytes = 4096, string seed = "a")
     {
@@ -712,7 +731,10 @@ public class SpoolStoreTests : IDisposable
             // machine losing power, and it is the one place in the agent where
             // durability is the entire point. WAL lets the uploader read while
             // the capture worker appends.
-            using var store = NewStore();
+            // Deliberately not NewStore(): this is the test that proves the
+            // agent's own setting, so it must build the store the way the
+            // agent does.
+            using var store = NewProductionStore();
             AddOne(store);
 
             using var connection = new Microsoft.Data.Sqlite.SqliteConnection(
@@ -727,3 +749,4 @@ public class SpoolStoreTests : IDisposable
         }
     }
 }
+

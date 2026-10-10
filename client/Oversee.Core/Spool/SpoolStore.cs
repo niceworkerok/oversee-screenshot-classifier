@@ -45,17 +45,26 @@ public sealed class SpoolStore : IDisposable
     private readonly string _imageDirectory;
     private readonly IClock _clock;
     private readonly SqliteConnection _connection;
+    private readonly Durability _durability;
 
     /// <param name="directory">
     /// Where the spool lives. Created if absent. Should be somewhere only the
     /// agent's account can read: these are screenshots.
     /// </param>
     /// <param name="clock">The agent's clock.</param>
-    public SpoolStore(string directory, IClock clock)
+    /// <param name="durability">
+    /// How hard SQLite works to survive losing power. Full unless a test says
+    /// otherwise; see <see cref="Durability"/>.
+    /// </param>
+    public SpoolStore(
+        string directory,
+        IClock clock,
+        Durability durability = Durability.Full)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(directory);
         ArgumentNullException.ThrowIfNull(clock);
 
+        _durability = durability;
         _clock = clock;
         _imageDirectory = Path.Combine(directory, "images");
         _databasePath = Path.Combine(directory, "spool.db");
@@ -671,7 +680,7 @@ public sealed class SpoolStore : IDisposable
 
     private void Configure()
     {
-        foreach (var pragma in SpoolSchema.Pragmas)
+        foreach (var pragma in SpoolSchema.PragmasFor(_durability))
         {
             using var command = _connection.CreateCommand();
             command.CommandText = pragma;
