@@ -10,22 +10,23 @@ limits on what this product may do, and they are not subject to a deadline.
 ## The working loop
 
 ```
-amend spec.md  →  amend design.md  →  add/update tasks.md  →  implement  →  test
+decide in plan.md  →  implement with its tests  →  verify  →  one commit
 ```
 
 The order is not a suggestion
 ([constitution P8](./specs/constitution.md#p8--the-spec-changes-before-the-code-does)):
 
-- A change to observable behaviour starts in [`spec.md`](./specs/spec.md) as a numbered
-  requirement with a priority, not in a branch.
-- A requirement with no task, or a task with no requirement (outside explicit infrastructure), is
-  a planning bug. The [traceability matrix](./specs/tasks.md#traceability-matrix) is what catches
-  it.
-- Scope that arrives mid-implementation becomes a new requirement, or it does not get built.
-  "While we're here" is not a priority.
+- A change to observable behaviour is written down before it is built. In practice that means a
+  step in [`plan.md`](./specs/plan.md), which is where the V1 scope and every amendment to the
+  older specifications live.
+- Scope that arrives mid-implementation becomes its own step, or it does not get built. "While
+  we're here" is not a priority.
+- Verifying a step often shows something the step did not expect. That goes in the ledger too,
+  including when it contradicts what the step said it would do. A plan that only records
+  intentions is a plan nobody can trust afterwards.
 
-If implementation reveals that a spec is wrong, **stop and amend the spec first**, as its own
-`docs` commit. Do not leave code and spec disagreeing.
+If implementation reveals that a specification is wrong, **stop and record the amendment first**,
+in `plan.md` §2. Do not leave code and documents quietly disagreeing.
 
 ---
 
@@ -55,7 +56,7 @@ either widen it deliberately or add a new step.
 | | |
 |---|---|
 | `type` | `feat` · `fix` · `chore` · `test` · `docs` · `ci` · `refactor` |
-| `area` | `repo` · `server` · `agent` · `web` · `ci` · `docs` |
+| `area` | `repo` · `server` · `agent` · `docs` |
 
 Branch off `main`. One commit per branch — squash if the work needed fixups.
 
@@ -67,16 +68,13 @@ Branch off `main`. One commit per branch — squash if the work needed fixups.
 <body: what changed and why. The non-obvious decisions and the trade-offs
 you accepted — not a list of files, which git already knows.>
 
-Implements: FR-U2, FR-S3
-Tasks: T-212, T-214
-Step: S28
-
 Co-Authored-By: <agent, if one did the work>
 ```
 
-- `Implements:` carries [`spec.md`](./specs/spec.md) requirement IDs. Required on every
-  behaviour-changing commit; omitted for pure infrastructure.
-- `Tasks:` carries [`tasks.md`](./specs/tasks.md) task IDs.
+- No trailer of requirement and task identifiers. They were dropped once the step ledger in
+  [`plan.md`](./specs/plan.md) became the record: it already names what a step set out to do,
+  what verifying it actually showed, and where those two differed. Two places to look is one
+  too many.
 - Subject in the imperative mood: "add device enrollment endpoint", not "added" or "adds".
 
 ---
@@ -89,10 +87,11 @@ A step is done when **all** of these hold:
       without them.
 - [ ] `ruff check`, `mypy`, and `pytest` pass (server); `dotnet format --verify-no-changes`,
       `dotnet build`, and `dotnet test` pass (client).
-- [ ] New endpoints appear in the OpenAPI schema, and `openapi/schema.json` is regenerated.
+- [ ] A change to a request or a reply is matched on both sides, and `WireFormatTests` asserts
+      the bytes. There is no schema to regenerate any more and nothing catches drift for you.
 - [ ] New configuration is documented in `.env.example`.
-- [ ] Anything a supervisor or a monitored user can see has a line in the runbook or a guide.
-- [ ] The commit message carries its requirement and task IDs.
+- [ ] Anything a supervisor or a monitored user can see is written down somewhere they will find it.
+- [ ] The step has a row in the `plan.md` ledger saying what verifying it actually showed.
 
 ### Things that are never acceptable
 
@@ -110,11 +109,9 @@ A step is done when **all** of these hold:
 ## Repository layout
 
 ```
-server/     Django 5.1 + DRF — apps: org, accounts, devices, ingest, captures, review, audit, retention
-web/        React 19 + TS + Vite — supervisor review SPA
-client/     .NET 8 — Oversee.Agent (WPF tray), Oversee.Core (pipeline), Oversee.Api (generated), Oversee.Setup (WiX)
-specs/      constitution, spec, design, tasks — the source of truth
-docs/       runbook, admin guide, supervisor guide, load + acceptance reports
+server/     Django 5.2 + DRF — apps: org, accounts, devices, captures, activity, audit, common
+client/     .NET 10 — Oversee.Agent (WPF tray), Oversee.Core (capture, spool, upload)
+specs/      constitution, spec, design, tasks, plan — the source of truth
 .agents/    hash-pinned agent skills, shared via skills-lock.json
 ```
 
@@ -124,7 +121,8 @@ tests rather than review:
 
 - `apps/<app>/services.py` is the only writer of that app's domain data. Views validate and
   delegate; they do not write.
-- `Oversee.Core` never references WPF, so the whole agent pipeline runs headless in CI.
+- `Oversee.Core` never references WPF, so the whole agent pipeline runs headless, with no
+  desktop session and a fake screen.
 
 ---
 
@@ -136,13 +134,20 @@ cd server && uv sync && uv run pytest
 
 # Client
 cd client && dotnet build && dotnet test
-
-# Web
-cd web && npm install && npm run dev
-
-# Full stack
-docker compose up
 ```
+
+To actually run it, rather than test it:
+
+```bash
+cd server
+uv run python manage.py runserver 127.0.0.1:8000   # one terminal
+uv run python manage.py issue_code                 # prints a single-use code
+uv run python manage.py watch_captures             # prints screenshots as they arrive
+```
+
+Then start `client/Oversee.Agent/bin/Release/net10.0-windows/Oversee.Agent.exe`, type the code,
+and accept the notice. The agent reads its server address from `oversee.config.json` beside the
+executable. Nothing is captured until the notice is accepted — that is the point of it.
 
 ### Agent skills
 
