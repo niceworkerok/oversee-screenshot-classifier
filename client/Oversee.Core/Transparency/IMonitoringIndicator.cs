@@ -83,3 +83,30 @@ public sealed class IndicatorUnavailableException : Exception
     {
     }
 }
+
+/// <summary>
+/// The indicator used when the shell has not supplied one.
+/// </summary>
+/// <remarks>
+/// Never visible, and that is the point rather than a limitation. A host
+/// composed without a real indicator — a test, a console harness, a shell with
+/// a bug in its startup — must not quietly monitor somebody. With this in
+/// place the gate reports IndicatorMissing and the agent stops with a sentence
+/// explaining why, which is a far better failure than an unresolved dependency
+/// at startup and a far better one than capturing invisibly.
+/// </remarks>
+public sealed class NoIndicator : IMonitoringIndicator
+{
+    public bool IsVisible => false;
+
+    public IndicatorState State => IndicatorState.Hidden;
+
+    public void Show(IndicatorState state) =>
+        throw new IndicatorUnavailableException(
+            "No monitoring indicator has been supplied, so this agent will not capture. "
+            + "The desktop shell is responsible for providing one.");
+
+    public void Hide()
+    {
+    }
+}

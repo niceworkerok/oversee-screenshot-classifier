@@ -16,12 +16,14 @@ public static class AgentHost
     /// substitute (a fake clock, for instance) and have the real registration
     /// defer to it.
     /// </param>
-    public static IHost Create(Action<IServiceCollection>? configureServices = null)
+    public static IHost Create(
+        Action<IServiceCollection>? configureServices = null,
+        AgentOptions? options = null)
     {
         var builder = Host.CreateApplicationBuilder();
 
         configureServices?.Invoke(builder.Services);
-        builder.Services.AddOverseeAgent();
+        builder.Services.AddOverseeAgent(options);
 
         return builder.Build();
     }

@@ -27,7 +27,7 @@ namespace Oversee.Core.Upload;
 /// requests against a server that is refusing for a reason refreshing cannot
 /// fix — so one attempt, then the refusal is passed up.
 /// </remarks>
-public sealed class OverseeServer : IOverseeServer, IPolicySource, ITokenRefresher
+public sealed class OverseeServer : IOverseeServer, IPolicySource
 {
     private readonly HttpClient _http;
     private readonly OverseeClient _client;
@@ -161,48 +161,6 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource, ITokenRefresh
         catch (ServerRefusedException refusal)
         {
             throw new PolicyUnavailableException(refusal.Message, refusal);
-        }
-    }
-
-    // ---- tokens ----------------------------------------------------------
-
-    public async Task<RefreshedTokens> RefreshAsync(
-        string refreshToken,
-        CancellationToken cancellationToken)
-    {
-        try
-        {
-            var response = await _client
-                .RefreshTokenAsync(
-                    new RefreshRequest { Refresh_token = refreshToken },
-                    cancellationToken)
-                .ConfigureAwait(false);
-
-            return new RefreshedTokens(
-                response.Access_token,
-                response.Access_expires_at,
-                response.Refresh_token,
-                response.Refresh_expires_at);
-        }
-        catch (OverseeApiException api)
-        {
-            var (code, message) = Describe(api);
-            var response = Refusals.ResponseTo(code, api.StatusCode);
-
-            throw new TokenRefreshRefusedException(
-                message,
-                code,
-                isTerminal: response is RefusalResponse.StopAgent);
-        }
-        catch (Exception exception) when (exception is HttpRequestException
-                                              or TaskCanceledException)
-        {
-            // Not terminal: the server may simply be unreachable, and the
-            // credential is still good.
-            throw new TokenRefreshRefusedException(
-                $"The server could not be reached to refresh the token: {exception.Message}",
-                code: "unreachable",
-                isTerminal: false);
         }
     }
 
@@ -408,6 +366,9 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource, ITokenRefresh
     /// Parsed defensively: a proxy returning an HTML error page must not make
     /// the agent throw while handling a refusal.
     /// </remarks>
+    /// <summary>The machine-readable code from a refusal, if there is one.</summary>
+    internal static string? CodeFrom(OverseeApiException api) => Describe(api).Code;
+
     private static (string? Code, string Message) Describe(OverseeApiException api)
     {
         try

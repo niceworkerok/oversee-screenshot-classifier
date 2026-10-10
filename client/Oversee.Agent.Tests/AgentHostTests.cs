@@ -2,12 +2,38 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Oversee.Agent.Tests.Fakes;
 using Oversee.Core.Hosting;
+using Oversee.Core.Capture;
 using Oversee.Core.Time;
+using Oversee.Core.Upload;
 
 namespace Oversee.Agent.Tests;
 
 public class AgentHostTests
 {
+    /// <summary>
+    /// A host whose screen and network are fakes, in its own directory.
+    /// </summary>
+    /// <remarks>
+    /// These tests are about composition and shutdown, not about capturing.
+    /// Letting them reach the real screen and a real socket made them slow,
+    /// order-dependent through a shared spool directory, and — once the
+    /// workers became real — capable of crashing the test host.
+    /// </remarks>
+    private static IHost Isolated(Action<IServiceCollection>? extra = null)
+    {
+        var directory = Path.Combine(
+            Path.GetTempPath(), "oversee-host-tests", Guid.NewGuid().ToString("N"));
+
+        return AgentHost.Create(
+            services =>
+            {
+                services.AddSingleton<IScreenSource>(new FakeScreenSource());
+                services.AddSingleton<IOverseeServer>(new FakeOverseeServer());
+                extra?.Invoke(services);
+            },
+            new AgentOptions("https://localhost", directory));
+    }
+
     [Fact]
     public async Task Host_starts_and_stops_cleanly()
     {
@@ -15,7 +41,7 @@ public class AgentHostTests
         // at shutdown, and by the installer. A worker that hangs on stop
         // leaves a process holding the spool database open, which is how a
         // restart loses captures.
-        using var host = AgentHost.Create();
+        using var host = Isolated();
 
         await host.StartAsync(CancellationToken.None);
         await host.StopAsync(CancellationToken.None);
@@ -24,7 +50,7 @@ public class AgentHostTests
     [Fact]
     public async Task Host_stops_within_a_reasonable_time()
     {
-        using var host = AgentHost.Create();
+        using var host = Isolated();
         await host.StartAsync(CancellationToken.None);
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(5));
@@ -34,22 +60,23 @@ public class AgentHostTests
     }
 
     [Fact]
-    public void Host_registers_all_five_workers()
+    public void Host_registers_every_worker()
     {
-        // specs/design.md §7.2 names five workers. A missing one is the kind
-        // of omission that shows up as "captures stopped happening" rather
-        // than as an error.
-        using var host = AgentHost.Create();
+        // specs/design.md §7.2 names five; the live-frame sender is the sixth,
+        // split out in V16 because it deliberately does not use the spool. A
+        // missing one shows up as "captures stopped happening" rather than as
+        // an error.
+        using var host = Isolated();
 
         var workers = host.Services.GetServices<IHostedService>().ToList();
 
-        Assert.Equal(5, workers.Count);
+        Assert.Equal(6, workers.Count);
     }
 
     [Fact]
     public void Host_provides_the_real_clock_by_default()
     {
-        using var host = AgentHost.Create();
+        using var host = Isolated();
 
         Assert.IsType<SystemClock>(host.Services.GetRequiredService<IClock>());
     }
@@ -61,7 +88,7 @@ public class AgentHostTests
         // real capture intervals.
         var fake = new FakeClock();
 
-        using var host = AgentHost.Create(services => services.AddSingleton<IClock>(fake));
+        using var host = Isolated(services => services.AddSingleton<IClock>(fake));
 
         Assert.Same(fake, host.Services.GetRequiredService<IClock>());
     }
@@ -71,7 +98,7 @@ public class AgentHostTests
     {
         // Guards against a worker that throws on dispose, which would surface
         // as a crash dialog on logout.
-        var host = AgentHost.Create();
+        var host = Isolated();
         await host.StartAsync(CancellationToken.None);
         await host.StopAsync(CancellationToken.None);
 
