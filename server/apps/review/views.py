@@ -1,0 +1,170 @@
+"""The pages a supervisor reads.
+
+Three of them: the machines, one machine's day, and one image.
+
+The ordering inside `screenshot_image` is the only subtle thing here and it is
+not negotiable. The access-log row is written *before* the bytes are sent, so
+a view that fails part-way through has still recorded that somebody was shown
+something. A row written afterwards goes missing exactly when it matters most
+(specs/constitution.md P2).
+"""
+
+from __future__ import annotations
+
+from datetime import date, datetime, time, timedelta
+from typing import Any
+
+from django.contrib.auth.decorators import login_required
+from django.db.models import Count, Max
+from django.http import FileResponse, Http404, HttpRequest, HttpResponse
+from django.shortcuts import render
+from django.utils import timezone
+
+from apps.accounts.services import profile_of
+from apps.audit.models import AccessLog, ImageVariant
+from apps.captures.models import CaptureGroup, Screenshot
+from apps.common.blobstore import get_blob_store
+from apps.devices.models import Device
+
+# Which stored rendering each page asks for. A thumbnail is a glance while
+# scrolling; the full image is a deliberate look at somebody's screen. The
+# access log keeps them apart for that reason.
+VARIANT_FOR = {
+    ImageVariant.THUMB: "thumb",
+    ImageVariant.FULL: "original",
+}
+
+
+def _visible_devices(request: HttpRequest) -> Any:
+    """The devices this person may see.
+
+    Scoped to their organization rather than to the whole table. With one
+    organization that changes nothing today, and it is the line that stops it
+    changing into a leak the first time there are two.
+    """
+    profile = profile_of(request.user)
+    if profile is None:
+        # Signed in to Django but not an Oversee user. Not an error, and not a
+        # reason to show anything.
+        return Device.objects.none()
+
+    return Device.objects.filter(organization=profile.organization)
+
+
+@login_required
+def device_list(request: HttpRequest) -> HttpResponse:
+    """Every machine, and enough to tell a working one from a silent one."""
+    devices = (
+        _visible_devices(request)
+        .annotate(
+            capture_count=Count("capture_groups", distinct=True),
+            newest_capture=Max("capture_groups__captured_at"),
+        )
+        .order_by("hostname")
+    )
+
+    return render(
+        request,
+        "review/device_list.html",
+        {"devices": devices, "now": timezone.now()},
+    )
+
+
+@login_required
+def device_day(request: HttpRequest, device_id: str, day: str | None = None) -> HttpResponse:
+    """One machine, one day, in the order it happened."""
+    device = _visible_devices(request).filter(pk=device_id).first()
+    if device is None:
+        # 404 rather than 403, deliberately. Telling a stranger that a device
+        # exists but is not theirs is already telling them something.
+        raise Http404("No such device.")
+
+    on = _parse_day(day) or timezone.localdate()
+    start = timezone.make_aware(datetime.combine(on, time.min), timezone.get_current_timezone())
+
+    groups = (
+        CaptureGroup.objects.filter(
+            device=device, captured_at__gte=start, captured_at__lt=start + timedelta(days=1)
+        )
+        .prefetch_related("screenshots__asset")
+        .order_by("captured_at")
+    )
+
+    # Suppressed moments travel with the pictures rather than being filtered
+    # out. A quiet hour has to read as "a rule applied" or "the agent was not
+    # running", never as nothing at all (specs/constitution.md P3).
+    moments: list[dict[str, Any]] = [
+        {
+            "group": group,
+            "screenshots": list(group.screenshots.all()),
+            "suppressed": group.get_suppressed_display() if group.suppressed else "",
+        }
+        for group in groups
+    ]
+
+    return render(
+        request,
+        "review/device_day.html",
+        {
+            "device": device,
+            "day": on,
+            "previous_day": on - timedelta(days=1),
+            "next_day": on + timedelta(days=1) if on < timezone.localdate() else None,
+            "moments": moments,
+            "captured": sum(len(moment["screenshots"]) for moment in moments),
+            "suppressed": sum(1 for moment in moments if moment["suppressed"]),
+        },
+    )
+
+
+@login_required
+def screenshot_image(request: HttpRequest, screenshot_id: str, variant: str) -> FileResponse:
+    """Serve one screenshot, and record that it was served.
+
+    The only route to a screenshot's bytes. MEDIA_ROOT is not routed, so there
+    is no second way in that skips the log.
+    """
+    kind = ImageVariant.THUMB if variant == "thumb" else ImageVariant.FULL
+
+    screenshot = (
+        Screenshot.objects.filter(pk=screenshot_id)
+        .filter(device__in=_visible_devices(request))
+        .select_related("asset", "device")
+        .first()
+    )
+    if screenshot is None:
+        raise Http404("No such screenshot.")
+
+    store = get_blob_store()
+    stored_variant = VARIANT_FOR[kind]
+
+    # Fall back to the original when no thumbnail was derived, rather than
+    # showing a broken image. Still logged as what was actually sent.
+    if stored_variant == "thumb" and not screenshot.asset.has_thumbnail:
+        stored_variant = "original"
+        kind = ImageVariant.FULL
+
+    if not store.exists(screenshot.asset.sha256, stored_variant):
+        raise Http404("That image is no longer stored.")
+
+    # Before the bytes. Not after, and not in a `finally`.
+    AccessLog.objects.record_view(variant=kind, screenshot=screenshot)
+
+    return FileResponse(
+        store.open(screenshot.asset.sha256, stored_variant),
+        content_type="image/webp",
+    )
+
+
+def _parse_day(day: str | None) -> date | None:
+    """A date from the URL, or None to mean today.
+
+    A malformed date shows today rather than erroring: somebody editing a URL
+    should land on a page, not a stack trace.
+    """
+    if not day:
+        return None
+    try:
+        return date.fromisoformat(day)
+    except ValueError:
+        return None

@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in — Oversee</title>
+  <style>
+    body {
+      margin: 0; min-height: 100vh; display: grid; place-items: center;
+      background: #f7f7f7; color: #1b1b1b;
+      font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    form { background: #fff; border: 1px solid #e3e3e3; padding: 28px; width: 320px; }
+    h1 { font-size: 18px; margin: 0 0 4px; }
+    p.sub { color: #666; margin: 0 0 20px; font-size: 13px; }
+    label { display: block; font-size: 13px; margin: 12px 0 4px; }
+    input[type=text], input[type=password] { width: 100%; padding: 8px; border: 1px solid #ccc; }
+    button { margin-top: 18px; width: 100%; padding: 9px; cursor: pointer; }
+    .problem { background: #fdf1f1; border: 1px solid #e8c4c4; color: #8c2f2f;
+               padding: 10px; font-size: 13px; margin-bottom: 14px; }
+  </style>
+</head>
+<body>
+  <form method="post">
+    {% csrf_token %}
+    <h1>Oversee</h1>
+    <p class="sub">Screenshots of other people's work are behind this.</p>
+
+    {% if form.errors %}
+      {# One message for both a wrong name and a wrong password. Saying which
+         was wrong tells a stranger which usernames exist. #}
+      <p class="problem">That username and password do not match an account.</p>
+    {% endif %}
+
+    <label for="id_username">Username</label>
+    {{ form.username }}
+    <label for="id_password">Password</label>
+    {{ form.password }}
+    <button type="submit">Sign in</button>
+  </form>
+</body>
+</html>

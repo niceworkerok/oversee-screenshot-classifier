@@ -1,0 +1,69 @@
+{% extends "review/base.html" %}
+
+{% block title %}{{ device.hostname }}, {{ day|date:"j M Y" }} — Oversee{% endblock %}
+{% block where %}{{ device.hostname }}{% endblock %}
+
+{% block content %}
+  <h1>{{ device.hostname }}</h1>
+  <p class="sub">
+    {{ day|date:"l j F Y" }} &middot;
+    {{ captured }} screenshot{{ captured|pluralize }}
+    {% if suppressed %}
+      &middot; {{ suppressed }} moment{{ suppressed|pluralize }} with no picture
+    {% endif %}
+  </p>
+
+  <nav class="daynav">
+    <a href="{% url 'review:device-day-on' device.id previous_day|date:'Y-m-d' %}">&larr; previous day</a>
+    {% if next_day %}
+      <a href="{% url 'review:device-day-on' device.id next_day|date:'Y-m-d' %}">next day &rarr;</a>
+    {% else %}
+      <span class="quiet">next day &rarr;</span>
+    {% endif %}
+  </nav>
+
+  {% if moments %}
+    <div class="shots">
+      {% for moment in moments %}
+        {% if moment.suppressed %}
+          {# A moment with a reason and no picture. Shown rather than skipped:
+             a gap in this page would read as a broken agent when a privacy
+             rule was working exactly as intended. #}
+          <div class="shot suppressed">
+            <div class="when">{{ moment.group.captured_at|date:"H:i:s" }}</div>
+            <div class="what">
+              No picture — {{ moment.suppressed|lower }}
+              {% if moment.group.foreground_process %}
+                <br>{{ moment.group.foreground_process }}
+              {% endif %}
+            </div>
+          </div>
+        {% else %}
+          {% for shot in moment.screenshots %}
+            <div class="shot">
+              <a href="{% url 'review:screenshot' shot.id 'full' %}">
+                <img src="{% url 'review:screenshot' shot.id 'thumb' %}"
+                     alt="Screen of {{ device.hostname }} at {{ moment.group.captured_at|date:'H:i:s' }}"
+                     loading="lazy">
+              </a>
+              <div class="when">{{ moment.group.captured_at|date:"H:i:s" }}</div>
+              <div class="what">
+                {% if moment.group.display_count > 1 %}
+                  display {{ shot.display_index|add:1 }} of {{ moment.group.display_count }} &middot;
+                {% endif %}
+                {{ moment.group.foreground_process|default:"unknown application" }}
+              </div>
+            </div>
+          {% endfor %}
+        {% endif %}
+      {% endfor %}
+    </div>
+  {% else %}
+    {# "No data" rather than an empty page. The two mean different things and
+       a reviewer must not have to guess which this is. #}
+    <p class="empty">
+      Nothing recorded for this day. Either the agent was not running, or it
+      had not been set up yet.
+    </p>
+  {% endif %}
+{% endblock %}

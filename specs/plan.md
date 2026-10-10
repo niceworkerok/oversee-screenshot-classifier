@@ -559,59 +559,75 @@ default store and asserting FULL is really in force. Delete the eleven live-fram
 
 ### Features — the product to actually use
 
-#### F1 · Sign in, device list, live wall
-**Objective** See the machines and what is on them right now.
-**Files** `server/apps/dashboard/*` (new), templates, `server/oversee/urls.py`.
-**Depends on** C3.
-**Implementation** Django's own session login — a supervisor is a person, not a device, and that
-half of authentication stays. A page listing devices with their status, policy version, last
-check-in and spool depth; a wall of the newest live frame per device, refreshed on a timer.
-**Tests** Signed-out requests redirect; a supervisor sees only their organisation's devices;
-the wall shows a placeholder rather than a stale frame when a device goes quiet.
-**Acceptance** Running agents appear on the wall within one live-frame interval.
+**Reordered 2026-10-10.** The ask is to see the screenshots arriving from a workstation, so that
+is F1 on its own and everything else waits behind it. Sign-in is not a step: Django's auth and
+sessions are already installed and the role predicates already exist, so it is `@login_required`
+and a role check on each page rather than something to build.
 
 ---
 
-#### F2 · Screenshot timeline
-**Objective** Look at one person's day.
-**Files** `server/apps/dashboard/*`, `server/apps/captures/views.py`.
+#### F1 · See the screenshots
+**Objective** Open a browser and look at what a workstation has sent.
+**Files** `server/apps/review/` (new: views, urls, templates), `server/oversee/urls.py`,
+`server/oversee/settings/base.py` (login route and redirect).
+**Depends on** C4.
+**Implementation** Three pages, no more. A device list: hostname, status, when it last checked
+in, how many captures it has sent. A day view for one device: its screenshots as thumbnails in
+time order. And the image itself, full size.
+
+Images are served by a view, never from the filesystem. The view checks the signed-in person,
+writes an `AccessLog` row, and only then sends the bytes — in that order, because a row written
+afterwards is a row that a crash or an early return can skip
+(`specs/constitution.md` P2).
+
+Suppressed moments and gaps appear as labelled markers rather than being left out, so a quiet
+hour reads as "a rule applied" or "the agent was not running" instead of as nothing at all.
+
+**Tests** An image served without an access-log row is a failing test. A signed-out request is
+redirected, not served. A device from another organization is a 404 rather than a 403, because
+telling a stranger that a device exists is already telling them something.
+**Acceptance** Sign in, click a device, see today's screenshots from this workstation, open one
+full size, and find that view in the access log with your name and the time on it.
+
+---
+
+#### F2 · The live wall
+**Objective** See what is on each screen now, rather than what was on it earlier.
 **Depends on** F1.
-**Implementation** One device, one day: thumbnails in time order, click for the full image.
-Images are served through a view that checks the viewer and writes an `AccessLog` row before the
-bytes leave — never from the filesystem directly. Suppressed moments and gaps are shown as
-labelled markers, not skipped, so the day reads honestly.
-**Tests** An image served with no access-log row is a failing test; a device from another
-organisation is a 404, not a 403.
-**Acceptance** Every screenshot opened is on the access log with who opened it and when.
+**Implementation** One tile per device showing its newest live frame, refreshed on a timer. A
+device that has gone quiet shows that it has gone quiet; it never keeps showing a stale frame as
+though it were current.
+**Tests** A frame older than its staleness window renders as quiet, not as a picture.
+**Acceptance** A running agent appears on the wall within one live-frame interval, and
+disappears from "current" when it is stopped.
 
 ---
 
 #### F3 · Activity timeline and the daily summary
 **Objective** "Three hours coding, four hours gaming, three hours nothing."
-**Files** `server/apps/activity/{models,services}.py`, `server/apps/org/models.py`, dashboard.
 **Depends on** F2.
-**Implementation** Categories an administrator edits — a name, a colour and a list of process
-and title patterns — applied to the intervals the agent already reports. Rule-based and visible:
-no scoring, no inference, and a rule that matched is shown next to the time it claimed.
-Unmatched time is "uncategorised" and missing time is "no data"; neither is folded into anything
-else.
+**Implementation** Categories an administrator edits — a name, a colour, and a list of process
+and title patterns — applied to the intervals the agent already reports. Rule-based and
+visible: no scoring, no inference, and the rule that matched is shown next to the time it
+claimed. Time that matches no rule is "uncategorised" and time with no agent data is "no data";
+neither is folded into anything else.
 **Tests** The day's categories plus uncategorised plus gaps sum to the elapsed hours exactly.
-**Acceptance** A worked day adds up, and changing a rule changes the summary and says which rule.
+**Acceptance** A worked day adds up, and changing a rule changes the summary and says which rule
+did it.
 
 ---
 
 #### F4 · Retention and a setup guide
 **Objective** Old screenshots go, and somebody else can install this.
-**Files** `server/apps/captures/retention.py`, `docs/running-oversee.md`.
 **Depends on** F3.
 **Implementation** A management command that deletes captures past the policy's retention and
-unlinks blobs that nothing references any more, with the deletion recorded. One page covering
-installing the server on a LAN machine with HTTPS, installing the agent, and issuing enrolment
-codes.
+unlinks blobs nothing references any more, recording what it deleted. One page on installing the
+server on a LAN machine with HTTPS, installing the agent, and issuing enrolment codes.
 **Tests** A capture a day past retention goes; one a day inside it stays; a blob shared by two
 captures survives until both do.
 **Acceptance** Running the command twice is harmless, and the guide works on a machine that has
 never seen the project.
+
 ## 6. Deliberately not in V1
 
 Chunked resumable upload. Supervisor-to-device scoping. React SPA. Perceptual-hash deduplication.
@@ -646,4 +662,7 @@ gaps, and neither is a reason to run this on an untrusted network.
 | C2 | ◐ | One long-lived device token instead of an access-and-refresh pair. Server: the JWT, the refresh endpoint, rotation, reuse detection and SimpleJWT are gone; `DeviceCredential` keeps a digest, an issue time and a revocation, and authentication checks it on every request. Client: `TokenManager` went from a single-flight refresh gate to reading one value, and `TokenRefreshClient`, `ITokenRefresher` and the 401-retry path were deleted. Revocation now takes effect on the device's next request rather than within the access token's lifetime, which the old scheme could not offer at any price; what is given up is detecting a copied token, recorded in `2.4` and in `apps/devices/auth.py`. 862 server tests (from 897), 365 client tests (from 391), ruff, mypy and `dotnet format` clean. |
 | C3 | ☑ | Made the suites fast rather than small, after measuring. Server 50s → 20s by running 862 tests across eight workers; client 48s → 25s by giving the spool a durability setting so the tests that are not about surviving lost power stop paying for an fsync on every commit — 400 of the client suite's 480 processor-seconds were those. Only 12 tests deleted, all of them live-frame model tests that `test_live_frame.py` already covers through the real endpoint. The planned third was not cut: reading the suite before deleting it showed the cases are load-bearing, and the measurement showed test count was not the cost. 850 server tests, 365 client tests, all green. |
 | C4 | ◐ | Deleted the generated API client and what surrounded it: the `Oversee.Api` project, the pinned NSwag generator and its three build-time fallbacks, `drf-spectacular`, the committed schema, the served schema and docs routes, the authentication extension, seven schema-only response serializers, and 36 contract tests. The agent's four JSON calls are now about 190 lines in `AgentApi.cs` and one `JsonAsync` helper; the three that carry an image or a conditional header were always hand-written because the generator could not express them, and those failures were three of the six faults the first end-to-end run found. Also removed four policy settings the agent was required to parse and never read (`keyframe_interval_seconds`, `phash_dedup_distance`, `max_upload_kbps`, `defer_on_metered`), the unused auditor role, and the empty `web/` and `docs/` directories. 809 server tests, 352 client tests, ruff, mypy and `dotnet format` clean. |
-| F1–F4 | ☐ | Sign in and live wall, screenshot timeline, time summary, retention and setup guide. |
+| F1 | ◐ | The review pages: `apps/review` with a device list, one device's day, and the image itself, behind Django's own login — a route and a decorator, not a sign-in system. 825 server tests, ruff, mypy and format clean. **Verified against a real agent**, not only by the tests: a workstation enrolled, consented, uploaded, and the served page returned a 1920x1080 WebP of that screen with two rows in the access log naming the supervisor and telling the thumbnail apart from the full view. Two faults found by running it, both in my own check script rather than the code: `-match` against an array never sets ``, and the access-log field is `accessed_at` — the second made the log look empty when it was not, which is exactly the wrong thing to be casual about. |
+| F2 | ☐ | The live wall. |
+| F3 | ☐ | Activity timeline, categories, the daily summary. |
+| F4 | ☐ | Retention and a setup guide. |

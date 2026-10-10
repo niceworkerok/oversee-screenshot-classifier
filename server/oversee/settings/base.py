@@ -45,6 +45,7 @@ INSTALLED_APPS = [
     "apps.devices",
     "apps.captures",
     "apps.activity",
+    "apps.review",
 ]
 
 MIDDLEWARE = [
@@ -216,3 +217,11 @@ LOGGING = logging_config(
 )
 
 configure_structlog(path_prefixes=[str(MEDIA_ROOT)])
+
+# Where an unauthenticated visitor is sent, and where they land afterwards.
+# Screenshots are behind this: the server sits on a local network, and without
+# a check anyone who can reach the machine could open somebody's screen by
+# typing a URL.
+LOGIN_URL = "login"
+LOGIN_REDIRECT_URL = "/review/"
+LOGOUT_REDIRECT_URL = "login"

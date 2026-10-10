@@ -8,12 +8,22 @@ records the access first (specs/constitution.md P2).
 from __future__ import annotations
 
 from django.contrib import admin
+from django.contrib.auth import views as auth_views
 from django.urls import include, path
 
 from apps.common import views as common_views
 
 urlpatterns = [
     path("admin/", admin.site.urls),
+    # The pages a supervisor reads, and the sign-in they go through.
+    # Django ships the login; there was nothing to build but the route.
+    path("review/", include("apps.review.urls")),
+    path(
+        "login/",
+        auth_views.LoginView.as_view(template_name="review/login.html"),
+        name="login",
+    ),
+    path("logout/", auth_views.LogoutView.as_view(), name="logout"),
     # Agent endpoints. Authentication is attached per view rather than here,
     # so nothing else in the project accepts a device access token.
     path("api/v1/agent/", include("apps.devices.urls")),

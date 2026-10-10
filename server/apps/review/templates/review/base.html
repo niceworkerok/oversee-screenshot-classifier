@@ -1,0 +1,83 @@
+{% comment %}
+  Plain HTML and one stylesheet, inline. There is no build step and no
+  framework here on purpose: one reviewer does not justify a second toolchain,
+  and a page that is readable in View Source is a page anybody can check.
+{% endcomment %}
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}Oversee{% endblock %}</title>
+  <style>
+    :root {
+      --ink: #1b1b1b;
+      --muted: #666;
+      --line: #e3e3e3;
+      --surface: #fff;
+      --page: #f7f7f7;
+      --warn: #8c5a00;
+      --warn-bg: #fdf6e8;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--page);
+      color: var(--ink);
+      font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    }
+    header {
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
+      padding: 14px 24px;
+      display: flex;
+      align-items: baseline;
+      gap: 18px;
+    }
+    header a.brand { font-weight: 600; text-decoration: none; color: var(--ink); }
+    header .who { margin-left: auto; color: var(--muted); font-size: 13px; }
+    main { padding: 24px; max-width: 1200px; margin: 0 auto; }
+    h1 { font-size: 20px; margin: 0 0 4px; }
+    .sub { color: var(--muted); margin: 0 0 20px; }
+    table { width: 100%; border-collapse: collapse; background: var(--surface); }
+    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); }
+    th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+    tr:last-child td { border-bottom: 0; }
+    a { color: #1a4f8a; }
+    .quiet { color: var(--muted); }
+    .empty {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      padding: 28px;
+      text-align: center;
+      color: var(--muted);
+    }
+    .shots { display: flex; flex-wrap: wrap; gap: 14px; }
+    .shot {
+      background: var(--surface);
+      border: 1px solid var(--line);
+      padding: 8px;
+      width: 260px;
+    }
+    .shot img { width: 100%; height: auto; display: block; background: #eee; }
+    .shot .when { font-variant-numeric: tabular-nums; font-weight: 600; }
+    .shot .what { color: var(--muted); font-size: 13px; word-break: break-all; }
+    /* A suppressed moment is a card too, not a gap. A hole in the page would
+       read as a broken agent when a privacy rule was working correctly. */
+    .shot.suppressed { background: var(--warn-bg); border-color: #efdfc0; }
+    .shot.suppressed .what { color: var(--warn); }
+    .daynav { display: flex; gap: 14px; align-items: baseline; margin-bottom: 18px; }
+  </style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="{% url 'review:devices' %}">Oversee</a>
+    <span class="quiet">{% block where %}{% endblock %}</span>
+    <span class="who">
+      {{ request.user.get_username }} &middot;
+      <a href="{% url 'logout' %}">sign out</a>
+    </span>
+  </header>
+  <main>{% block content %}{% endblock %}</main>
+</body>
+</html>
