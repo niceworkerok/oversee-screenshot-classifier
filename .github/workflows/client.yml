@@ -24,10 +24,10 @@ jobs:
     runs-on: windows-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install .NET SDK
-        uses: actions/setup-dotnet@v4
+        uses: actions/setup-dotnet@v5
         with:
           dotnet-version: 10.0.x
 
@@ -49,15 +49,21 @@ jobs:
         run: dotnet build --no-restore --configuration Release
 
       - name: Test
+        id: test
         run: >-
           dotnet test --no-build --configuration Release
           --collect:"XPlat Code Coverage"
           --results-directory TestResults
           --logger "trx;LogFileName=client.trx"
 
+      # Uploaded whether the tests passed or failed, but skipped when they
+      # never ran. Without that condition a failing build produced a second,
+      # misleading error — "no files were found with the provided path" — on
+      # top of the real one, which is how an actual compile error ends up
+      # looking like an artifact problem.
       - name: Upload test results and coverage
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: always() && steps.test.outcome != 'skipped'
+        uses: actions/upload-artifact@v5
         with:
           name: client-test-results
           path: client/TestResults

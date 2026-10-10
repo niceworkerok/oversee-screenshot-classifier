@@ -27,10 +27,10 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@v6
         with:
           enable-cache: true
           cache-dependency-glob: server/uv.lock
@@ -51,11 +51,14 @@ jobs:
         run: uv run mypy
 
       - name: Test
+        id: test
         run: uv run pytest --cov --cov-report=term-missing --cov-report=xml
 
+      # Skipped when the tests never ran, so a lint or type failure does not
+      # also report a missing-artifact error on top of the real one.
       - name: Upload coverage
-        if: always()
-        uses: actions/upload-artifact@v4
+        if: always() && steps.test.outcome != 'skipped'
+        uses: actions/upload-artifact@v5
         with:
           name: server-coverage
           path: server/coverage.xml
