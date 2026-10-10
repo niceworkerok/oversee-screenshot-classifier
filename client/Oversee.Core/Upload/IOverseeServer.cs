@@ -6,13 +6,14 @@ using Oversee.Core.Spool;
 namespace Oversee.Core.Upload;
 
 /// <summary>What enrolment returned.</summary>
+/// <param name="Token">
+/// The one credential this device will use. Sent once by the server and never
+/// retrievable again, so a machine that loses it must enrol afresh.
+/// </param>
 public sealed record EnrolmentResult(
     Guid DeviceId,
     string DeviceStatus,
-    string AccessToken,
-    DateTimeOffset AccessExpiresAt,
-    string RefreshToken,
-    DateTimeOffset RefreshExpiresAt,
+    string Token,
     AgentPolicy Policy);
 
 /// <summary>What a heartbeat returned.</summary>

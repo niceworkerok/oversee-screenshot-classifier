@@ -18,16 +18,14 @@ namespace Oversee.Core.Upload;
 /// The real server, over HTTP.
 /// </summary>
 /// <remarks>
-/// Wraps the generated client and adds the three things it cannot know about:
-/// attaching the access token, refreshing it once when a call comes back 401,
-/// and turning the server's machine-readable refusal codes into the typed
-/// decision the workers act on.
+/// Wraps the generated client and adds the two things it cannot know about:
+/// attaching the device's token, and turning the server's machine-readable
+/// refusal codes into the typed decision the workers act on.
 ///
-/// The retry on 401 happens here rather than in each worker, and it happens
-/// exactly once. The token manager's single-flight means a burst of parallel
-/// 401s causes one exchange, but a retry loop here would still multiply
-/// requests against a server that is refusing for a reason refreshing cannot
-/// fix — so one attempt, then the refusal is passed up.
+/// It used to add a third — refreshing the access token and retrying once when
+/// a call came back 401. The token no longer expires, so there is nothing to
+/// refresh and a 401 means the server does not know this device, which another
+/// attempt cannot change.
 /// </remarks>
 public sealed class OverseeServer : IOverseeServer, IPolicySource
 {
@@ -82,10 +80,7 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
         return new EnrolmentResult(
             response.Device_id,
             response.Device_status,
-            response.Access_token,
-            response.Access_expires_at,
-            response.Refresh_token,
-            response.Refresh_expires_at,
+            response.Device_token,
             ToAgentPolicy(response.Policy));
     }
 
@@ -124,7 +119,7 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
 
             request.Headers.Authorization = new AuthenticationHeaderValue(
                 "Bearer",
-                await _tokens.GetAccessTokenAsync(cancellationToken).ConfigureAwait(false));
+                _tokens.AccessToken());
 
             using var response = await _http
                 .SendAsync(request, cancellationToken)
@@ -418,32 +413,26 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
     // ---- plumbing --------------------------------------------------------
 
     /// <summary>
-    /// Run a call with the access token attached, refreshing once on a 401.
+    /// Run a call with the device's token attached.
     /// </summary>
+    /// <remarks>
+    /// There used to be a retry here: a 401 meant the access token had expired
+    /// mid-request, so the agent refreshed and sent the same thing again,
+    /// exactly once. The token no longer expires, so a 401 is the server
+    /// saying it does not know this device — which another attempt with the
+    /// same token cannot change. The refusal goes up to the worker, which
+    /// waits and tries later.
+    /// </remarks>
     private async Task<T> Authenticated<T>(
         Func<Task<T>> call,
         CancellationToken cancellationToken)
     {
-        var token = await _tokens.GetAccessTokenAsync(cancellationToken).ConfigureAwait(false);
-        Attach(token);
+        // Synchronous, and that is the measure of what C2 removed. This was an
+        // await on a gate that serialised six workers.
+        _ = cancellationToken;
+        Attach(_tokens.AccessToken());
 
-        try
-        {
-            return await Guarded(call).ConfigureAwait(false);
-        }
-        catch (ServerRefusedException refusal)
-            when (refusal.Response == RefusalResponse.Reauthenticate)
-        {
-            // Exactly once. The token manager coalesces concurrent refreshes,
-            // but looping here would still multiply requests against a server
-            // refusing for a reason a new token cannot fix.
-            _logger.LogInformation("Access token rejected mid-request; refreshing and retrying");
-
-            await _tokens.RefreshAsync(token, cancellationToken).ConfigureAwait(false);
-            Attach(await _tokens.GetAccessTokenAsync(cancellationToken).ConfigureAwait(false));
-
-            return await Guarded(call).ConfigureAwait(false);
-        }
+        return await Guarded(call).ConfigureAwait(false);
     }
 
     private async Task Authenticated(Func<Task> call, CancellationToken cancellationToken) =>

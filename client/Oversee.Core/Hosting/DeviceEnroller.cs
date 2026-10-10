@@ -52,15 +52,14 @@ public sealed class DeviceEnroller
     /// </summary>
     /// <remarks>
     /// The token manager handed to the client is a throwaway and is never
-    /// consulted: enrolment is the one call that carries no access token,
-    /// because it is how the device gets one. It exists only because the client
-    /// takes one for every other call.
+    /// consulted: enrolment is the one call that carries no token, because it
+    /// is how the device gets one. It exists only because the client takes one
+    /// for every other call.
     /// </remarks>
     public static DeviceEnroller Real(
         HttpClient http,
         ICredentialStore store,
         IScreenSource screen,
-        IClock clock,
         ILoggerFactory loggers) =>
         new(
             store,
@@ -68,11 +67,7 @@ public sealed class DeviceEnroller
             url => new OverseeServer(
                 http,
                 url,
-                new TokenManager(
-                    store,
-                    new TokenRefreshClient(http, url),
-                    clock,
-                    loggers.CreateLogger<TokenManager>()),
+                new TokenManager(store, loggers.CreateLogger<TokenManager>()),
                 loggers.CreateLogger<OverseeServer>()),
             loggers.CreateLogger<DeviceEnroller>());
 
@@ -115,13 +110,7 @@ public sealed class DeviceEnroller
 
         try
         {
-            _store.Save(new DeviceCredentials(
-                result.DeviceId,
-                result.AccessToken,
-                result.AccessExpiresAt,
-                result.RefreshToken,
-                result.RefreshExpiresAt,
-                address));
+            _store.Save(new DeviceCredentials(result.DeviceId, result.Token, address));
         }
         catch (CredentialStoreException unstorable)
         {

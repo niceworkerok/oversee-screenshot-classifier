@@ -69,11 +69,9 @@ public static class AgentServiceCollectionExtensions
 
         services.TryAddSingleton<BackoffPolicy>(_ => new BackoffPolicy());
 
-        // OverseeServer is three things at once — the API, the policy source
-        // and the token refresher — so it is registered once and resolved
-        // under each interface. Separate instances would mean separate
-        // HttpClients and separate single-flight gates, and the second of
-        // those would defeat the reuse protection entirely.
+        // OverseeServer is two things at once — the API and the policy source
+        // — so it is registered once and resolved under each interface. Two
+        // instances would mean two HttpClients for no reason.
         services.TryAddSingleton(provider => new OverseeServer(
             provider.GetRequiredService<HttpClient>(),
             settings.ServerBaseUrl,
@@ -81,14 +79,6 @@ public static class AgentServiceCollectionExtensions
             provider.GetRequiredService<ILogger<OverseeServer>>()));
         services.TryAddSingleton<IOverseeServer>(p => p.GetRequiredService<OverseeServer>());
         services.TryAddSingleton<IPolicySource>(p => p.GetRequiredService<OverseeServer>());
-
-        // The refresh endpoint is the one call that must not carry a token, so
-        // it lives on its own client. Putting it on OverseeServer made the
-        // token manager depend on the server and the server on the token
-        // manager — a cycle the container resolved by recursing until the
-        // stack overflowed, which crashed the agent before it showed a window.
-        services.TryAddSingleton<ITokenRefresher>(provider => new TokenRefreshClient(
-            provider.GetRequiredService<HttpClient>(), settings.ServerBaseUrl));
 
         // The shell supplies the real one — a tray icon needs a UI framework
         // that Oversee.Core must not reference. TryAdd means a shell that

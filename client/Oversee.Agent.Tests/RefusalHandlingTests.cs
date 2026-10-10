@@ -41,9 +41,14 @@ public class RefusalHandlingTests
         [InlineData("token_expired")]
         [InlineData("authentication_required")]
         [InlineData("authentication_failed")]
-        public void An_authentication_problem_refreshes_and_retries(string code)
+        public void An_authentication_problem_is_waited_out(string code)
         {
-            Assert.Equal(RefusalResponse.Reauthenticate, Refusals.ResponseTo(code, 401));
+            // There is nothing to refresh any more, so these mean the server
+            // does not know this device. Retrying is the only safe answer: a
+            // device that was deliberately withdrawn is told so by name, and
+            // throwing away a spool over a transient 401 would lose somebody's
+            // morning.
+            Assert.Equal(RefusalResponse.Retry, Refusals.ResponseTo(code, 401));
         }
 
         [Theory]
@@ -107,9 +112,9 @@ public class RefusalHandlingTests
         }
 
         [Fact]
-        public void A_bare_401_refreshes()
+        public void A_bare_401_is_waited_out()
         {
-            Assert.Equal(RefusalResponse.Reauthenticate, Refusals.ResponseTo(null, 401));
+            Assert.Equal(RefusalResponse.Retry, Refusals.ResponseTo(null, 401));
         }
 
         [Fact]

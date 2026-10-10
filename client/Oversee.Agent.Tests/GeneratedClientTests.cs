@@ -29,7 +29,6 @@ public class GeneratedClientTests
         "SendLiveFrameAsync",
         "ReportIntervalsAsync",
         "SendHeartbeatAsync",
-        "RefreshTokenAsync",
     ];
 
     private static Assembly ApiAssembly => typeof(OverseeClient).Assembly;
@@ -42,7 +41,6 @@ public class GeneratedClientTests
     [InlineData("SendLiveFrameAsync")]
     [InlineData("ReportIntervalsAsync")]
     [InlineData("SendHeartbeatAsync")]
-    [InlineData("RefreshTokenAsync")]
     public void The_client_exposes_the_operation(string name)
     {
         var operation = typeof(IOverseeClient)

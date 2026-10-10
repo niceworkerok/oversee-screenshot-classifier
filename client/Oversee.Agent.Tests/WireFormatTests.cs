@@ -34,10 +34,7 @@ public class WireFormatTests
         {
           "device_id": "0199c2f1-0000-7000-8000-000000000001",
           "device_status": "active",
-          "access_token": "access",
-          "access_expires_at": "2026-10-09T09:15:00Z",
-          "refresh_token": "refresh",
-          "refresh_expires_at": "2026-11-08T09:00:00Z",
+          "device_token": "a-device-token",
           "policy": {
             "policy_version": 1,
             "disclosure_text": "This workstation is monitored.",
@@ -74,18 +71,10 @@ public class WireFormatTests
         // itself never consults the token manager — it is how a device gets
         // one.
         var credentials = new DeviceCredentials(
-            Guid.NewGuid(),
-            "access",
-            NineAm.AddMinutes(15),
-            "refresh",
-            NineAm.AddDays(30),
-            "https://oversee.example.com");
+            Guid.NewGuid(), "a-device-token", "https://oversee.example.com");
 
         var tokens = new TokenManager(
-            new FakeCredentialStore(credentials),
-            new FakeTokenRefresher(),
-            new FakeClock(NineAm),
-            NullLogger<TokenManager>.Instance);
+            new FakeCredentialStore(credentials), NullLogger<TokenManager>.Instance);
 
         return (
             new OverseeServer(
@@ -186,7 +175,7 @@ public class WireFormatTests
         Assert.Equal(1, result.Policy.PolicyVersion);
         Assert.Equal(60, result.Policy.CaptureIntervalSeconds);
         Assert.Contains("keepass.exe", result.Policy.BlockedProcesses);
-        Assert.Equal(NineAm.AddMinutes(15), result.AccessExpiresAt);
+        Assert.Equal("a-device-token", result.Token);
     }
 
     private static SpooledCapture Spooled(bool withImage) => new(

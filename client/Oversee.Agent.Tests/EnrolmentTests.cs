@@ -26,10 +26,7 @@ public class EnrolmentTests
     private static EnrolmentResult Issued(Guid deviceId) => new(
         deviceId,
         DeviceStatus: "active",
-        AccessToken: "access-token",
-        AccessExpiresAt: NineAm.AddMinutes(15),
-        RefreshToken: "refresh-token",
-        RefreshExpiresAt: NineAm.AddDays(30),
+        Token: "device-token",
         Policy: PolicyClientTests.Policy());
 
     private static (DeviceEnroller Enroller, FakeCredentialStore Store, FakeOverseeServer Server,
@@ -68,7 +65,7 @@ public class EnrolmentTests
         var stored = store.Load();
         Assert.NotNull(stored);
         Assert.Equal(deviceId, stored.DeviceId);
-        Assert.Equal("refresh-token", stored.RefreshToken);
+        Assert.Equal("device-token", stored.Token);
 
         // The address is stored with the credentials, without its trailing
         // slash, because the credentials are only valid against the server that

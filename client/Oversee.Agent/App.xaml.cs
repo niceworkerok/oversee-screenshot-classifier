@@ -67,7 +67,7 @@ public partial class App : Application
         _http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
         _screen = ScreenSourceSelector.ForThisMachine();
         _credentials = new DpapiCredentialStore(_data);
-        _enroller = DeviceEnroller.Real(_http, _credentials, _screen, _clock, _loggers);
+        _enroller = DeviceEnroller.Real(_http, _credentials, _screen, _loggers);
 
         _tray = new TrayIconController(
             showDisclosure: ShowDisclosure,

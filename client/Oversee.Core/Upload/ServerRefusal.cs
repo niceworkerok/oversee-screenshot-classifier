@@ -17,26 +17,20 @@ public enum RefusalResponse
     Retry = 0,
 
     /// <summary>
-    /// Refresh the access token and try again. Not a failure of the request
-    /// itself.
-    /// </summary>
-    Reauthenticate = 1,
-
-    /// <summary>
     /// The server will never accept this item. Keep the reason, stop trying.
     /// </summary>
-    AbandonItem = 2,
+    AbandonItem = 1,
 
     /// <summary>
     /// Stop capturing entirely and purge. The device has been withdrawn, or
     /// its credentials are gone.
     /// </summary>
-    StopAgent = 3,
+    StopAgent = 2,
 
     /// <summary>
     /// Show the monitoring notice again before anything else is sent.
     /// </summary>
-    ShowDisclosure = 4,
+    ShowDisclosure = 3,
 }
 
 /// <summary>
@@ -85,10 +79,14 @@ public static class Refusals
         // stays in the spool.
         "consent_required" => RefusalResponse.ShowDisclosure,
 
-        // The token expired mid-flight. Refresh and send the same thing again.
-        "token_expired" => RefusalResponse.Reauthenticate,
-        "authentication_required" => RefusalResponse.Reauthenticate,
-        "authentication_failed" => RefusalResponse.Reauthenticate,
+        // The server did not accept this device's token. There is nothing to
+        // refresh any more — the token does not expire — so this is either a
+        // server that has lost the device or a transient fault, and the only
+        // sane answer is to wait. A device that was deliberately withdrawn is
+        // told so by name, with device_revoked, and stops.
+        "token_expired" => RefusalResponse.Retry,
+        "authentication_required" => RefusalResponse.Retry,
+        "authentication_failed" => RefusalResponse.Retry,
 
         // The server will never take this particular item. Keeping it would
         // mean retrying forever and blocking everything behind it.
@@ -118,7 +116,7 @@ public static class Refusals
     /// </remarks>
     private static RefusalResponse FromStatus(int? statusCode) => statusCode switch
     {
-        401 => RefusalResponse.Reauthenticate,
+        401 => RefusalResponse.Retry,
         403 => RefusalResponse.StopAgent,
         >= 400 and < 500 and not 408 and not 429 => RefusalResponse.AbandonItem,
         _ => RefusalResponse.Retry,
