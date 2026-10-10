@@ -139,6 +139,22 @@ public partial class App : Application
 
         try
         {
+            // Where this agent belongs, from the file beside the executable.
+            // Nothing else runs until this is known: an agent that invented an
+            // address would either do nothing or send somebody's screen
+            // somewhere nobody chose.
+            AgentConfiguration configuration;
+            try
+            {
+                configuration = AgentConfiguration.Load();
+            }
+            catch (AgentConfigurationException unconfigured)
+            {
+                log.LogError(unconfigured, "The agent is not configured");
+                StopVisibly(unconfigured.Message);
+                return;
+            }
+
             // Three outcomes, not two. Already enrolled; never enrolled, so
             // offer setup; or enrolled with credentials that cannot be read,
             // which must not be answered by offering a fresh setup — that
@@ -148,7 +164,26 @@ public partial class App : Application
                 return;
             }
 
-            server ??= await SetUpAsync().ConfigureAwait(true);
+            // Enrolled, but against somewhere else. Refused rather than
+            // silently re-pointed: the credentials are only valid where they
+            // were issued, and quietly sending this screen to a different
+            // server is the worst thing this agent could do.
+            if (server is not null
+                && !server.Equals(configuration.ServerBaseUrl, StringComparison.OrdinalIgnoreCase))
+            {
+                log.LogError(
+                    "Enrolled against {Enrolled} but configured for {Configured}",
+                    server,
+                    configuration.ServerBaseUrl);
+
+                StopVisibly(
+                    $"This computer was set up against {server}, but Oversee is now configured "
+                    + $"for {configuration.ServerBaseUrl}. It will not connect to either until "
+                    + "an administrator removes this computer and sets it up again.");
+                return;
+            }
+
+            server ??= await SetUpAsync(configuration.ServerBaseUrl).ConfigureAwait(true);
 
             if (server is null)
             {
@@ -248,11 +283,17 @@ public partial class App : Application
     /// <summary>
     /// Ask for an enrolment code, and return the server it enrolled against.
     /// </summary>
-    private async Task<string?> SetUpAsync()
+    /// <remarks>
+    /// The code is the only thing asked for. The server address is the
+    /// administrator's decision and the same for everyone, so it comes from
+    /// the configuration file — asking the monitored person for it invited a
+    /// typo on their first day and made a consent screen look like a settings
+    /// screen.
+    /// </remarks>
+    private async Task<string?> SetUpAsync(string serverBaseUrl)
     {
         var window = new EnrollmentWindow(
-            defaultServerUrl: "https://",
-            enrolAsync: (url, code, token) => _enroller!.EnrolAsync(url, code, token));
+            enrolAsync: (code, token) => _enroller!.EnrolAsync(serverBaseUrl, code, token));
 
         window.ShowDialog();
 

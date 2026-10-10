@@ -23,19 +23,37 @@
     directory to get a clean enrolment. Pass -KeepAgentData to leave it alone,
     in which case an already-enrolled agent will skip the setup window.
 
+    With -Manual it stops driving and lets you do it. The server, the policy
+    and the enrolment code are set up as usual and the agent is started, but
+    the code is printed for you to type and the notice is yours to read and
+    accept. It then watches the database and prints each screenshot as it
+    arrives, until you press a key. Nothing fails in this mode — it is for
+    looking at the product, not for judging it.
+
 .EXAMPLE
     pwsh -File scripts/acceptance-v16.ps1
+
+.EXAMPLE
+    pwsh -File scripts/acceptance-v16.ps1 -Manual
 #>
 
 [CmdletBinding()]
 param(
     [int] $Port = 8765,
     [int] $TimeoutSeconds = 240,
-    [switch] $KeepAgentData
+    [switch] $KeepAgentData,
+    [switch] $Manual
 )
 
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
+
+# A driven run is finished in four minutes; a run you are clicking through
+# yourself is not, and a watch that stopped while you were still looking at it
+# would be no use. Only when the caller did not say otherwise.
+if ($Manual -and -not $PSBoundParameters.ContainsKey('TimeoutSeconds')) {
+    $TimeoutSeconds = 900
+}
 
 $repo = Split-Path -Parent $PSScriptRoot
 $server = Join-Path $repo 'server'
@@ -71,6 +89,24 @@ function Fail([string] $message) {
     Write-Host ''
     Write-Host "FAILED: $message" -ForegroundColor Red
     exit 1
+}
+
+<#
+    Whether the person watching has pressed a key.
+
+    Wrapped, because reading the console throws when this script's input is
+    redirected, which is how it runs from a pipeline. There, a keypress is not
+    coming, so the answer is no and the timeout is what ends the watch.
+#>
+function Test-StopRequested {
+    try {
+        if (-not [Console]::KeyAvailable) { return $false }
+        [Console]::ReadKey($true) | Out-Null
+        return $true
+    }
+    catch {
+        return $false
+    }
 }
 
 <#
@@ -149,6 +185,13 @@ try {
 
     $exe = Join-Path $client 'Oversee.Agent\bin\Release\net10.0-windows\Oversee.Agent.exe'
     if (-not (Test-Path $exe)) { Fail "the agent executable is missing: $exe" }
+
+    # The agent reads its server address from a file beside the executable
+    # rather than from anybody typing it, so the harness writes that file the
+    # way an administrator would when installing.
+    $configPath = Join-Path (Split-Path $exe) 'oversee.config.json'
+    Set-Content -Path $configPath -Encoding utf8 -Value "{ `"serverBaseUrl`": `"$baseUrl`" }"
+    Write-Host "Pointed the agent at $baseUrl via $configPath"
 
     if (-not $KeepAgentData) {
         Step "Clearing the agent's local state"
@@ -242,42 +285,84 @@ print("ENROLMENT_CODE=" + issued.plaintext)
     }
     Write-Host 'Server is answering.'
 
-    # ---- the agent, driven as a person would ----------------------------
+    # ---- the agent -------------------------------------------------------
     Step 'Launching the agent'
     Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
     $agentProcess = Start-Process -FilePath $exe -PassThru
 
     . (Join-Path $PSScriptRoot 'lib\UiAutomation.ps1')
 
-    Step 'Setting up this computer'
-    $setupWindow = Wait-ForWindow -ProcessId $agentProcess.Id -TitleLike '*set up this computer*' -TimeoutSeconds 30
-    if (-not $setupWindow) { Fail 'the setup window never appeared' }
+    # Said up front, because the alternative is waiting out the whole timeout
+    # for something that was never going to happen. A locked machine has no
+    # foreground window the agent can identify, so it records every moment as
+    # the secure desktop and takes no picture — which is the behaviour this
+    # product is supposed to have.
+    if (Test-WorkstationLocked) {
+        Write-Host ''
+        Write-Host 'This workstation is locked. The agent will enrol and check in, but it will' -ForegroundColor Yellow
+        Write-Host 'record every moment as the secure desktop rather than photograph a lock' -ForegroundColor Yellow
+        Write-Host 'screen, so no screenshot will arrive until somebody signs in.' -ForegroundColor Yellow
+    }
 
-    Set-TextBox -Window $setupWindow -AutomationId 'ServerText' -Value $baseUrl
-    Set-TextBox -Window $setupWindow -AutomationId 'CodeText' -Value $code
-    Invoke-Button -Window $setupWindow -AutomationId 'EnrolButton'
-    Write-Host "Entered the code against $baseUrl."
+    if ($Manual) {
+        Write-Host ''
+        Write-Host '  ---------------------------------------------------------------'
+        Write-Host '   The agent is running and its setup window should be on screen.'
+        Write-Host ''
+        Write-Host "   Enrolment code:  $code" -ForegroundColor Yellow
+        Write-Host ""
+        Write-Host "   (the server address is already set to $baseUrl in oversee.config.json)"
+        Write-Host ''
+        Write-Host '   Type those in, then read the notice and accept it. Monitoring'
+        Write-Host '   does not start until you do — that is the point of it.'
+        Write-Host '  ---------------------------------------------------------------'
+    }
+    else {
+        Step 'Setting up this computer'
+        $setupWindow = Wait-ForWindow -ProcessId $agentProcess.Id -TitleLike '*set up this computer*' -TimeoutSeconds 30
+        if (-not $setupWindow) { Fail 'the setup window never appeared' }
 
-    Step 'Accepting the monitoring notice'
-    $noticeWindow = Wait-ForWindow -ProcessId $agentProcess.Id -TitleLike '*monitoring notice*' -TimeoutSeconds 60
-    if (-not $noticeWindow) { Fail 'the monitoring notice never appeared' }
+        Set-TextBox -Window $setupWindow -AutomationId 'CodeText' -Value $code
+        Invoke-Button -Window $setupWindow -AutomationId 'EnrolButton'
+        Write-Host "Entered the code against $baseUrl."
 
-    $notice = Get-TextOf -Window $noticeWindow -AutomationId 'DisclosureText'
-    Write-Host "The notice says: $notice"
+        Step 'Accepting the monitoring notice'
+        $noticeWindow = Wait-ForWindow -ProcessId $agentProcess.Id -TitleLike '*monitoring notice*' -TimeoutSeconds 60
+        if (-not $noticeWindow) { Fail 'the monitoring notice never appeared' }
 
-    Invoke-Button -Window $noticeWindow -AutomationId 'AcceptButton'
-    Write-Host 'Accepted.'
+        $notice = Get-TextOf -Window $noticeWindow -AutomationId 'DisclosureText'
+        Write-Host "The notice says: $notice"
 
-    Step 'Opening an application, as a person at this machine would have'
-    # Without something focused the agent cannot see what is in front, so it
-    # declines to capture and records the moment as the secure desktop. That is
-    # the right behaviour and it is tested; it just means this run would never
-    # produce a screenshot.
-    $foregroundApp = Start-ForegroundApp
-    Write-Host "Notepad is in the foreground (pid $($foregroundApp.Id))."
+        Invoke-Button -Window $noticeWindow -AutomationId 'AcceptButton'
+        Write-Host 'Accepted.'
+
+        Step 'Opening an application, as a person at this machine would have'
+        # Without something focused the agent cannot see what is in front, so it
+        # declines to capture and records the moment as the secure desktop. That
+        # is the right behaviour and it is tested; it just means this run would
+        # never produce a screenshot. Not needed when somebody is really here.
+        $foregroundApp = Start-ForegroundApp
+
+        # Checked rather than announced. The previous version printed that the
+        # window was in front without asking, and was wrong for a whole run —
+        # every capture came back as the secure desktop and the log claimed
+        # otherwise.
+        if ([Oversee.Foreground]::ForegroundProcessId() -eq $foregroundApp.Id) {
+            Write-Host "A window of ours is in the foreground (pid $($foregroundApp.Id))."
+        }
+        else {
+            Write-Host ("Could not take the foreground; it belongs to {0}. Captures will be " +
+                "recorded as the secure desktop." -f (Get-ForegroundProcessName)) -ForegroundColor Yellow
+        }
+    }
 
     # ---- what reached the server ----------------------------------------
-    Step "Waiting for a screenshot (capture interval is 30s, timeout ${TimeoutSeconds}s)"
+    if ($Manual) {
+        Step "Watching the database (capture interval is 30s; press any key to finish)"
+    }
+    else {
+        Step "Waiting for a screenshot (capture interval is 30s, timeout ${TimeoutSeconds}s)"
+    }
 
     $check = @'
 import json
@@ -286,19 +371,8 @@ from django.db.models import Count
 from apps.captures.models import CaptureGroup, LiveFrame, Screenshot
 from apps.devices.models import ConsentRecord, Device
 
-shot = Screenshot.objects.select_related("device", "asset", "group").order_by("captured_at").first()
-print("RESULT=" + json.dumps({
-    "devices": Device.objects.count(),
-    "consents": ConsentRecord.objects.count(),
-    "screenshots": Screenshot.objects.count(),
-    "groups": CaptureGroup.objects.count(),
-    "suppressed": dict(
-        CaptureGroup.objects.exclude(suppressed="").exclude(suppressed=None)
-        .values_list("suppressed")
-        .annotate(n=Count("suppressed"))
-    ),
-    "live_frames": LiveFrame.objects.count(),
-    "shot": None if shot is None else {
+def describe(shot):
+    return {
         "id": str(shot.id),
         "device": shot.device.hostname,
         "device_id": str(shot.device.id),
@@ -313,40 +387,136 @@ print("RESULT=" + json.dumps({
         "bytes": shot.asset.byte_size,
         "sha256": shot.asset.sha256[:16],
         "format": shot.asset.image_format,
-    },
+    }
+
+
+# Every screenshot rather than only the first, so a run somebody is watching
+# can report each one as it lands. Capped, because a long session should not
+# reprint its whole history every ten seconds.
+shots = list(
+    Screenshot.objects.select_related("device", "asset", "group").order_by("captured_at")[:200]
+)
+
+print("RESULT=" + json.dumps({
+    "devices": Device.objects.count(),
+    "consents": ConsentRecord.objects.count(),
+    "screenshots": Screenshot.objects.count(),
+    "groups": CaptureGroup.objects.count(),
+    "suppressed": dict(
+        CaptureGroup.objects.exclude(suppressed="").exclude(suppressed=None)
+        .values_list("suppressed")
+        .annotate(n=Count("suppressed"))
+    ),
+    "live_frames": LiveFrame.objects.count(),
+    "shot": describe(shots[0]) if shots else None,
+    "shots": [describe(shot) for shot in shots],
 }))
 '@
 
     $deadline = (Get-Date).AddSeconds($TimeoutSeconds)
     $result = $null
+    $reported = New-Object 'System.Collections.Generic.HashSet[string]'
+
     while ((Get-Date) -lt $deadline) {
-        # Look like somebody is at the keyboard. Without this the workstation
-        # is idle, the agent declines to capture, and the acceptance test
-        # measures the agent's idle handling instead of its uploads.
-        Send-InputNudge
+        if ($Manual) {
+            if (Test-StopRequested) { break }
+        }
+        else {
+            # Look like somebody is at the keyboard. Without this the
+            # workstation is idle, the agent declines to capture, and the test
+            # measures the agent's idle handling instead of its uploads. Not
+            # needed when somebody is really here.
+            Send-InputNudge
+
+            # And keep our window in front. Over four minutes a notification or
+            # an installer can take the foreground, and from that moment the
+            # agent would correctly record the secure desktop instead.
+            if ($foregroundApp) { Set-ForegroundApp -ProcessId $foregroundApp.Id | Out-Null }
+        }
 
         $output = Invoke-Django $check "check"
         if ($output -match '(?m)^RESULT=(.+)$') {
             $result = $Matches[1] | ConvertFrom-Json
-            if ($result.screenshots -gt 0) { break }
+
+            if (-not $Manual -and $result.screenshots -gt 0) { break }
+
             Write-Host ("  devices={0} consents={1} groups={2} suppressed={3} screenshots={4} live={5}" -f `
                     $result.devices, $result.consents, $result.groups, ($result.suppressed | ConvertTo-Json -Compress), `
                     $result.screenshots, $result.live_frames)
+
+            if ($Manual) {
+                # One line per new screenshot, so the thing you are watching is
+                # the product working rather than a counter going up.
+                foreach ($shot in $result.shots) {
+                    if ($reported.Add($shot.id)) {
+                        Write-Host ("    {0}  display {1}  {2}x{3}  {4:n0} bytes  foreground: {5}" -f `
+                                $shot.captured_at, $shot.display_index, $shot.width, $shot.height, `
+                                $shot.bytes, $shot.foreground) -ForegroundColor Green
+                    }
+                }
+            }
         }
+
         Start-Sleep -Seconds 10
     }
 
     if (-not $result) { Fail 'the database could not be read' }
-    if ($result.screenshots -eq 0) {
-        Fail "no screenshot arrived within ${TimeoutSeconds}s (devices=$($result.devices), consents=$($result.consents))"
+
+    if ($Manual) {
+        # Nothing fails here. This mode is for looking at the product, and a
+        # red FAILED because somebody took their time reading the notice would
+        # say something untrue.
+        Step 'What is on the server'
+
+        Write-Host ("Devices: {0}   consents: {1}   capture moments: {2}   screenshots: {3}   live frames: {4}" -f `
+                $result.devices, $result.consents, $result.groups, $result.screenshots, $result.live_frames)
+
+        if ($result.screenshots -gt 0) {
+            Write-Host ''
+            Write-Host 'The newest screenshot on the server:'
+            $result.shots[-1] | Format-List | Out-String | Write-Host
+
+            # There is no page that shows a screenshot yet, and there will not
+            # be until V17 — the admin deliberately does not list them, because
+            # every view of one has to be logged. So the files are the answer.
+            Write-Host "The image files are under $(Join-Path $run 'media\blobs')."
+            Write-Host 'Open one in any image viewer; they are WebP.'
+        }
+        else {
+            Write-Host ''
+            Write-Host 'No screenshot arrived. The usual reasons, in order of likelihood:'
+            Write-Host '  - the notice has not been accepted yet, so monitoring has not started'
+            Write-Host '  - nothing was in the foreground, which the agent records as the secure'
+            Write-Host '    desktop rather than photographing something it cannot identify'
+            Write-Host '  - less than one capture interval has passed'
+            Write-Host "Server log: $(Join-Path $run 'server.err.log')"
+        }
+    }
+    else {
+        if ($result.screenshots -eq 0) {
+            $why = if (Test-WorkstationLocked) {
+                'This workstation is locked, so there was nothing the agent was allowed to photograph.'
+            }
+            elseif ($result.suppressed.PSObject.Properties.Name -contains 'secure_desktop') {
+                'Every moment came back as the secure desktop, which means nothing was in the ' +
+                'foreground the agent could identify.'
+            }
+            else {
+                "Suppression reasons: $($result.suppressed | ConvertTo-Json -Compress)."
+            }
+
+            Fail ("no screenshot arrived within ${TimeoutSeconds}s " +
+                "(devices=$($result.devices), consents=$($result.consents)). $why")
+        }
+
+        Step 'Acceptance'
+        if ($result.consents -eq 0) { Fail "a screenshot arrived with no consent on record" }
+
+        $result.shot | Format-List | Out-String | Write-Host
+        Write-Host 'A Windows agent enrolled, consented, uploaded a screenshot of this screen,' -ForegroundColor Green
+        Write-Host 'and it is in the database under the right device.' -ForegroundColor Green
     }
 
-    Step 'Acceptance'
-    if ($result.consents -eq 0) { Fail "a screenshot arrived with no consent on record" }
-
-    $result.shot | Format-List | Out-String | Write-Host
-    Write-Host 'A Windows agent enrolled, consented, uploaded a screenshot of this screen,' -ForegroundColor Green
-    Write-Host 'and it is in the database under the right device.' -ForegroundColor Green
     Write-Host ''
     Write-Host "Run directory (database, media, server logs): $run"
 }

@@ -17,22 +17,19 @@ namespace Oversee.Agent.Views;
 /// </remarks>
 public partial class EnrollmentWindow : Window
 {
-    private readonly Func<string, string, CancellationToken, Task<EnrolmentOutcome>> _enrolAsync;
+    private readonly Func<string, CancellationToken, Task<EnrolmentOutcome>> _enrolAsync;
 
-    /// <param name="defaultServerUrl">Prefilled, since it is the same for everyone.</param>
     /// <param name="enrolAsync">
     /// Performs the enrolment. A callback so this window knows nothing about
     /// HTTP and can be reasoned about on its own.
     /// </param>
     public EnrollmentWindow(
-        string defaultServerUrl,
-        Func<string, string, CancellationToken, Task<EnrolmentOutcome>> enrolAsync)
+        Func<string, CancellationToken, Task<EnrolmentOutcome>> enrolAsync)
     {
         _enrolAsync = enrolAsync;
         InitializeComponent();
 
         Instructions.Text = EnrolmentMessages.Instructions;
-        ServerText.Text = defaultServerUrl;
         CodeHint.Text =
             "The code uses digits and capital letters, but never I, L, O, 0 or 1 — so if it "
             + "looks like one of those, it is one of the others.";
@@ -46,9 +43,7 @@ public partial class EnrollmentWindow : Window
         // Checked as they type, locally, so an obviously short code gets an
         // instant answer instead of a request and a place in the server's
         // rate-limit counter.
-        EnrolButton.IsEnabled =
-            EnrolmentMessages.LooksWellFormed(CodeText.Text)
-            && !string.IsNullOrWhiteSpace(ServerText.Text);
+        EnrolButton.IsEnabled = EnrolmentMessages.LooksWellFormed(CodeText.Text);
     }
 
     private async void OnEnrol(object sender, RoutedEventArgs e)
@@ -59,7 +54,6 @@ public partial class EnrollmentWindow : Window
         try
         {
             var outcome = await _enrolAsync(
-                    ServerText.Text.Trim(),
                     EnrolmentMessages.Normalise(CodeText.Text),
                     CancellationToken.None)
                 .ConfigureAwait(true);
@@ -115,6 +109,5 @@ public partial class EnrollmentWindow : Window
         EnrolButton.IsEnabled = !busy && EnrolmentMessages.LooksWellFormed(CodeText.Text);
         EnrolButton.Content = busy ? "Setting up…" : "Set up";
         CodeText.IsEnabled = !busy;
-        ServerText.IsEnabled = !busy;
     }
 }

@@ -196,7 +196,46 @@ public static uint Move(int dx, int dy) {
 }
 
 <#
-    Put an ordinary application on screen with the keyboard focus.
+    The foreground application's name, asked the way the agent asks it.
+
+    Used to check that the harness actually did what it says. The agent calls
+    GetForegroundWindow and declines to capture when there is nothing there, so
+    the only honest confirmation is the same question and the same answer.
+#>
+function Initialize-ForegroundInterop {
+    if (-not ("Oversee.Foreground" -as [type])) {
+        Add-Type -Namespace Oversee -Name Foreground -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern System.IntPtr GetForegroundWindow();
+
+[System.Runtime.InteropServices.DllImport("user32.dll")]
+public static extern uint GetWindowThreadProcessId(System.IntPtr window, out uint processId);
+
+public static uint ForegroundProcessId() {
+    var window = GetForegroundWindow();
+    if (window == System.IntPtr.Zero) { return 0; }
+    uint pid;
+    GetWindowThreadProcessId(window, out pid);
+    return pid;
+}
+'@
+    }
+}
+
+function Get-ForegroundProcessName {
+    Initialize-ForegroundInterop
+
+    $pid_ = [Oversee.Foreground]::ForegroundProcessId()
+    if ($pid_ -eq 0) { return $null }
+
+    $process = Get-Process -Id $pid_ -ErrorAction SilentlyContinue
+    if (-not $process) { return $null }
+
+    return $process.ProcessName
+}
+
+<#
+    Put a window on screen with the keyboard focus, and say whether it worked.
 
     The acceptance test needs this because of what the agent does when it
     cannot see what is in front: it declines to capture and records the moment
@@ -204,47 +243,116 @@ public static uint Move(int dx, int dy) {
     nothing focused must not be photographed — but it means a run with no
     focused window produces only suppressed rows and never a screenshot.
 
-    Notepad, because it is on every Windows machine, is not on any blocklist,
-    and whatever is typed into it is visible in the screenshot the test then
-    reads back out of the database.
+    A window this script owns, rather than Notepad, and both halves of that
+    were learned the hard way. Windows 11 Notepad is single-instance: launching
+    it hands off to an existing window and the process you started exits, so
+    the handle came back null, focus was never set, and the harness reported
+    "Notepad is in the foreground" while every capture in that run came back as
+    the secure desktop. And killing Notepad afterwards would have closed
+    whatever tabs the person had open in it, which is not a thing a test should
+    do to somebody's machine.
+
+    So: a plain WPF window in a process of our own, which cannot collide with
+    anything the person is using and is safe to close. Topmost and
+    self-activating, because a process can bring its own window forward where
+    an outside caller is often refused.
 #>
 function Start-ForegroundApp {
     param(
-        [string] $Text = 'Working on the Oversee acceptance test.'
+        [string] $Text = 'Oversee acceptance test. This window is here so the agent has something to photograph.'
     )
 
-    $app = Start-Process -FilePath 'notepad.exe' -PassThru
-    Start-Sleep -Seconds 2
+    Initialize-ForegroundInterop
 
-    Add-Type -Namespace Oversee -Name Focus -MemberDefinition @'
-[System.Runtime.InteropServices.DllImport("user32.dll")]
-public static extern bool SetForegroundWindow(System.IntPtr handle);
-'@ -ErrorAction SilentlyContinue
+    $window = @"
+Add-Type -AssemblyName PresentationFramework
+`$window = New-Object System.Windows.Window
+`$window.Title = 'Oversee acceptance test'
+`$window.Width = 1000
+`$window.Height = 560
+`$window.WindowStartupLocation = 'CenterScreen'
+`$window.Topmost = `$true
+`$text = New-Object System.Windows.Controls.TextBlock
+`$text.Text = '$($Text -replace "'", "''")'
+`$text.FontSize = 30
+`$text.Margin = '48'
+`$text.TextWrapping = 'Wrap'
+`$window.Content = `$text
+`$window.Add_ContentRendered({ `$window.Activate() | Out-Null })
+`$window.ShowDialog() | Out-Null
+"@
 
-    $window = Wait-ForWindow -ProcessId $app.Id -TitleLike '*Notepad*' -TimeoutSeconds 15
-    if ($window) {
-        [Oversee.Focus]::SetForegroundWindow([System.IntPtr] $window.Current.NativeWindowHandle) | Out-Null
+    $app = Start-Process -FilePath 'powershell.exe' `
+        -ArgumentList @('-NoProfile', '-STA', '-WindowStyle', 'Hidden', '-Command', $window) `
+        -PassThru
 
-        # Typed through the window's own text pattern rather than as
-        # keystrokes, because keystrokes go wherever the focus actually is and
-        # this is only here to put something legible on screen.
-        $edit = $window.FindFirst(
-            [System.Windows.Automation.TreeScope]::Descendants,
-            (New-Object System.Windows.Automation.PropertyCondition(
-                [System.Windows.Automation.AutomationElement]::ControlTypeProperty,
-                [System.Windows.Automation.ControlType]::Document)))
-
-        if ($edit) {
-            try {
-                $edit.GetCurrentPattern(
-                    [System.Windows.Automation.ValuePattern]::Pattern).SetValue($Text)
-            }
-            catch {
-                # Some Notepad builds expose the text area without a value
-                # pattern. A blank window is still a legible screenshot.
-            }
-        }
+    # Waited for rather than assumed. The previous version announced success
+    # without checking and was wrong for a whole run.
+    $deadline = (Get-Date).AddSeconds(20)
+    while ((Get-Date) -lt $deadline) {
+        if ([Oversee.Foreground]::ForegroundProcessId() -eq $app.Id) { break }
+        Start-Sleep -Milliseconds 500
     }
 
     return $app
+}
+
+<#
+    Bring our window back to the front if something else took it.
+
+    Called on every poll rather than once. Over several minutes a notification,
+    an installer, or the agent's own tray menu can steal focus, and a run that
+    lost the foreground halfway through would start recording the secure
+    desktop again.
+#>
+function Set-ForegroundApp {
+    param([Parameter(Mandatory)] [int] $ProcessId)
+
+    Initialize-ForegroundInterop
+
+    if ([Oversee.Foreground]::ForegroundProcessId() -eq $ProcessId) { return $true }
+
+    try {
+        (New-Object -ComObject WScript.Shell).AppActivate($ProcessId) | Out-Null
+    }
+    catch {
+        # Nothing to be done about a refused activation, and the caller can see
+        # the result for itself below.
+    }
+
+    Start-Sleep -Milliseconds 300
+    return ([Oversee.Foreground]::ForegroundProcessId() -eq $ProcessId)
+}
+
+<#
+    Whether this workstation is locked.
+
+    Worth asking before a run rather than after. A locked machine has no
+    foreground window the agent can identify, so it records every moment as the
+    secure desktop and never takes a picture — which is exactly right, and
+    which makes an acceptance test that wants a screenshot wait four minutes
+    for something that was never going to happen.
+
+    Asked by trying to open the input desktop: on a locked machine that is the
+    secure desktop and the call is refused.
+#>
+function Test-WorkstationLocked {
+    if (-not ('Oversee.Desktop' -as [type])) {
+        Add-Type -Namespace Oversee -Name Desktop -MemberDefinition @'
+[System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+public static extern System.IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+
+[System.Runtime.InteropServices.DllImport("user32.dll", SetLastError = true)]
+public static extern bool CloseDesktop(System.IntPtr desktop);
+
+public static bool InputDesktopIsReachable() {
+    var desktop = OpenInputDesktop(0, false, 0x0001 /* DESKTOP_READOBJECTS */);
+    if (desktop == System.IntPtr.Zero) { return false; }
+    CloseDesktop(desktop);
+    return true;
+}
+'@
+    }
+
+    return -not [Oversee.Desktop]::InputDesktopIsReachable()
 }

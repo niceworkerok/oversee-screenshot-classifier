@@ -4,6 +4,13 @@
     <ProjectReference Include="..\Oversee.Core\Oversee.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <!-- The server address, read from beside the executable at startup. Copied
+         rather than compiled in, so an administrator can point a machine at a
+         different server without a rebuild. -->
+    <None Update="oversee.config.json" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net10.0-windows</TargetFramework>

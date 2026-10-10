@@ -24,10 +24,7 @@
                    Foreground="#444"
                    TextWrapping="Wrap" />
 
-        <TextBlock Margin="0,18,0,6" Text="Server address" FontWeight="SemiBold" />
-        <TextBox x:Name="ServerText" Padding="8,6" />
-
-        <TextBlock Margin="0,14,0,6" Text="Enrolment code" FontWeight="SemiBold" />
+        <TextBlock Margin="0,18,0,6" Text="Enrolment code" FontWeight="SemiBold" />
         <TextBox x:Name="CodeText"
                  Padding="8,6"
                  FontFamily="Consolas"

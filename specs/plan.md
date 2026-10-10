@@ -123,6 +123,33 @@ no audio or webcam, no remote control.
 
 ---
 
+### 2.4 Scope cut, 2026-10-10
+
+Three decisions, taken after the first end-to-end run, because the build had acquired machinery
+that a deployment of ten workstations and one administrator does not need. What each overrides is
+named so nobody later reads a specification and thinks the code drifted from it by accident.
+
+**No continuous integration.** `.github/workflows` is deleted. This repository is not pushed
+anywhere and there are no pull requests to block. The gates themselves survive unchanged — ruff,
+mypy, `dotnet format`, both test suites and the contract drift check — but they run before a
+commit rather than on a runner. Overrides `constitution.md` §"non-skippable CI gates",
+`design.md` §11 and `tasks.md` T-040, T-220 and T-510, each of which says CI where it should now
+say "before each commit".
+
+**SQLite is the database.** The PostgreSQL migration is dropped rather than deferred. Ten agents
+writing roughly one row a minute is nowhere near what SQLite handles in WAL mode, and the
+`design.md` §12 entry that calls SQLite a proof-of-concept shortcut no longer applies. The
+interface it sits behind stays, so the decision is reversible if a second organisation ever shares
+a server.
+
+**One device token.** Rotation and reuse detection go, in C2. The reasoning and the accepted
+trade-off are recorded on that step. Revocation, the audit trail, and DPAPI storage stay, because
+those are what make a long-lived token defensible rather than careless.
+
+Nothing in §2.3 is touched by any of this.
+
+---
+
 ## 3. V1 architecture
 
 ### 3.1 Shape
@@ -183,14 +210,15 @@ replaces the last.
 
 ## 4. Milestones
 
-- **A — Django ingestion and data model.** V01–V09. An automated fake agent can enrol, consent,
-  upload, and have it stored.
-- **B — C# agent and secure upload.** V10–V16. A real workstation does the same.
-- **C — Dashboard, timeline, categorisation, reports.** V17–V23.
-- **D — Deployment, documentation, pilot.** V24–V26.
+- **A — Django ingestion and data model.** V01–V09. Done. An automated fake agent enrols,
+  consents, uploads, and it is stored.
+- **B — C# agent and secure upload.** V10–V16. Done. A real workstation does the same.
+- **Cleanup.** C1–C3. Remove what this deployment does not need, before building on it.
+- **Features.** F1–F4. Sign in, live wall, timeline, time summary, retention, setup guide.
 
-**First acceptance test, after V16:** an authorised Windows agent enrols, uploads a permitted
-screenshot, and that screenshot appears on the dashboard under the correct device.
+**First acceptance test, after V16: met on 2026-10-09.** A Windows agent enrolled, consented, and
+a screenshot of its screen is in the database under the right device. The dashboard half of that
+sentence arrives with F2.
 
 ---
 
@@ -452,205 +480,116 @@ milestone statement in section 4 waits for V17.
 
 ---
 
-#### V16a · SQLite → PostgreSQL on the server
-**Objective** Replace the proof-of-concept database with the one this will actually run on.
-**Files** `server/oversee/settings/*.py`, `server/pyproject.toml`, `docker-compose.yml`,
-`server/apps/captures/search.py` (new), `.github/workflows/server.yml`, `docs/`.
-**Depends on** V16. Decided on 2026-10-09: the switch happens after Milestone B's acceptance test,
-so it is made under a system already seen working end to end rather than alongside new features.
-**Implementation** PostgreSQL 16 with `psycopg`, a Compose service, and `DATABASES` driven by
-`DATABASE_URL` so the choice is configuration rather than code. This is the seam
-[design.md §12](./design.md#12-production-migration-path) was written for and rates low effort,
-because no SQLite-specific SQL exists in application code. The one real adapter is full-text search
-on `CaptureGroup.foreground_title`: SQLite's FTS5 virtual table becomes a `pg_trgm` GIN index, so
-title search moves behind a `TitleSearch` interface rather than being written twice inline.
-Connection pooling and `ATOMIC_REQUESTS` get set deliberately rather than left at defaults.
+### Cleanup — simplify before building more
 
-The agent's spool stays on SQLite permanently and is explicitly out of scope here. It lives on an
-employee's workstation, where an embedded single-file database with no service is the right answer
-and a database server is not an option at all.
-
-**Tests** The whole suite green against PostgreSQL, not only against SQLite — that is the check that
-matters, since the suite is what asserts every behavioural guarantee in this document. The append-only
-models, the policy immutability guard and the capture-group uniqueness constraint are the ones most
-likely to behave differently, so they are run against both. Title search returns the same results
-through either adapter.
-**Acceptance** `uv run pytest` green on PostgreSQL with a recorded count, the end-to-end check driven
-against a Postgres-backed server, and SQLite still working for local development.
+**Decided 2026-10-10.** The project had grown machinery it does not need for one administrator
+watching ten workstations: two-token authentication with rotation, a PostgreSQL migration, and
+continuous integration for a repository that is never pushed. Section 2.4 records what that
+overrides.
 
 ---
 
-#### V16b · Windows.Graphics.Capture source
-**Objective** Capture the content BitBlt renders black.
-**Files** `client/Oversee.Core/Capture/WgcScreenSource.cs`, `client/Oversee.Core/Capture/Interop/`
-(new), `client/Oversee.Core/Oversee.Core.csproj`, `client/Oversee.Agent.Tests/*.csproj`.
-**Depends on** V16, deliberately. Deferred out of V11 on 2026-10-09 so the end-to-end loop was
-proven before several hundred lines of untestable interop were added.
-**Implementation** Raise the target framework to `net10.0-windows10.0.26100.0` for the WinRT
-projections, pinning `SupportedOSPlatformVersion` at `10.0.19041.0` so Windows 10 2004 still runs.
-`GraphicsCaptureItem` per monitor via `IGraphicsCaptureItemInterop`, a `Direct3D11CaptureFramePool`,
-and CPU readback through a staging texture. Guarded by `GraphicsCaptureSession.IsSupported()` and
-offered to `ScreenSourceSelector` ahead of BitBlt, so a machine that cannot run it falls back
-silently.
-**Tests** The selector prefers it when available and falls back when not — the only part a test can
-reach. The capture itself is verified by hand on a machine with two displays at different scaling,
-and against protected content that BitBlt returns black for.
-**Acceptance** On a machine with the modern path available, a capture of hardware-accelerated content
-is not blank where the BitBlt path returns blank. Recorded with the measured result, not assumed.
+#### C1 · Strip what is not used
+**Objective** Remove the parts that cost attention and buy nothing here.
+**Files** `.github/` (deleted), `client/Oversee.Core/Hosting/AgentConfiguration.cs` (new),
+`client/Oversee.Agent/oversee.config.json` (new), `client/Oversee.Agent/Views/EnrollmentWindow.*`,
+`client/Oversee.Agent/App.xaml.cs`, `scripts/acceptance-v16.ps1`, `specs/plan.md`.
+**Implementation** Delete the three CI workflows; the tests stay and run before each commit.
+Drop the PostgreSQL step — SQLite is the database, not a shortcut. The agent reads its server
+address from `oversee.config.json` beside the executable, so the setup window asks only for the
+enrolment code. An agent whose stored credentials name a different server refuses to run rather
+than quietly re-pointing itself.
+**Tests** Configuration loading: missing, malformed, blank, plain HTTP to a real host, loopback.
+**Acceptance** The acceptance script still passes with the address configured rather than typed.
 
 ---
 
-### Milestone C — Dashboard, timeline, categorisation, reports
+#### C2 · One device token instead of two
+**Objective** Remove the largest piece of complexity in the agent.
+**Files** `server/apps/devices/{models,services,auth,views,urls}.py`,
+`client/Oversee.Core/Security/*`, `client/Oversee.Core/Upload/*`, tests on both sides.
+**Depends on** C1.
+**Implementation** One long-lived device token issued at enrolment, still protected by machine
+DPAPI with a restrictive ACL, still revocable from the server. Drop the refresh endpoint, rotation,
+reuse detection, the single-flight refresh gate and the 401-retry path.
+**Trade-off, accepted deliberately:** a stolen token works until it is revoked, where a rotating
+credential would also reveal the theft. For ten company-owned machines with one administrator who
+can revoke, that is worth the simplicity. Revocation and the audit trail stay — those are what
+make it acceptable.
+**Tests** Enrol, call an endpoint, revoke, be refused. Reduced from ~90 cases to ~25.
+**Acceptance** The acceptance script passes with no refresh traffic on the wire.
 
 ---
 
-#### V17 · Dashboard shell and device list
-**Objective** Somewhere for a reviewer to start.
-**Files** `server/apps/dashboard/` (new app), templates, `server/tests/test_dashboard.py` (new).
-**Depends on** V09.
-**Implementation** Login-protected Django templates. A device list showing online state, last
-capture age, today's capture count and pause state. An administrator sees every device; anyone
-without a role sees nothing.
-**Tests** Anonymous access redirects to login; a user with no profile sees no devices.
-**Acceptance** The administrator signs in and sees all enrolled devices.
+#### C3 · Prune the tests
+**Objective** Keep the tests that have earned their place, drop the rest.
+**Files** `server/tests/*`, `client/Oversee.Agent.Tests/*`.
+**Depends on** C2.
+**Implementation** Out: model tests already covered by their endpoint tests, admin-configuration
+tests, anything left over from the refresh credential. Kept, without argument: the capture gate,
+the spool, the wire format, consent, the cross-device guard, the audit trail, and every test
+written because something actually broke.
+**Tests** Itself.
+**Acceptance** Both suites run in under 30 seconds together and still catch a deliberately
+reintroduced bug from the list in section 7.
 
 ---
 
-#### V18 · Guarded image serving
-**Objective** Serve a screenshot, and never without recording it.
-**Files** `server/apps/dashboard/views.py`, `server/tests/test_image_serving.py` (new).
-**Depends on** V04, V17.
-**Implementation** A scoped lookup, then the `AccessLog` row committed in its own transaction,
-then the bytes. `Cache-Control: no-store`, because a screenshot sitting in a shared cache defeats
-the record. Media is never served statically.
-**Tests** The access row exists even when the client aborts mid-stream; no code path serves bytes
-without one.
-**Acceptance** Opening an image creates exactly one access-log row naming the viewer.
+### Features — the product to actually use
+
+#### F1 · Sign in, device list, live wall
+**Objective** See the machines and what is on them right now.
+**Files** `server/apps/dashboard/*` (new), templates, `server/oversee/urls.py`.
+**Depends on** C3.
+**Implementation** Django's own session login — a supervisor is a person, not a device, and that
+half of authentication stays. A page listing devices with their status, policy version, last
+check-in and spool depth; a wall of the newest live frame per device, refreshed on a timer.
+**Tests** Signed-out requests redirect; a supervisor sees only their organisation's devices;
+the wall shows a placeholder rather than a stale frame when a device goes quiet.
+**Acceptance** Running agents appear on the wall within one live-frame interval.
 
 ---
 
-#### V19 · Live wall
-**Objective** The real-time view.
-**Files** `server/apps/dashboard/{views,templates}`, a small polling script.
-**Depends on** V08, V18.
-**Implementation** A grid of the newest live frame per device, refreshed by polling a JSON endpoint
-rather than reloading images blindly, so a device that has stopped sending is shown as stale rather
-than as a frozen picture pretending to be current.
-**Tests** A stale frame renders as stale; each view is access-logged.
-**Acceptance** Frames from a running agent appear within about 20 seconds.
+#### F2 · Screenshot timeline
+**Objective** Look at one person's day.
+**Files** `server/apps/dashboard/*`, `server/apps/captures/views.py`.
+**Depends on** F1.
+**Implementation** One device, one day: thumbnails in time order, click for the full image.
+Images are served through a view that checks the viewer and writes an `AccessLog` row before the
+bytes leave — never from the filesystem directly. Suppressed moments and gaps are shown as
+labelled markers, not skipped, so the day reads honestly.
+**Tests** An image served with no access-log row is a failing test; a device from another
+organisation is a 404, not a 403.
+**Acceptance** Every screenshot opened is on the access log with who opened it and when.
 
 ---
 
-#### V20 · Device day timeline
-**Objective** History, with its gaps explained.
-**Files** `server/apps/dashboard/{views,templates}`, `server/apps/captures/services.py`.
-**Depends on** V18.
-**Implementation** A day's captures in order with bands for idle, paused, locked, offline, blocked
-and overflow. A gap with no attribution is rendered as **unexplained** and is treated as a defect
-rather than hidden.
-**Tests** Each band type renders from fixture data; a day spanning a daylight-saving change renders
-correctly.
-**Acceptance** A day with an idle period and a pause shows both, labelled.
+#### F3 · Activity timeline and the daily summary
+**Objective** "Three hours coding, four hours gaming, three hours nothing."
+**Files** `server/apps/activity/{models,services}.py`, `server/apps/org/models.py`, dashboard.
+**Depends on** F2.
+**Implementation** Categories an administrator edits — a name, a colour and a list of process
+and title patterns — applied to the intervals the agent already reports. Rule-based and visible:
+no scoring, no inference, and a rule that matched is shown next to the time it claimed.
+Unmatched time is "uncategorised" and missing time is "no data"; neither is folded into anything
+else.
+**Tests** The day's categories plus uncategorised plus gaps sum to the elapsed hours exactly.
+**Acceptance** A worked day adds up, and changing a rule changes the summary and says which rule.
 
 ---
 
-#### V21 · Categories and rules
-**Objective** The readable algorithm behind the time report.
-**Files** `server/apps/activity/{models,admin,services}.py`, `server/tests/test_categorisation.py`.
-**Depends on** V09.
-**Implementation** Categories and ordered rules matching on process name or window-title pattern.
-Patterns are compiled when saved, so a mistake is caught by the administrator rather than silently
-matching nothing. A seed command installs a sensible starting set for developers.
-**Tests** Rule priority resolves overlaps; an invalid pattern is refused at save; an unmatched
-interval is Uncategorised, never guessed.
-**Acceptance** An administrator adds a rule and sees previously uncategorised time move.
-
----
-
-#### V22 · Daily time attribution
-**Objective** "3 hours coding, 4 hours gaming, 3 hours idle."
-**Files** `server/apps/activity/services.py`, a management command, tests.
-**Depends on** V21.
-**Implementation** Walk a device's intervals for a day, apply the rules, and sum seconds per
-category into a summary. Report time with no agent data as a gap, separate from idle, because
-"the machine was off" and "the person was away from a running machine" are different facts.
-**Tests** Overlapping intervals are not double-counted; the day's totals plus gaps equal the
-working window; a timezone boundary splits correctly.
-**Acceptance** A scripted day produces totals matching the intervals that produced them.
-
----
-
-#### V23 · Daily report and self-view
-**Objective** Show the numbers, to the reviewer and to the person measured.
-**Files** `server/apps/dashboard/{views,templates}`, tests.
-**Depends on** V22.
-**Implementation** Per device per day: hours by category, uncategorised time, and gaps, with a link
-through to the timeline. A read-only self-view a developer can open for their own device.
-**Tests** The report matches the computed summary; the self-view exposes only its own device.
-**Acceptance** The report reads as hours per category for each device and day.
-
----
-
-### Milestone D — Deployment, documentation, pilot
-
----
-
-#### V24 · Retention enforcement
-**Objective** Bound how long anything is kept.
-**Files** `server/apps/captures/management/commands/oversee_retention.py`, tests.
-**Depends on** V07.
-**Implementation** Delete captures past the policy's retention, decrement asset refcounts, unlink
-files at zero, and write a summary to the audit log. Audit and access-log rows are deliberately
-exempt: the screenshots expire, the record of who viewed them does not.
-**Tests** Zero-day retention removes rows **and** files; an asset shared by two screenshots is not
-unlinked early.
-**Acceptance** The job deletes expired images and records what it deleted.
-
----
-
-#### V25 · Windows deployment
-**Objective** Something that survives a reboot on both sides.
-**Files** `docs/runbook.md`, `server/deploy/`, agent autostart.
-**Depends on** V16, V23.
-**Implementation** Server behind a TLS reverse proxy with a scheduled retention task. Agent
-registered to start at logon with a single-instance guard. TLS enforced client-side with no
-override, because the agent must not be talked into trusting a proxy.
-
-**The tray icon must be promoted out of the overflow.** Found on 2026-10-09 by running the agent and
-comparing the notification area with it running and stopped: the only difference was an overflow
-chevron appearing. Windows 11 hides a newly registered tray icon in the overflow flyout by default,
-and `NotifyIcon.Visible` still reports true — so the gate believes the indicator is on screen while
-the monitored person cannot see it, and the visible-indicator promise in
-[constitution.md](./constitution.md) P1 is not actually kept. The installer must set `IsPromoted`
-under the agent's key in `HKCU\Control Panel\NotifyIconSettings`, and the agent should verify
-promotion at startup rather than assume it. Until that exists, the agent's claim to be visible is
-weaker than the constitution requires.
-
-**Code signing is a requirement, not a nicety.** Found on 2026-10-09: Windows 11 Smart App Control,
-which is on by default on new installs, judges each binary by file hash against Microsoft's
-reputation service and refuses to load unsigned ones. It blocked this project's own test assembly
-and the pinned NSwag tool on the development machine. An unsigned agent will be blocked the same
-way on any workstation that has it enabled, so the agent and its installer must be signed with a
-certificate that earns reputation — a self-signed certificate is not enough, because Smart App
-Control does not honour local trust.
-**Tests** A reboot on both sides leaves the system running and uploading.
-**Acceptance** A second person brings the system up from the runbook alone.
-
----
-
-#### V26 · End-to-end acceptance and pilot notes
-**Objective** Prove it, then hand it over.
-**Files** `scripts/acceptance.py`, `docs/{admin-guide,monitored-user-notice}.md`,
-`docs/acceptance-report.md`.
-**Depends on** V25.
-**Implementation** A script driving enrol, consent, upload, live frame, intervals and retention
-against a running server, plus a short checklist for the parts needing a real screen. A
-plain-language notice template for the five developers, and an administrator guide.
-**Tests** The script passes against a clean deployment.
-**Acceptance** The report records what was run, what passed, and what remains.
-
----
-
+#### F4 · Retention and a setup guide
+**Objective** Old screenshots go, and somebody else can install this.
+**Files** `server/apps/captures/retention.py`, `docs/running-oversee.md`.
+**Depends on** F3.
+**Implementation** A management command that deletes captures past the policy's retention and
+unlinks blobs that nothing references any more, with the deletion recorded. One page covering
+installing the server on a LAN machine with HTTPS, installing the agent, and issuing enrolment
+codes.
+**Tests** A capture a day past retention goes; one a day inside it stays; a blob shared by two
+captures survives until both do.
+**Acceptance** Running the command twice is harmless, and the guide works on a machine that has
+never seen the project.
 ## 6. Deliberately not in V1
 
 Chunked resumable upload. Supervisor-to-device scoping. React SPA. Perceptual-hash deduplication.
@@ -678,8 +617,10 @@ gaps, and neither is a reason to run this on an untrusted network.
 | V13 | ☑ | SQLite spool plus image files, quota with recorded drops, sweeper. 163 client tests pass; build, `dotnet format` and TreatWarningsAsErrors clean. **Acceptance met** — 40 unsent captures and their images are readable from a store opened while the first was never disposed, so everything is durably committed when `Add` returns; `journal_mode=wal` and `synchronous=FULL` asserted actually in force. ~~**Finding:** the server has no way to learn a drop happened.~~ Closed in V14: the heartbeat reports the window and the server records a `CaptureGap`. |
 | V14 | ◐ | Two of four commits so far. (1) Token refresh endpoint with rotation and reuse detection, which V14's agent-side work had nothing to call. 883 server tests, 164 client tests, ruff, mypy and `dotnet format` clean. Driven over real HTTP: five rotations, the new token working, an unknown credential refused without revoking anything, reuse returning `refresh_reused` and revoking the device, and both the access token and the newest credential dead afterwards. Also fixed a silent build fault in the generated client. (2) Heartbeat carries dropped-capture windows into a `CaptureGap` record, closing the P3 gap V13 flagged: 897 server tests; driven over real HTTP with a replayed drop converging on one record, a backwards window and a zero-count drop refused, and two records plus two audit events confirmed on the database. (3) DPAPI credential store and the single-flight token manager: 189 client tests. DPAPI verified on this machine — 502 bytes of ciphertext, no plaintext on disk, exact round trip, ACL inheritance off with only SYSTEM and Administrators. Single-flight proved by removing the gate and watching the concurrency tests hang, then given a timeout so a regression fails instead. Narrowed the no-decode guard, which had started flagging the credential store's `Load`. (4) Policy client with ETag revalidation, a DPAPI-protected last-known-good cache, and a refusal to run with no approved rules: 215 client tests. Cache verified on this machine — 982 bytes of ciphertext, no disclosure text on disk, exact round trip, ACL locked down, a tampered file refused rather than read as "no cache". Fixed two real bugs the tests caught: record equality comparing blocked lists by reference, and the fingerprint property serialising itself into a stack overflow. |
 | V15 | ◐ | First of two commits: the transparency logic in `Oversee.Core` — the capture gate, pause budget with a protected ledger, and the indicator seam. **237 client tests pass**, build, `dotnet format` and TreatWarningsAsErrors clean, verified through CI's exact step order in Release. Smart App Control blocked the Debug test assembly but allows the Release one; it judges each build by hash. Recorded as a V25 code-signing requirement, since it will block an unsigned agent on any workstation that has it on. (2) The words a monitored person reads: the account of what is collected derived from the policy so it cannot drift, and each enrolment refusal mapped to something actionable. 288 client tests. Found and fixed a client/server mismatch — my enrolment-code alphabet wrongly included `L` and my grouping check would have rejected codes typed without dashes; it now mirrors the server's normalisation exactly, with the alphabet pinned by a test. (3) The WPF shell: tray icon, non-dismissable disclosure, pause dialog, what-is-monitored, enrolment. 272 of 288 tests pass; the 16 failures are all Smart App Control blocking the regenerated `Oversee.Api.dll`, no logic failures. Ran the agent and looked at it. ~~**Finding: the tray icon lands in the Windows 11 overflow flyout, so `IsVisible` reports true while the person cannot see it.**~~ Closed in V16: the agent writes `IsPromoted` under the notification-area settings key on every startup, re-asserting it because Windows offers no way to detect a person moving the icon back. Fixed two bugs found by running it: `InvariantGlobalization` crashed WPF at startup, and the disclosure fact list was clipped rather than wrapped. |
-| V16 | ☑ | First of three commits: the HTTP layer behind the stubs — `OverseeServer` wrapping the generated client with token attachment, a single 401 retry, and ETag revalidation by hand; `Refusals` mapping every server code to what the agent should do; `BackoffPolicy` with full jitter. 319 client tests pass, `dotnet format` clean. (2) The six workers plus the service registration: capture to the spool, drain oldest-first with backoff, heartbeat and intervals, live frames dropped rather than queued. 354 client tests pass. Found three real bugs by running it: a dependency cycle between `TokenManager` and `OverseeServer` that crashed the host on startup via stack overflow, and two worker loops with no per-iteration guard so one transient failure would stop the agent. (3) The shell wired to the real host, the indicator promoted onto the taskbar, and `scripts/acceptance-v16.ps1` driving the whole product end to end. **Milestone B acceptance met** — a real agent enrolled against a real server on loopback, the notice was accepted through the window, and a 131 KB 1920x1080 WebP of this screen with `Notepad.exe` in the foreground is in the database under the right device, alongside a live frame. 384 client tests, 897 server tests, ruff, mypy and `dotnet format` clean. Everything above the HTTP layer passed throughout; the end-to-end run found six faults no unit test could have: the display scale factor was never sent and the server refused 0; optional fields were written as `null` where the schema says absent; the published contract offered both multipart and form-urlencoded and the generator picked the encoding that cannot carry a file, so the image went out as the text of a .NET object; `sha256` was published non-nullable so the client refused to send a suppressed capture at all; captures carried the Windows timezone name rather than the IANA one, which the server rejected with a 400 while heartbeats kept working; and an unreadable foreground was recorded as `blocklist`, telling a reviewer a privacy rule applied when the agent was simply blind. Also fixed a build that reported success while compiling a client generated from an older schema, and found that Smart App Control blocks the generator's net10.0 build while allowing its net9.0 one. |
-| V16a | ☐ | PostgreSQL migration, by decision on 2026-10-09. Runs first, before Milestone C. |
-| V16b | ☐ | Deferred from V11: Windows.Graphics.Capture. |
-| V17–V23 | ☐ | |
-| V24–V26 | ☐ | |
+| V16 | ☑ | First of three commits: the HTTP layer behind the stubs — `OverseeServer` wrapping the generated client with token attachment, a single 401 retry, and ETag revalidation by hand; `Refusals` mapping every server code to what the agent should do; `BackoffPolicy` with full jitter. 319 client tests pass, `dotnet format` clean. (2) The six workers plus the service registration: capture to the spool, drain oldest-first with backoff, heartbeat and intervals, live frames dropped rather than queued. 354 client tests pass. Found three real bugs by running it: a dependency cycle between `TokenManager` and `OverseeServer` that crashed the host on startup via stack overflow, and two worker loops with no per-iteration guard so one transient failure would stop the agent. (3) The shell wired to the real host, the indicator promoted onto the taskbar, and `scripts/acceptance-v16.ps1` driving the whole product end to end — with `-Manual` to set everything up and then stand back while somebody types the code and accepts the notice themselves, reporting each screenshot as it lands. **Milestone B acceptance met** — a real agent enrolled against a real server on loopback, the notice was accepted through the window, and a 131 KB 1920x1080 WebP of this screen with `Notepad.exe` in the foreground is in the database under the right device, alongside a live frame. 384 client tests, 897 server tests, ruff, mypy and `dotnet format` clean. Everything above the HTTP layer passed throughout; the end-to-end run found six faults no unit test could have: the display scale factor was never sent and the server refused 0; optional fields were written as `null` where the schema says absent; the published contract offered both multipart and form-urlencoded and the generator picked the encoding that cannot carry a file, so the image went out as the text of a .NET object; `sha256` was published non-nullable so the client refused to send a suppressed capture at all; captures carried the Windows timezone name rather than the IANA one, which the server rejected with a 400 while heartbeats kept working; and an unreadable foreground was recorded as `blocklist`, telling a reviewer a privacy rule applied when the agent was simply blind. Also fixed a build that reported success while compiling a client generated from an older schema, and found that Smart App Control blocks the generator's net10.0 build while allowing its net9.0 one. |
+| V16a | ✗ | Dropped on 2026-10-10. SQLite stays; see §2.4. |
+| V16b | ✗ | Dropped on 2026-10-10. BitBlt is verified and sufficient; Windows.Graphics.Capture is an optimisation nobody is waiting for. |
+| C1 | ◐ | CI workflows deleted, PostgreSQL step dropped, server address moved into `oversee.config.json` beside the executable so the setup window asks only for the enrolment code. An agent enrolled against a different server now refuses to run rather than re-pointing itself. |
+| C2 | ☐ | One device token instead of two. |
+| C3 | ☐ | Prune the tests. |
+| F1–F4 | ☐ | Sign in and live wall, screenshot timeline, time summary, retention and setup guide. |
