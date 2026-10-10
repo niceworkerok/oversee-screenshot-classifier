@@ -20,11 +20,6 @@
                             "schema": {
                                 "$ref": "#/components/schemas/CaptureUploadRequest"
                             }
-                        },
-                        "application/x-www-form-urlencoded": {
-                            "schema": {
-                                "$ref": "#/components/schemas/CaptureUploadRequest"
-                            }
                         }
                     },
                     "required": true
@@ -212,11 +207,6 @@
                 "requestBody": {
                     "content": {
                         "multipart/form-data": {
-                            "schema": {
-                                "$ref": "#/components/schemas/LiveFrameUploadRequest"
-                            }
-                        },
-                        "application/x-www-form-urlencoded": {
                             "schema": {
                                 "$ref": "#/components/schemas/LiveFrameUploadRequest"
                             }
@@ -518,7 +508,10 @@
                         "format": "binary"
                     },
                     "sha256": {
-                        "type": "string",
+                        "type": [
+                            "string",
+                            "null"
+                        ],
                         "minLength": 1,
                         "description": "Digest of the image bytes, so a truncated upload is refused.",
                         "pattern": "^[0-9a-f]{64}$"

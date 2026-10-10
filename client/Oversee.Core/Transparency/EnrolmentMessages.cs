@@ -34,7 +34,7 @@ public static class EnrolmentMessages
 {
     /// <summary>Shown before anything has been attempted.</summary>
     public const string Instructions =
-        "Enter the enrolment code your administrator gave you. It is five groups of five "
+        "Enter the enrolment code your administrator gave you. It is four groups of five "
         + "characters. Monitoring does not start until you have read and accepted the notice "
         + "on the next screen.";
 
@@ -86,6 +86,17 @@ public static class EnrolmentMessages
         "tls_error" => new(
             "The connection to the server is not secure and was refused. Tell your "
             + "administrator — do not continue on this network.",
+            CanRetry: false),
+
+        // The worst outcome, and it needs its own message because the obvious
+        // next action is the wrong one. The server enrolled this computer and
+        // spent the code; the agent then could not save the credentials it was
+        // given. Retyping the same code will be refused as used, so the person
+        // has to be told to go back to their administrator.
+        "local_storage_failed" => new(
+            "This computer was set up on the server but could not save its credentials, so "
+            + "it cannot connect. Ask your administrator to remove this computer and issue a "
+            + "new code.",
             CanRetry: false),
 
         _ => new(
@@ -143,3 +154,13 @@ public static class EnrolmentMessages
     /// </summary>
     internal const int CodeLength = 20;
 }
+
+/// <summary>What an enrolment attempt produced.</summary>
+/// <remarks>
+/// Carries the server's code rather than a finished sentence, so the decision
+/// about what to say lives in <see cref="EnrolmentMessages"/> where it is
+/// tested, and the window that shows it stays plumbing.
+/// </remarks>
+/// <param name="Succeeded">Whether the device is now enrolled and can connect.</param>
+/// <param name="Code">The refusal code, if it was refused.</param>
+public sealed record EnrolmentOutcome(bool Succeeded, string? Code);

@@ -20,6 +20,15 @@
     <OverseeSchema>$(MSBuildThisFileDirectory)..\..\server\openapi\schema.json</OverseeSchema>
     <OverseeNSwagConfig>$(MSBuildThisFileDirectory)nswag.json</OverseeNSwagConfig>
     <OverseeGeneratedClient>$(MSBuildThisFileDirectory)Generated\OverseeClient.cs</OverseeGeneratedClient>
+
+    <!--
+      The pinned generator's own assembly, for the last-resort attempt below.
+      The version has to match .config/dotnet-tools.json; it is repeated here
+      rather than read from it because MSBuild cannot parse that manifest, and
+      the fallback simply does not fire if the two drift.
+    -->
+    <OverseeGeneratorVersion>14.7.1</OverseeGeneratorVersion>
+    <OverseePinnedGenerator>$(NuGetPackageRoot)nswag.consolecore\$(OverseeGeneratorVersion)\tools\net9.0\any\dotnet-nswag.dll</OverseePinnedGenerator>
   </PropertyGroup>
 
   <!--
@@ -86,8 +95,39 @@
       <Output TaskParameter="ExitCode" PropertyName="GlobalToolExit" />
     </Exec>
 
+    <!--
+      Third attempt: the same pinned tool, but its .NET 9 build run on this
+      machine's runtime.
+
+      Not arbitrary. Windows Smart App Control judges each binary by hash, and
+      on this development machine it blocks the tool's net10.0 launcher while
+      allowing the net9.0 one byte for byte the same generator. Without this the
+      only route left was a globally installed copy, and the failure mode was
+      nasty: generation failed, the previous client was still on disk, and the
+      build reported success while compiling a client generated from an older
+      schema.
+    -->
+    <Exec Condition="'$(LocalToolExit)' != '0' AND '$(GlobalToolExit)' != '0' AND Exists('$(OverseePinnedGenerator)')"
+          Command="dotnet exec --roll-forward Major &quot;$(OverseePinnedGenerator)&quot; run nswag.json"
+          WorkingDirectory="$(MSBuildThisFileDirectory)"
+          ContinueOnError="true"
+          StandardOutputImportance="low">
+      <Output TaskParameter="ExitCode" PropertyName="RollForwardExit" />
+    </Exec>
+
+    <!--
+      Fails when every attempt failed, rather than only when the file is
+      missing. This target runs only when the schema is newer than the
+      generated client, so a failure here means the client on disk no longer
+      describes the contract — and a stale client that still compiles is worse
+      than no client at all, because the mismatch surfaces at runtime against a
+      real server instead of at build time.
+    -->
+    <Error Condition="'$(LocalToolExit)' != '0' AND '$(GlobalToolExit)' != '0' AND '$(RollForwardExit)' != '0'"
+           Text="Could not generate the API client from $(OverseeSchema) (exit codes: local tool $(LocalToolExit), global tool $(GlobalToolExit), pinned build $(RollForwardExit)). Install the pinned generator with: cd client &amp;&amp; dotnet tool restore — or, if your machine blocks tools run from the NuGet cache: dotnet tool install --global NSwag.ConsoleCore --version 14.7.1" />
+
     <Error Condition="!Exists('$(OverseeGeneratedClient)')"
-           Text="Could not generate the API client. Install the pinned generator with: cd client &amp;&amp; dotnet tool restore — or, if your machine blocks tools run from the NuGet cache: dotnet tool install --global NSwag.ConsoleCore --version 14.7.1" />
+           Text="The generator reported success but produced no client at $(OverseeGeneratedClient)." />
   </Target>
 
   <!--

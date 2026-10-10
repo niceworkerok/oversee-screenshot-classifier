@@ -22,6 +22,19 @@ public sealed class ScreenSourceSelector
     private readonly IReadOnlyList<IScreenSource> _candidates;
     private IScreenSource? _chosen;
 
+    /// <summary>
+    /// The capture path this machine should use.
+    /// </summary>
+    /// <remarks>
+    /// The one place that names the candidates and their order. Both the
+    /// service registration and the setup window that enumerates displays
+    /// before enrolling go through here, so adding the modern capture API in
+    /// V16b changes this line and nothing else. Two copies of this list
+    /// would be two things to remember.
+    /// </remarks>
+    public static IScreenSource ForThisMachine() =>
+        new ScreenSourceSelector(new BitBltScreenSource()).Resolve();
+
     public ScreenSourceSelector(params IScreenSource[] candidates)
     {
         ArgumentNullException.ThrowIfNull(candidates);

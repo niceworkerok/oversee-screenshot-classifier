@@ -98,7 +98,8 @@ internal sealed class CaptureWorker(
         var groupId = Guid.CreateVersion7(clock.UtcNow);
         var window = foreground.Current();
 
-        if (IsBlocked(rules, window))
+        var suppression = SuppressionFor(rules, window);
+        if (suppression is not null)
         {
             // No screenshot is taken. The row records that the moment happened
             // and why there is no picture.
@@ -106,12 +107,15 @@ internal sealed class CaptureWorker(
                 groupId,
                 clock.UtcNow,
                 reason: "interval",
-                suppressed: "blocklist",
-                deviceTimezone: TimeZoneInfo.Local.Id,
+                suppressed: suppression,
+                deviceTimezone: LocalTimezone.IanaName,
                 foregroundProcess: window?.ProcessName ?? string.Empty);
 
             MomentsCaptured++;
-            Logger.LogDebug("Capture skipped: {Process} is on the blocklist", window?.ProcessName);
+            Logger.LogDebug(
+                "Capture skipped ({Suppression}); foreground was {Process}",
+                suppression,
+                window?.ProcessName ?? "unreadable");
             return;
         }
 
@@ -150,7 +154,7 @@ internal sealed class CaptureWorker(
                 encoded,
                 frame.CapturedAt,
                 reason: "interval",
-                deviceTimezone: TimeZoneInfo.Local.Id,
+                deviceTimezone: LocalTimezone.IanaName,
                 displayCount: displays.Count,
                 isForegroundDisplay: display.IsPrimary,
                 foregroundProcess: window?.ProcessName ?? string.Empty,
@@ -168,7 +172,7 @@ internal sealed class CaptureWorker(
                 clock.UtcNow,
                 reason: "interval",
                 suppressed: "secure_desktop",
-                deviceTimezone: TimeZoneInfo.Local.Id,
+                deviceTimezone: LocalTimezone.IanaName,
                 foregroundProcess: window?.ProcessName ?? string.Empty);
         }
 
@@ -177,26 +181,38 @@ internal sealed class CaptureWorker(
     }
 
     /// <summary>
-    /// Whether the foreground application must never be captured.
+    /// Why this moment must not be photographed, or null to go ahead.
     /// </summary>
     /// <remarks>
-    /// An unreadable foreground counts as blocked. The agent cannot see what
-    /// is in front — a UAC prompt, a secure desktop — and capturing something
-    /// it cannot identify is the wrong way to resolve that doubt.
+    /// An unreadable foreground still stops the capture: the agent cannot see
+    /// what is in front — a UAC prompt, the secure desktop, a session with
+    /// nothing focused — and photographing something it cannot identify is the
+    /// wrong way to resolve that doubt.
+    ///
+    /// But it is recorded as the secure desktop rather than as the blocklist,
+    /// and the difference matters to whoever reads the timeline later. The
+    /// blocklist means a rule an administrator wrote matched a named
+    /// application. The secure desktop means the agent was blind. Reporting
+    /// the first when the second happened tells a reviewer a privacy rule
+    /// applied when nothing of the kind did — found when every moment of an
+    /// end-to-end run came back as "blocklist" on a machine with nothing in
+    /// focus.
     /// </remarks>
-    private static bool IsBlocked(AgentPolicy rules, ForegroundWindow? window)
+    private static string? SuppressionFor(AgentPolicy rules, ForegroundWindow? window)
     {
         if (window is null || !window.IsKnown)
         {
-            return true;
+            return "secure_desktop";
         }
 
         if (rules.IsBlocked(window.ProcessName))
         {
-            return true;
+            return "blocklist";
         }
 
-        return rules.BlockedTitlePatterns.Any(pattern => MatchesTitle(pattern, window.WindowTitle));
+        return rules.BlockedTitlePatterns.Any(pattern => MatchesTitle(pattern, window.WindowTitle))
+            ? "blocklist"
+            : null;
     }
 
     /// <summary>

@@ -31,9 +31,26 @@ public sealed record AgentOptions(string ServerBaseUrl, string DataDirectory)
     /// clear, and the agent must not be talked into that by a configuration
     /// file (<c>specs/plan.md</c> V25).
     /// </remarks>
-    public bool IsTransportAcceptable =>
-        Uri.TryCreate(ServerBaseUrl, UriKind.Absolute, out var uri)
-        && (uri.Scheme == Uri.UriSchemeHttps || uri.IsLoopback);
+    public bool IsTransportAcceptable => IsAcceptableTransport(ServerBaseUrl);
+
+    /// <summary>
+    /// The same rule, for the one caller that has an address but no options yet.
+    /// </summary>
+    /// <remarks>
+    /// Enrolment is that caller: the person types the server address into the
+    /// setup window, and a plain-HTTP address has to be refused before the
+    /// enrolment code is spent rather than after. Static so the rule lives in
+    /// one place — two copies of a security check are one copy and a
+    /// liability.
+    ///
+    /// Loopback is allowed only over HTTP or HTTPS. The earlier version
+    /// allowed any scheme on loopback, which would have accepted addresses
+    /// the HTTP client cannot use anyway.
+    /// </remarks>
+    public static bool IsAcceptableTransport(string? serverBaseUrl) =>
+        Uri.TryCreate(serverBaseUrl, UriKind.Absolute, out var uri)
+        && (uri.Scheme == Uri.UriSchemeHttps
+            || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback));
 
     /// <summary>Why the address was refused, for a message somebody reads.</summary>
     public string TransportProblem =>

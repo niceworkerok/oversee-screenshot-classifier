@@ -44,8 +44,7 @@ public static class AgentServiceCollectionExtensions
 
         // Capture. The selector is what makes a better path droppable in
         // later without the workers knowing (specs/plan.md V16b).
-        services.TryAddSingleton<IScreenSource>(_ =>
-            new ScreenSourceSelector(new BitBltScreenSource()).Resolve());
+        services.TryAddSingleton(_ => ScreenSourceSelector.ForThisMachine());
         services.TryAddSingleton<IImageEncoder, WebPEncoder>();
 
         // Observation.

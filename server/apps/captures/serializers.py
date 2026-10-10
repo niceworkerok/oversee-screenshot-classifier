@@ -45,9 +45,16 @@ class CaptureUploadSerializer(serializers.Serializer):
 
     # Present for a real capture, absent for a suppressed one.
     image = serializers.FileField(required=False, allow_null=True)
+    # Nullable as well as optional, and the difference is not cosmetic. A field
+    # published as a non-nullable string makes the generated agent client reject
+    # it client-side when it is absent, which is exactly the suppressed case:
+    # no image, so no digest. The first end-to-end run spooled suppressed
+    # captures that the agent then refused to send, having thrown before it
+    # reached the network. Declaring it nullable says what was always true.
     sha256 = serializers.RegexField(
         r"^[0-9a-f]{64}$",
         required=False,
+        allow_null=True,
         allow_blank=False,
         help_text="Digest of the image bytes, so a truncated upload is refused.",
     )

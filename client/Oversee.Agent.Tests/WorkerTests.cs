@@ -192,15 +192,26 @@ public class WorkerTests : IDisposable
         }
 
         [Fact]
-        public async Task An_unreadable_foreground_is_treated_as_blocked()
+        public async Task An_unreadable_foreground_stops_the_capture_without_blaming_a_rule()
         {
-            // A secure desktop. Capturing something the agent cannot identify
-            // is the wrong way to resolve that doubt.
+            // A UAC prompt, the secure desktop, a session with nothing
+            // focused. Capturing something the agent cannot identify is the
+            // wrong way to resolve that doubt — so there is no picture.
+            //
+            // But the reason has to say the agent was blind rather than that a
+            // rule matched, and this used to report the blocklist. It would
+            // have told a reviewer an administrator's privacy rule applied
+            // when nothing of the kind happened. Found when every moment of an
+            // end-to-end run on a machine with nothing in focus came back as
+            // "blocklist".
             using var rig = Build(foregroundProcess: "");
 
             await rig.Capture.CaptureOnceAsync(CancellationToken.None);
 
-            Assert.False(rig.Spool.DueCaptures().Single().HasImage);
+            var capture = rig.Spool.DueCaptures().Single();
+            Assert.False(capture.HasImage);
+            Assert.Equal("secure_desktop", capture.Suppressed);
+            Assert.NotEqual("blocklist", capture.Suppressed);
         }
 
         [Fact]

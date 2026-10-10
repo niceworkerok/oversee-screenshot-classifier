@@ -3,11 +3,6 @@ using Oversee.Core.Transparency;
 
 namespace Oversee.Agent.Views;
 
-/// <summary>What an enrolment attempt produced.</summary>
-/// <param name="Succeeded">Whether the device is now enrolled.</param>
-/// <param name="Code">The server's refusal code, if it refused.</param>
-public sealed record EnrolmentOutcome(bool Succeeded, string? Code);
-
 /// <summary>
 /// Where somebody types the code their administrator gave them.
 /// </summary>

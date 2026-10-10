@@ -40,16 +40,53 @@ internal sealed class FakeOverseeServer : IOverseeServer
     public static ServerRefusedException Unreachable => new(
         "the server could not be reached", "unreachable", null, RefusalResponse.Retry);
 
+    /// <summary>What enrolment returns when it succeeds.</summary>
+    public EnrolmentResult? EnrolmentReply { get; set; }
+
+    /// <summary>Set to make enrolment be refused.</summary>
+    public ServerRefusedException? EnrolmentRefusal { get; set; }
+
+    /// <summary>What the agent said about this machine, if it enrolled.</summary>
+    public DeviceDescription? MachineDescribed { get; private set; }
+
+    /// <summary>The code the agent offered.</summary>
+    public string? CodeOffered { get; private set; }
+
+    /// <summary>Acknowledgements the server recorded, by digest.</summary>
+    public List<(string Sha256, DateTimeOffset At)> Consents { get; } = [];
+
     public Task<EnrolmentResult> EnrolAsync(
         string enrollmentCode,
         DeviceDescription device,
-        CancellationToken cancellationToken) =>
-        throw new NotSupportedException("enrolment is exercised against the real server");
+        CancellationToken cancellationToken)
+    {
+        CodeOffered = enrollmentCode;
+        MachineDescribed = device;
+
+        if (EnrolmentRefusal is not null)
+        {
+            throw EnrolmentRefusal;
+        }
+
+        return Task.FromResult(
+            EnrolmentReply
+            ?? throw new InvalidOperationException(
+                "This test did not say what enrolment should return."));
+    }
 
     public Task AcceptDisclosureAsync(
         string disclosureSha256,
         DateTimeOffset acknowledgedAt,
-        CancellationToken cancellationToken) => Task.CompletedTask;
+        CancellationToken cancellationToken)
+    {
+        if (Refusal is not null)
+        {
+            throw Refusal;
+        }
+
+        Consents.Add((disclosureSha256, acknowledgedAt));
+        return Task.CompletedTask;
+    }
 
     public Task UploadCaptureAsync(
         SpooledCapture capture,

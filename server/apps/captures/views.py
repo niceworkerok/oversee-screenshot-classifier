@@ -63,8 +63,20 @@ class CaptureUploadView(CapturingAgentAPIView):
     parser_classes = (MultiPartParser, FormParser)
     serializer_class = CaptureUploadSerializer
 
+    # Published as multipart only, although the parsers above accept both.
+    #
+    # The contract is what the agent's client is generated from, and a schema
+    # offering two body shapes let the generator pick the one that cannot carry
+    # a file: it produced a form-urlencoded request with the image converted to
+    # a string, so the agent could not upload a screenshot at all. Found by the
+    # first end-to-end run, where captures piled up on the workstation and
+    # nothing reached the server.
+    #
+    # Multipart is the only encoding here that can carry an image, so it is the
+    # only one advertised. The form parser stays because a suppressed capture
+    # has no file and an older agent may still send it that way.
     @extend_schema(
-        request=CaptureUploadSerializer,
+        request={"multipart/form-data": CaptureUploadSerializer},
         responses={
             200: CaptureUploadResponseSerializer,
             201: CaptureUploadResponseSerializer,
@@ -167,8 +179,11 @@ class LiveFrameView(CapturingAgentAPIView):
     parser_classes = (MultiPartParser, FormParser)
     serializer_class = LiveFrameUploadSerializer
 
+    # Multipart only, for the reason given on the capture endpoint above: a
+    # live frame is always an image, and advertising a body shape that cannot
+    # carry one is how the generated client ended up unable to send it.
     @extend_schema(
-        request=LiveFrameUploadSerializer,
+        request={"multipart/form-data": LiveFrameUploadSerializer},
         responses={200: LiveFrameResponseSerializer},
         operation_id="sendLiveFrame",
         summary="Send a live preview frame",

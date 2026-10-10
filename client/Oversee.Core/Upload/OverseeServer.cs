@@ -1,6 +1,8 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
+using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Oversee.Api;
@@ -166,6 +168,24 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
 
     // ---- captures --------------------------------------------------------
 
+    /// <summary>
+    /// Send one display's screenshot, or one explained absence.
+    /// </summary>
+    /// <remarks>
+    /// The body is built here rather than by the generated client, which is a
+    /// departure worth justifying. Two of the three endpoints that matter most
+    /// are the ones that carry evidence, and the generator writes a form body
+    /// through a general-purpose value-to-string helper that renders a
+    /// timestamp in the United States' date order — <c>10/09/2026 09:00:00
+    /// +00:00</c> rather than ISO 8601. The server refuses that, and a server
+    /// that accepted it would be guessing at month and day on the one field a
+    /// dispute turns on.
+    ///
+    /// The precedent is already here: the policy fetch is hand-built too,
+    /// because the generated client cannot send If-None-Match. The contract
+    /// still governs — the schema says multipart and names these fields, and
+    /// the server suite checks the schema still describes the running code.
+    /// </remarks>
     public async Task UploadCaptureAsync(
         SpooledCapture capture,
         byte[]? image,
@@ -173,32 +193,45 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
     {
         ArgumentNullException.ThrowIfNull(capture);
 
-        using var content = image is null ? null : new MemoryStream(image);
-        var file = content is null
-            ? null
-            : new FileParameter(content, capture.FileName, "image/webp");
+        await FormAsync(
+                HttpMethod.Post,
+                "/api/v1/agent/captures",
+                () =>
+                {
+                    var form = new MultipartFormDataContent();
 
-        await Authenticated(
-                () => _client.UploadCaptureAsync(
-                    capture.GroupId,
-                    capture.CapturedAt,
-                    Enum.Parse<CaptureUploadReasonEnum>(capture.Reason, ignoreCase: true),
-                    capture.DeviceTimezone,
-                    capture.DisplayIndex,
-                    capture.DisplayCount,
-                    capture.IsForegroundDisplay,
-                    capture.ForegroundProcess,
-                    capture.ForegroundTitle,
-                    file!,
-                    capture.Sha256!,
-                    capture.Suppressed is null
-                        ? null
-                        : Enum.Parse<SuppressedEnum>(capture.Suppressed, ignoreCase: true),
-                    cancellationToken),
+                    Field(form, "group_id", capture.GroupId.ToString());
+                    Field(form, "captured_at", Stamp(capture.CapturedAt));
+                    Field(form, "reason", capture.Reason);
+                    Field(form, "device_timezone", capture.DeviceTimezone);
+                    Field(form, "display_index", Number(capture.DisplayIndex));
+                    Field(form, "display_count", Number(capture.DisplayCount));
+                    Field(form, "is_foreground_display", capture.IsForegroundDisplay ? "true" : "false");
+                    Field(form, "foreground_process", capture.ForegroundProcess);
+                    Field(form, "foreground_title", capture.ForegroundTitle);
+
+                    // Either an image or a reason there is none, never both:
+                    // the server refuses a request carrying a picture while
+                    // claiming the moment was suppressed, because that is
+                    // exactly the claim a reviewer has to be able to trust.
+                    if (image is not null)
+                    {
+                        File(form, "image", capture.FileName ?? "capture.webp", image);
+                        Field(form, "sha256", capture.Sha256);
+                    }
+                    else
+                    {
+                        Field(form, "suppressed", capture.Suppressed);
+                    }
+
+                    return form;
+                },
                 cancellationToken)
             .ConfigureAwait(false);
     }
 
+    /// <summary>Replace the preview frame behind the live wall.</summary>
+    /// <remarks>Hand-built for the same reason as the capture upload above.</remarks>
     public async Task SendLiveFrameAsync(
         EncodedImage frame,
         DateTimeOffset capturedAt,
@@ -206,17 +239,117 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
     {
         ArgumentNullException.ThrowIfNull(frame);
 
-        using var content = new MemoryStream(frame.Bytes);
+        await FormAsync(
+                HttpMethod.Put,
+                "/api/v1/agent/live-frame",
+                () =>
+                {
+                    var form = new MultipartFormDataContent();
 
-        await Authenticated(
-                () => _client.SendLiveFrameAsync(
-                    capturedAt,
-                    new FileParameter(content, "frame.webp", "image/webp"),
-                    frame.Sha256,
-                    cancellationToken),
+                    Field(form, "captured_at", Stamp(capturedAt));
+                    File(form, "image", "frame.webp", frame.Bytes);
+                    Field(form, "sha256", frame.Sha256);
+
+                    return form;
+                },
                 cancellationToken)
             .ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Send a multipart form body, with the token attached and refusals typed.
+    /// </summary>
+    /// <remarks>
+    /// The body is a factory rather than a value because a request body is
+    /// read once. The single retry after a 401 sends the request again, and
+    /// reusing consumed content would send an empty body — a failure that
+    /// looks like the server losing an image.
+    /// </remarks>
+    private async Task FormAsync(
+        HttpMethod method,
+        string path,
+        Func<MultipartFormDataContent> body,
+        CancellationToken cancellationToken) =>
+        await Authenticated(
+                async () =>
+                {
+                    using var content = body();
+                    using var request = new HttpRequestMessage(method, _baseUrl + path)
+                    {
+                        Content = content,
+                    };
+
+                    using var response = await _http
+                        .SendAsync(request, cancellationToken)
+                        .ConfigureAwait(false);
+
+                    if (!response.IsSuccessStatusCode)
+                    {
+                        throw await RefusalFrom(response, cancellationToken).ConfigureAwait(false);
+                    }
+                },
+                cancellationToken)
+            .ConfigureAwait(false);
+
+    /// <summary>
+    /// Add one text field.
+    /// </summary>
+    /// <remarks>
+    /// The name is quoted by hand. .NET writes an unquoted
+    /// <c>name=group_id</c> otherwise, which the RFC does not allow and which
+    /// a parser is free to reject. A null value is skipped rather than written
+    /// as an empty string: the server's optional fields distinguish absent
+    /// from blank.
+    /// </remarks>
+    private static void Field(MultipartFormDataContent form, string name, string? value)
+    {
+        if (value is null)
+        {
+            return;
+        }
+
+        var part = new StringContent(value, Encoding.UTF8);
+        part.Headers.ContentType = null;
+        part.Headers.ContentDisposition = new ContentDispositionHeaderValue("form-data")
+        {
+            Name = $"\"{name}\"",
+        };
+
+        form.Add(part);
+    }
+
+    private static void File(
+        MultipartFormDataContent form,
+        string name,
+        string fileName,
+        byte[] bytes)
+    {
+        var part = new ByteArrayContent(bytes);
+        part.Headers.ContentType = new MediaTypeHeaderValue("image/webp");
+        part.Headers.ContentDisposition = new ContentDispositionHeaderValue("form-data")
+        {
+            Name = $"\"{name}\"",
+            FileName = $"\"{fileName}\"",
+        };
+
+        form.Add(part);
+    }
+
+    /// <summary>
+    /// A timestamp the server will read the same way every time.
+    /// </summary>
+    /// <remarks>
+    /// Round-trip format, in UTC, invariant culture. This is the field the
+    /// whole product is evidence about, and the generated client's own
+    /// conversion rendered it in the United States' date order — which the
+    /// server refuses, and which a more tolerant server would have had to
+    /// guess at.
+    /// </remarks>
+    private static string Stamp(DateTimeOffset at) =>
+        at.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
+
+    private static string Number(int value) =>
+        value.ToString(CultureInfo.InvariantCulture);
 
     // ---- activity and liveness -------------------------------------------
 
@@ -427,11 +560,24 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
             Refusals.ResponseTo(code, status));
     }
 
+    /// <summary>
+    /// One display, as the enrolment endpoint wants it.
+    /// </summary>
+    /// <remarks>
+    /// The scale factor was missing here, which is worth more than a one-line
+    /// fix note. It is the whole reason <see cref="DisplayInfo"/> carries it
+    /// separately: a laptop at 150% and an external monitor at 100% are
+    /// routine, and a reviewer needs to know which. Unset it serialised as 0,
+    /// which the server refuses outright because the valid range starts at 0.5
+    /// — so the first end-to-end enrolment was rejected with a 400. A field
+    /// that merely degraded quietly would have been much worse.
+    /// </remarks>
     private static DisplayRequest ToDisplayRequest(DisplayInfo display) => new()
     {
         Index = display.Index,
         Width = display.Width,
         Height = display.Height,
+        Scale_factor = display.ScaleFactor,
         Is_primary = display.IsPrimary,
     };
 

@@ -4,6 +4,7 @@ using Oversee.Agent.Tests.Fakes;
 using Oversee.Core.Hosting;
 using Oversee.Core.Capture;
 using Oversee.Core.Time;
+using Oversee.Core.Transparency;
 using Oversee.Core.Upload;
 
 namespace Oversee.Agent.Tests;
@@ -91,6 +92,44 @@ public class AgentHostTests
         using var host = Isolated(services => services.AddSingleton<IClock>(fake));
 
         Assert.Same(fake, host.Services.GetRequiredService<IClock>());
+    }
+
+    [Fact]
+    public void A_host_with_no_indicator_refuses_to_capture()
+    {
+        // The shell is what supplies the real tray icon, and a shell with a bug
+        // in its startup must not quietly monitor somebody. This is the
+        // failure that replaced an unresolvable dependency at startup: the
+        // agent composes, the gate reports what is missing, and nothing is
+        // captured.
+        using var host = Isolated();
+
+        var decision = host.Services.GetRequiredService<MonitoringGate>().MayCapture();
+
+        Assert.False(decision.IsAllowed);
+        Assert.Equal(CaptureVerdict.IndicatorMissing, decision.Verdict);
+        Assert.IsType<NoIndicator>(host.Services.GetRequiredService<IMonitoringIndicator>());
+    }
+
+    [Fact]
+    public void The_shells_indicator_is_the_one_the_gate_asks()
+    {
+        // One container, not two. The shell registers its tray icon and the
+        // capture worker's gate has to be asking that same object — a UI copy
+        // and a worker copy is how an icon ends up saying "paused" while
+        // screenshots are still being taken.
+        var indicator = new FakeIndicator();
+
+        using var host = Isolated(
+            services => services.AddSingleton<IMonitoringIndicator>(indicator));
+
+        var gate = host.Services.GetRequiredService<MonitoringGate>();
+        Assert.Equal(CaptureVerdict.IndicatorMissing, gate.MayCapture().Verdict);
+
+        indicator.Show(IndicatorState.Recording);
+
+        Assert.NotEqual(CaptureVerdict.IndicatorMissing, gate.MayCapture().Verdict);
+        Assert.Same(indicator, host.Services.GetRequiredService<IMonitoringIndicator>());
     }
 
     [Fact]

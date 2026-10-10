@@ -1,12 +1,19 @@
 using System.IO;
+using System.Net.Http;
 using System.Windows;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Oversee.Agent.Tray;
 using Oversee.Agent.Views;
+using Oversee.Core.Capture;
+using Oversee.Core.Hosting;
 using Oversee.Core.Policy;
+using Oversee.Core.Security;
 using Oversee.Core.Time;
 using Oversee.Core.Transparency;
+using Oversee.Core.Upload;
 
 namespace Oversee.Agent;
 
@@ -17,39 +24,50 @@ namespace Oversee.Agent;
 /// <remarks>
 /// Everything that captures, spools or uploads lives in Oversee.Core so it can
 /// be tested headless, and an architecture test keeps it that way. This class
-/// shows the person what is happening and gives them the controls the product
-/// promises.
+/// shows the person what is happening, gives them the controls the product
+/// promises, and starts the host that does the work.
 ///
-/// The indicator comes up before anything else, and the agent shuts down if it
+/// The indicator comes up before anything else and the agent shuts down if it
 /// cannot be shown. That ordering is the point rather than a detail: there is
-/// no moment in this agent's life where it is running without a visible sign
-/// of it (specs/constitution.md P1).
+/// no moment in this agent's life where it is running without a visible sign of
+/// it (specs/constitution.md P1).
 ///
-/// The capture and upload workers are not wired in yet — that is V16. What
-/// runs today is the whole visible surface: enrol, read the notice, accept or
-/// decline, see what is monitored, pause.
+/// One container, not two. The tray icon is registered into the host as the
+/// monitoring indicator, so the gate the capture worker asks and the icon the
+/// person looks at are the same object. The alternative — a UI copy and a
+/// worker copy — is how an icon ends up saying "paused" while screenshots are
+/// still being taken.
 /// </remarks>
 public partial class App : Application
 {
     private readonly IClock _clock = new SystemClock();
 
+    private ILoggerFactory _loggers = NullLoggerFactory.Instance;
+    private HttpClient? _http;
+    private IScreenSource? _screen;
+    private ICredentialStore? _credentials;
+    private DeviceEnroller? _enroller;
+    private IHost? _host;
+    private string _data = string.Empty;
+
     private TrayIconController? _tray;
     private MonitoringGate? _gate;
     private PolicyClient? _policy;
     private PauseController? _pauses;
+    private IOverseeServer? _server;
 
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
 
-        var data = AgentPaths.DataDirectory();
-        var logger = NullLoggerFactory.Instance;
+        _data = AgentPaths.DataDirectory();
+        _loggers = LoggerFactory.Create(
+            builder => builder.AddDebug().SetMinimumLevel(LogLevel.Debug));
 
-        _policy = new PolicyClient(
-            new UnconfiguredPolicySource(),
-            new DpapiPolicyCache(data),
-            _clock,
-            logger.CreateLogger<PolicyClient>());
+        _http = new HttpClient { Timeout = TimeSpan.FromSeconds(60) };
+        _screen = ScreenSourceSelector.ForThisMachine();
+        _credentials = new DpapiCredentialStore(_data);
+        _enroller = DeviceEnroller.Real(_http, _credentials, _screen, _clock, _loggers);
 
         _tray = new TrayIconController(
             showDisclosure: ShowDisclosure,
@@ -57,22 +75,12 @@ public partial class App : Application
             showPause: ShowPause,
             canPause: CanPause);
 
-        _gate = new MonitoringGate(_tray, _policy, _clock, logger.CreateLogger<MonitoringGate>());
-
-        _pauses = new PauseController(
-            new DpapiPauseLedger(data),
-            _policy,
-            _gate,
-            _clock,
-            logger.CreateLogger<PauseController>());
-
         try
         {
             // Before anything else. An agent that cannot show its indicator
             // must not reach the point of capturing, and the only honest
             // response is to stop.
-            _tray.Show(
-                _policy.HasPolicy ? IndicatorState.AwaitingConsent : IndicatorState.Stopped);
+            _tray.Show(IndicatorState.Stopped);
         }
         catch (IndicatorUnavailableException unavailable)
         {
@@ -85,45 +93,206 @@ public partial class App : Application
             return;
         }
 
-        ShowFirstRunIfNeeded();
+        PromoteIndicator();
+
+        // The rest is asynchronous — enrolment and the first policy fetch both
+        // talk to the server — so it continues on the dispatcher rather than
+        // blocking the UI thread inside OnStartup.
+        _ = StartAsync();
     }
 
     /// <summary>
-    /// Enrol, then show the notice, in that order.
+    /// Ask Windows to keep the indicator on the taskbar.
     /// </summary>
     /// <remarks>
-    /// Enrolment has to come first because the disclosure wording is the
-    /// administrator's and arrives with the policy. Showing a generic notice
-    /// and swapping it afterwards would mean the person acknowledged something
-    /// other than what was recorded.
+    /// After the icon exists, because Windows only records a taskbar
+    /// preference for an icon it has already seen.
     /// </remarks>
-    private void ShowFirstRunIfNeeded()
+    private void PromoteIndicator()
     {
-        if (!_policy!.HasPolicy)
+        var log = _loggers.CreateLogger<App>();
+        var executable = Environment.ProcessPath;
+
+        if (string.IsNullOrWhiteSpace(executable))
         {
-            var enrolment = new EnrollmentWindow(
-                defaultServerUrl: "https://",
-                enrolAsync: (_, _, _) =>
-                    Task.FromResult(new EnrolmentOutcome(Succeeded: false, Code: "unreachable")));
+            log.LogWarning(
+                "This process has no executable path, so the indicator's taskbar preference "
+                + "cannot be set.");
+            return;
+        }
 
-            enrolment.ShowDialog();
+        var promotion = IndicatorPromotion.Promote(executable);
+        log.LogInformation("{Promotion}", IndicatorPromotion.Describe(promotion));
+    }
 
-            if (!enrolment.Enrolled)
+    /// <summary>
+    /// Get from "running with an indicator" to "monitoring", or stop visibly.
+    /// </summary>
+    /// <remarks>
+    /// Every exit from this method leaves the person with an indicator that
+    /// tells them the truth. There is no path that ends with a hidden agent and
+    /// none that ends with capture before the notice has been accepted.
+    /// </remarks>
+    private async Task StartAsync()
+    {
+        var log = _loggers.CreateLogger<App>();
+
+        try
+        {
+            // Three outcomes, not two. Already enrolled; never enrolled, so
+            // offer setup; or enrolled with credentials that cannot be read,
+            // which must not be answered by offering a fresh setup — that
+            // would hide tampering behind a new enrolment.
+            if (!TryReadEnrolledServer(log, out var server))
             {
-                // Left running and visibly stopped, rather than exiting. An
+                return;
+            }
+
+            server ??= await SetUpAsync().ConfigureAwait(true);
+
+            if (server is null)
+            {
+                // Left running and visibly stopped rather than exiting. An
                 // agent that vanished when setup was cancelled would look like
                 // one that had been removed.
                 _tray!.Show(IndicatorState.Stopped);
                 return;
             }
-        }
 
-        ShowDisclosure();
+            _host = AgentHost.Create(
+                services =>
+                {
+                    // The shell's own instances, so the host shares them rather
+                    // than building a second screen source, a second HTTP
+                    // client and a second view of the credentials.
+                    services.AddSingleton(_http!);
+                    services.AddSingleton(_screen!);
+                    services.AddSingleton(_credentials!);
+                    services.AddSingleton(_clock);
+
+                    // The real indicator. Without this the host resolves
+                    // NoIndicator and refuses to capture, which is the right
+                    // behaviour for a shell that forgot and the wrong one here.
+                    services.AddSingleton<IMonitoringIndicator>(_tray!);
+                },
+                new AgentOptions(server, _data));
+
+            _policy = _host.Services.GetRequiredService<PolicyClient>();
+            _gate = _host.Services.GetRequiredService<MonitoringGate>();
+            _pauses = _host.Services.GetRequiredService<PauseController>();
+            _server = _host.Services.GetRequiredService<IOverseeServer>();
+
+            // One policy fetch before any worker starts. The notice has to be
+            // the administrator's current wording, and whether consent is still
+            // on record is the server's answer rather than a local flag — which
+            // is what stops a restart asking somebody to accept the same notice
+            // every morning.
+            if (!await LoadPolicyAsync(log).ConfigureAwait(true))
+            {
+                return;
+            }
+
+            if (_policy.ConsentRequired)
+            {
+                ShowDisclosure();
+            }
+            else
+            {
+                _gate.ConsentGiven();
+            }
+
+            await _host.StartAsync().ConfigureAwait(true);
+            Refresh();
+
+            log.LogInformation(
+                "Agent started against {Server} using {Source}", server, _screen!.Name);
+        }
+        catch (Exception exception)
+        {
+            // Nothing above is allowed to take the process down. The indicator
+            // stays up saying the agent is stopped, which is true, and the
+            // reason goes to the log.
+            log.LogError(exception, "The agent could not start");
+            StopVisibly(
+                "Oversee could not start. Tell your administrator what this says: "
+                + exception.Message);
+        }
     }
 
+    /// <summary>
+    /// The server this machine already belongs to, read from its credentials.
+    /// </summary>
+    /// <returns>
+    /// False when the credentials exist but cannot be read, which is a stop
+    /// rather than a reason to start over.
+    /// </returns>
+    private bool TryReadEnrolledServer(ILogger log, out string? server)
+    {
+        try
+        {
+            server = _enroller!.EnrolledServer();
+            return true;
+        }
+        catch (CredentialStoreException unreadable)
+        {
+            log.LogError(unreadable, "The stored credentials could not be read");
+            StopVisibly(
+                "Oversee is set up on this computer but its saved credentials cannot be read, "
+                + "so it will not connect. Ask your administrator to remove this computer and "
+                + "set it up again.");
+            server = null;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Ask for an enrolment code, and return the server it enrolled against.
+    /// </summary>
+    private async Task<string?> SetUpAsync()
+    {
+        var window = new EnrollmentWindow(
+            defaultServerUrl: "https://",
+            enrolAsync: (url, code, token) => _enroller!.EnrolAsync(url, code, token));
+
+        window.ShowDialog();
+
+        if (!window.Enrolled)
+        {
+            return null;
+        }
+
+        // Yield so the dialog has actually gone before the host starts behind
+        // it; the first capture otherwise photographs the setup window.
+        await Task.Yield();
+
+        return _enroller!.EnrolledServer();
+    }
+
+    private async Task<bool> LoadPolicyAsync(ILogger log)
+    {
+        try
+        {
+            await _policy!.RefreshAsync(CancellationToken.None).ConfigureAwait(true);
+            return true;
+        }
+        catch (NoPolicyException missing)
+        {
+            // No rules and nothing cached. Capturing on invented defaults is
+            // the one thing the policy client exists to prevent, so the agent
+            // sits visibly stopped until the server answers.
+            log.LogError(missing, "No policy is available");
+            StopVisibly(missing.Message);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// Show the notice, and record acceptance with the server before capture
+    /// begins.
+    /// </summary>
     private void ShowDisclosure()
     {
-        if (!_policy!.HasPolicy)
+        if (_policy?.HasPolicy is not true || _server is null)
         {
             MessageBox.Show(
                 "This computer has not been set up yet, so there is no monitoring notice to "
@@ -134,9 +303,16 @@ public partial class App : Application
             return;
         }
 
+        var policy = _policy.Current;
+
         var window = new DisclosureWindow(
-            _policy.Current,
-            acceptAsync: _ => Task.CompletedTask);
+            policy,
+            // The digest, not the text. The server records which wording was
+            // accepted by its hash, so an administrator who edits the notice
+            // afterwards cannot be shown as holding an acceptance for the new
+            // wording.
+            acceptAsync: token => _server.AcceptDisclosureAsync(
+                policy.DisclosureSha256, _clock.UtcNow, token));
 
         window.ShowDialog();
 
@@ -150,7 +326,7 @@ public partial class App : Application
 
     private void ShowWhatIsMonitored()
     {
-        if (!_policy!.HasPolicy)
+        if (_policy?.HasPolicy is not true)
         {
             MessageBox.Show(
                 "This computer has not been set up yet, so nothing is being monitored.",
@@ -166,7 +342,7 @@ public partial class App : Application
 
     private void ShowPause()
     {
-        if (!_policy!.HasPolicy)
+        if (_policy?.HasPolicy is not true)
         {
             return;
         }
@@ -176,7 +352,7 @@ public partial class App : Application
     }
 
     private bool CanPause() =>
-        _policy!.HasPolicy && _pauses!.RemainingBudget() > TimeSpan.Zero;
+        _policy?.HasPolicy is true && _pauses!.RemainingBudget() > TimeSpan.Zero;
 
     /// <summary>
     /// Put the indicator in whatever state the gate says it should be.
@@ -189,7 +365,12 @@ public partial class App : Application
     /// </remarks>
     private void Refresh()
     {
-        var decision = _gate!.MayCapture();
+        if (_gate is null)
+        {
+            return;
+        }
+
+        var decision = _gate.MayCapture();
 
         try
         {
@@ -202,9 +383,46 @@ public partial class App : Application
         }
     }
 
+    /// <summary>
+    /// Say what went wrong, and stay up showing that nothing is being captured.
+    /// </summary>
+    private void StopVisibly(string message)
+    {
+        try
+        {
+            _tray?.Show(IndicatorState.Stopped);
+        }
+        catch (IndicatorUnavailableException)
+        {
+            // Already the worse failure, and already being reported.
+        }
+
+        MessageBox.Show(message, "Oversee", MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
     protected override void OnExit(ExitEventArgs e)
     {
+        // Stopped rather than abandoned. The workers close the open activity
+        // interval and flush on the way out, and without that the last stretch
+        // of every working day is a gap nobody can explain.
+        if (_host is not null)
+        {
+            try
+            {
+                _host.StopAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+            }
+            catch (Exception exception)
+            {
+                System.Diagnostics.Debug.WriteLine(exception);
+            }
+
+            _host.Dispose();
+        }
+
         _tray?.Dispose();
+        _http?.Dispose();
+        _loggers.Dispose();
+
         base.OnExit(e);
     }
 }
@@ -228,22 +446,4 @@ internal static class AgentPaths
         Directory.CreateDirectory(directory);
         return directory;
     }
-}
-
-/// <summary>
-/// A policy source that cannot reach anything, used until V16 wires the HTTP
-/// client in.
-/// </summary>
-/// <remarks>
-/// Deliberately explicit rather than a null object that pretends to succeed.
-/// With this in place the agent starts, shows its indicator as stopped, and
-/// says it has not been set up — which is the truth. A stub returning an
-/// invented policy would have the agent describing rules nobody approved, which
-/// is the one thing the policy client exists to prevent.
-/// </remarks>
-internal sealed class UnconfiguredPolicySource : IPolicySource
-{
-    public Task<PolicyFetch?> FetchAsync(string? etag, CancellationToken cancellationToken) =>
-        throw new PolicyUnavailableException(
-            "This build of the agent cannot reach a server yet.");
 }
