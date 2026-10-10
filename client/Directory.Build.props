@@ -13,7 +13,20 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
-    <InvariantGlobalization>true</InvariantGlobalization>
+    <!--
+      Real culture data, not invariant mode.
+
+      Invariant globalization looks like a sensible default for a background
+      agent, and it crashes this one on startup: WPF reads the keyboard layout
+      and builds a CultureInfo from it, which throws CultureNotFoundException
+      in invariant mode before any window appears. Found by running the agent
+      rather than by reading the build file.
+
+      It is also wrong for the product. A monitored person reads dates and
+      times in these windows, and they should be in their own format rather
+      than a neutral one chosen for the convenience of the build.
+    -->
+    <InvariantGlobalization>false</InvariantGlobalization>
     <Deterministic>true</Deterministic>
   </PropertyGroup>
 

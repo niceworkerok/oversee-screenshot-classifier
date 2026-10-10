@@ -10,6 +10,10 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <UseWPF>true</UseWPF>
+    <!-- For the tray icon. WPF has no notification-area API, and WinForms's
+         NotifyIcon re-registers itself when Explorer restarts, which is
+         exactly the failure the monitoring indicator must survive. -->
+    <UseWindowsForms>true</UseWindowsForms>
   </PropertyGroup>
 
 </Project>

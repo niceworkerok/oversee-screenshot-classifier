@@ -8,18 +8,22 @@ namespace Oversee.Agent.Tests;
 /// </summary>
 public class ArchitectureTests
 {
-    private static readonly string[] WpfAssemblies =
+    private static readonly string[] UiAssemblies =
     [
         "PresentationFramework",
         "PresentationCore",
         "WindowsBase",
         "System.Xaml",
+        // WinForms as well as WPF. The tray icon needs it, which means the
+        // shell references it, and the pipeline must not start doing so
+        // quietly through a shared helper.
+        "System.Windows.Forms",
     ];
 
     private static Assembly CoreAssembly => typeof(AgentHost).Assembly;
 
     [Fact]
-    public void Core_does_not_use_wpf()
+    public void Core_does_not_use_any_ui_framework()
     {
         // The whole capture pipeline has to run headless in CI against a fake
         // screen source. A MessageBox in an error path inside Oversee.Core
@@ -37,7 +41,7 @@ public class ArchitectureTests
             .Where(name => name is not null)
             .ToArray();
 
-        var violations = referenced.Intersect(WpfAssemblies, StringComparer.OrdinalIgnoreCase);
+        var violations = referenced.Intersect(UiAssemblies, StringComparer.OrdinalIgnoreCase);
 
         Assert.Empty(violations);
     }

@@ -1,9 +1,14 @@
 ﻿<Application x:Class="Oversee.Agent.App"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:local="clr-namespace:Oversee.Agent"
-             StartupUri="MainWindow.xaml">
-    <Application.Resources>
-         
-    </Application.Resources>
+             ShutdownMode="OnExplicitShutdown">
+
+    <!--
+      No StartupUri, and ShutdownMode is explicit. This agent has no main
+      window: it lives in the notification area and opens windows when there is
+      something to say. The default OnLastWindowClose would shut the whole
+      agent down the moment somebody closed the "what is monitored" window.
+    -->
+
+    <Application.Resources />
 </Application>
