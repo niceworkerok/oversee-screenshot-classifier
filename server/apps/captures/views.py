@@ -2,16 +2,13 @@
 
 from __future__ import annotations
 
-from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.request import Request
 from rest_framework.response import Response
 
 from apps.captures.serializers import (
-    CaptureUploadResponseSerializer,
     CaptureUploadSerializer,
-    LiveFrameResponseSerializer,
     LiveFrameUploadSerializer,
 )
 from apps.captures.services import (
@@ -75,23 +72,6 @@ class CaptureUploadView(CapturingAgentAPIView):
     # Multipart is the only encoding here that can carry an image, so it is the
     # only one advertised. The form parser stays because a suppressed capture
     # has no file and an older agent may still send it that way.
-    @extend_schema(
-        request={"multipart/form-data": CaptureUploadSerializer},
-        responses={
-            200: CaptureUploadResponseSerializer,
-            201: CaptureUploadResponseSerializer,
-        },
-        operation_id="uploadCapture",
-        summary="Upload a capture",
-        description=(
-            "Stores one display's screenshot. Multi-monitor captures send one request "
-            "per display sharing a group_id. Sending the same group_id and "
-            "display_index again returns 200 with the existing record rather than "
-            "storing a duplicate, so an agent that never saw a response can retry "
-            "safely. Send a suppression reason instead of an image when a capture was "
-            "deliberately not taken."
-        ),
-    )
     def post(self, request: Request) -> Response:
         device = request.device  # type: ignore[attr-defined]
 
@@ -182,18 +162,6 @@ class LiveFrameView(CapturingAgentAPIView):
     # Multipart only, for the reason given on the capture endpoint above: a
     # live frame is always an image, and advertising a body shape that cannot
     # carry one is how the generated client ended up unable to send it.
-    @extend_schema(
-        request={"multipart/form-data": LiveFrameUploadSerializer},
-        responses={200: LiveFrameResponseSerializer},
-        operation_id="sendLiveFrame",
-        summary="Send a live preview frame",
-        description=(
-            "Replaces this device's single preview frame. Frames are never retained, "
-            "never appear in capture history, and are not a substitute for a capture: "
-            "a frame that fails to upload should be dropped rather than queued, "
-            "because a stale preview is worth nothing."
-        ),
-    )
     def put(self, request: Request) -> Response:
         device = request.device  # type: ignore[attr-defined]
 

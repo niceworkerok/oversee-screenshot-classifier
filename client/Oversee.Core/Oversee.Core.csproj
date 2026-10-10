@@ -24,10 +24,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Oversee.Api\Oversee.Api.csproj" />
-  </ItemGroup>
-
-  <ItemGroup>
     <!-- Workers and other internals are visible to the test project so they
          need not be part of the public surface just to be tested. -->
     <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">

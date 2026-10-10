@@ -488,3 +488,4 @@ internal static class AgentPaths
         return directory;
     }
 }
+

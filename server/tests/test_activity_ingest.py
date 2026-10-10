@@ -30,7 +30,7 @@ from apps.activity.services import (
     unobserved_duration,
 )
 from apps.common.errors import ErrorCode
-from apps.devices.auth import issue_device_tokens
+from apps.devices.auth import issue_device_token
 from apps.devices.models import Device, DeviceStatus
 from apps.devices.services import record_consent
 from apps.org.models import CapturePolicy, Organization
@@ -83,7 +83,7 @@ def device(organization: Organization, policy: CapturePolicy) -> Device:
 
 def agent_for(device: Device) -> APIClient:
     client = APIClient()
-    client.credentials(HTTP_AUTHORIZATION=f"Bearer {issue_device_tokens(device).access_token}")
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {issue_device_token(device).plaintext}")
     return client
 
 

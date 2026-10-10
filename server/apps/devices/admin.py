@@ -165,14 +165,14 @@ class EnrollmentTokenAdmin(admin.ModelAdmin):
 
 @admin.register(DeviceCredential)
 class DeviceCredentialAdmin(admin.ModelAdmin):
-    """Read-only. Credentials are issued and rotated by the agent protocol.
+    """Read-only. Credentials are issued by the agent protocol.
 
-    Visible so an administrator can see that a revoked device's credentials
-    really were withdrawn, and spot a device holding an unexpected number of
-    them.
+    Visible so an administrator can see that a revoked device really was
+    locked out, and spot a device holding more than the one live credential it
+    should have.
     """
 
-    list_display = ("device", "state", "issued_at", "expires_at", "used_at", "revoked_at")
+    list_display = ("device", "state", "issued_at", "revoked_at")
     list_filter = ("device__organization",)
 
     def has_add_permission(self, request: HttpRequest) -> bool:  # noqa: ARG002

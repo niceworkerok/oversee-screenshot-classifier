@@ -181,7 +181,7 @@ class FakeAgent:
         self.device_id = body["device_id"]
         self.device_status = body["device_status"]
         self.policy = body["policy"]
-        self.transport.set_token(body["access_token"])
+        self.transport.set_token(body["device_token"])
         return body
 
     def fetch_policy(self, *, revalidate: bool = False) -> Any:

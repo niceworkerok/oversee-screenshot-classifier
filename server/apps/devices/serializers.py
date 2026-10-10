@@ -75,16 +75,12 @@ class PolicyDocumentSerializer(serializers.Serializer):
     interval_jitter_pct = serializers.IntegerField()
     min_capture_gap_seconds = serializers.IntegerField()
     idle_threshold_seconds = serializers.IntegerField()
-    keyframe_interval_seconds = serializers.IntegerField()
-    phash_dedup_distance = serializers.IntegerField()
 
     image_long_edge_px = serializers.IntegerField()
     webp_quality = serializers.IntegerField()
     max_image_bytes = serializers.IntegerField()
 
     max_spool_mb = serializers.IntegerField()
-    max_upload_kbps = serializers.IntegerField()
-    defer_on_metered = serializers.BooleanField()
     heartbeat_interval_seconds = serializers.IntegerField()
     policy_poll_interval_seconds = serializers.IntegerField()
 
@@ -94,22 +90,6 @@ class PolicyDocumentSerializer(serializers.Serializer):
     blocked_title_patterns = serializers.ListField(child=serializers.CharField())
 
     retention_days = serializers.IntegerField()
-
-
-class EnrollResponseSerializer(serializers.Serializer):
-    """What a newly enrolled agent receives.
-
-    The refresh token appears here once and is never retrievable again: only
-    its digest is stored.
-    """
-
-    device_id = serializers.UUIDField()
-    device_status = serializers.CharField()
-    access_token = serializers.CharField()
-    access_expires_at = serializers.DateTimeField()
-    refresh_token = serializers.CharField()
-    refresh_expires_at = serializers.DateTimeField()
-    policy = PolicyDocumentSerializer()
 
 
 class ConsentSerializer(serializers.Serializer):
@@ -139,19 +119,6 @@ class ConsentSerializer(serializers.Serializer):
         return value
 
 
-class ConsentResponseSerializer(serializers.Serializer):
-    """What the agent learns after recording consent.
-
-    Declared rather than left to be inferred, because the generated C# client
-    is built from this shape (specs/constitution.md P6).
-    """
-
-    device_status = serializers.CharField(help_text="The device's status after recording.")
-    policy_version = serializers.IntegerField(help_text="Policy version acknowledged.")
-    acknowledged_at = serializers.DateTimeField()
-    may_capture = serializers.BooleanField(help_text="Whether the agent may now send captures.")
-
-
 def policy_document(policy: Any) -> dict[str, Any]:
     """The policy as an agent receives it.
 
@@ -168,14 +135,10 @@ def policy_document(policy: Any) -> dict[str, Any]:
         "interval_jitter_pct": policy.interval_jitter_pct,
         "min_capture_gap_seconds": policy.min_capture_gap_seconds,
         "idle_threshold_seconds": policy.idle_threshold_seconds,
-        "keyframe_interval_seconds": policy.keyframe_interval_seconds,
-        "phash_dedup_distance": policy.phash_dedup_distance,
         "image_long_edge_px": policy.image_long_edge_px,
         "webp_quality": policy.webp_quality,
         "max_image_bytes": policy.max_image_bytes,
         "max_spool_mb": policy.max_spool_mb,
-        "max_upload_kbps": policy.max_upload_kbps,
-        "defer_on_metered": policy.defer_on_metered,
         "heartbeat_interval_seconds": policy.heartbeat_interval_seconds,
         "policy_poll_interval_seconds": policy.policy_poll_interval_seconds,
         "pause_max_minutes": policy.pause_max_minutes,
@@ -184,20 +147,6 @@ def policy_document(policy: Any) -> dict[str, Any]:
         "blocked_title_patterns": list(policy.blocked_title_patterns or []),
         "retention_days": policy.retention_days,
     }
-
-
-class PolicyResponseSerializer(serializers.Serializer):
-    """What a policy poll returns.
-
-    consent_required saves the agent from having to attempt an upload and be
-    refused in order to discover that the notice must be shown again.
-    """
-
-    policy = PolicyDocumentSerializer()
-    consent_required = serializers.BooleanField(
-        help_text="True when the person must acknowledge the notice before capture resumes."
-    )
-    device_status = serializers.CharField()
 
 
 class CaptureGapSerializer(serializers.Serializer):
@@ -273,57 +222,3 @@ class HeartbeatSerializer(serializers.Serializer):
             "than silence. Safe to resend: the server converges on one record per window."
         ),
     )
-
-
-class HeartbeatResponseSerializer(serializers.Serializer):
-    """What the agent learns from checking in.
-
-    `commands` is the part it acts on. An empty list means carry on.
-    """
-
-    received_at = serializers.DateTimeField()
-    clock_offset_ms = serializers.IntegerField(
-        help_text="Agent clock minus server clock, as the server measured it."
-    )
-    commands = serializers.ListField(
-        child=serializers.CharField(),
-        help_text="Instructions, most urgent first. Empty means nothing to do.",
-    )
-    policy_version = serializers.IntegerField(help_text="The policy version now in force.")
-    next_heartbeat_seconds = serializers.IntegerField(
-        help_text="How long to wait before checking in again."
-    )
-    dropped_captures_recorded = serializers.IntegerField(
-        help_text=(
-            "How many reported gaps are now on record, including ones already known. "
-            "The agent stops offering these."
-        )
-    )
-
-
-class RefreshSerializer(serializers.Serializer):
-    """What an agent sends to exchange a refresh credential."""
-
-    refresh_token = serializers.CharField(
-        max_length=200,
-        trim_whitespace=False,
-        help_text=(
-            "The refresh credential issued at enrolment or at the last refresh. "
-            "Exchanged exactly once: presenting it twice revokes the device."
-        ),
-    )
-
-
-class RefreshResponseSerializer(serializers.Serializer):
-    """The new pair.
-
-    The refresh token is returned once and never again, so an agent that loses
-    the response must re-enrol. That is the cost of rotating on every use, and
-    it is the right side of the trade: a credential readable from disk is only
-    useful until the next refresh.
-    """
-
-    access_token = serializers.CharField()
-    access_expires_at = serializers.DateTimeField()
-    refresh_token = serializers.CharField()
-    refresh_expires_at = serializers.DateTimeField()

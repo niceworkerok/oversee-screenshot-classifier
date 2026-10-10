@@ -20,7 +20,7 @@ from rest_framework.test import APIClient
 from apps.audit.models import AuditEvent
 from apps.common.errors import ErrorCode
 from apps.devices.api import CapturingAgentAPIView
-from apps.devices.auth import issue_device_tokens
+from apps.devices.auth import issue_device_token
 from apps.devices.models import ConsentImmutableError, ConsentRecord, Device, DeviceStatus
 from apps.devices.services import (
     StaleDisclosureError,
@@ -59,7 +59,7 @@ def device(organization: Organization, policy: CapturePolicy) -> Device:
 @pytest.fixture
 def agent(device: Device) -> APIClient:
     client = APIClient()
-    client.credentials(HTTP_AUTHORIZATION=f"Bearer {issue_device_tokens(device).access_token}")
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {issue_device_token(device).plaintext}")
     return client
 
 
@@ -339,7 +339,7 @@ class TestTheEndpoint:
         device.revoked_at = timezone.now()
         device.save()
         client = APIClient()
-        client.credentials(HTTP_AUTHORIZATION=f"Bearer {issue_device_tokens(device).access_token}")
+        client.credentials(HTTP_AUTHORIZATION=f"Bearer {issue_device_token(device).plaintext}")
 
         response = client.post(reverse("agent:consent"), consent_payload(policy), format="json")
 
@@ -364,7 +364,7 @@ class TestCaptureIsGatedOnConsent:
             "/api/v1/agent/probe",
             {},
             format="json",
-            HTTP_AUTHORIZATION=f"Bearer {issue_device_tokens(device).access_token}",
+            HTTP_AUTHORIZATION=f"Bearer {issue_device_token(device).plaintext}",
         )
 
         response = ProbeView.as_view()(request)
@@ -388,7 +388,7 @@ class TestCaptureIsGatedOnConsent:
             "/api/v1/agent/probe",
             {},
             format="json",
-            HTTP_AUTHORIZATION=f"Bearer {issue_device_tokens(device).access_token}",
+            HTTP_AUTHORIZATION=f"Bearer {issue_device_token(device).plaintext}",
         )
 
         response = ProbeView.as_view()(request)

@@ -20,7 +20,7 @@ from apps.audit.models import AuditEvent
 from apps.captures.models import CaptureGap
 from apps.captures.services import MAX_GAPS_PER_HEARTBEAT
 from apps.common.errors import ErrorCode
-from apps.devices.auth import issue_device_tokens
+from apps.devices.auth import issue_device_token
 from apps.devices.models import (
     MISSED_HEARTBEATS_BEFORE_OFFLINE,
     SUSPICIOUS_CLOCK_OFFSET_MS,
@@ -79,7 +79,7 @@ def device(organization: Organization, policy: CapturePolicy) -> Device:
 
 def agent_for(device: Device) -> APIClient:
     client = APIClient()
-    client.credentials(HTTP_AUTHORIZATION=f"Bearer {issue_device_tokens(device).access_token}")
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {issue_device_token(device).plaintext}")
     return client
 
 

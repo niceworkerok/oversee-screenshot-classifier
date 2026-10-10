@@ -17,7 +17,6 @@ import pytest
 REQUIRED_MODULES = [
     "django",
     "rest_framework",
-    "drf_spectacular",
     "rest_framework_simplejwt",
     "axes",
     "environ",

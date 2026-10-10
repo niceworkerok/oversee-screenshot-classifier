@@ -17,7 +17,6 @@ from apps.accounts.models import ADMIN_SITE_ROLES, Role, UserProfile, validate_t
 from apps.accounts.services import (
     create_profile,
     is_admin,
-    is_auditor,
     is_supervisor,
     may_open_admin_site,
     profile_of,
@@ -27,7 +26,7 @@ from apps.org.models import Organization
 
 pytestmark = pytest.mark.django_db
 
-ALL_PREDICATES = (is_admin, is_supervisor, is_auditor, may_open_admin_site)
+ALL_PREDICATES = (is_admin, is_supervisor, may_open_admin_site)
 
 
 @pytest.fixture
@@ -51,7 +50,6 @@ class TestRolePredicates:
         [
             (Role.ADMIN, is_admin),
             (Role.SUPERVISOR, is_supervisor),
-            (Role.AUDITOR, is_auditor),
         ],
     )
     def test_each_role_matches_only_its_own_predicate(
@@ -59,11 +57,7 @@ class TestRolePredicates:
     ) -> None:
         profile = profile_with(organization, role)
 
-        matching = [
-            predicate
-            for predicate in (is_admin, is_supervisor, is_auditor)
-            if predicate(profile.user)
-        ]
+        matching = [predicate for predicate in (is_admin, is_supervisor) if predicate(profile.user)]
 
         assert matching == [expected]
 
@@ -130,11 +124,8 @@ class TestDisabledAccounts:
 
 
 class TestAdminSiteAccess:
-    @pytest.mark.parametrize("role", [Role.ADMIN, Role.AUDITOR])
-    def test_admins_and_auditors_may_open_the_admin_site(
-        self, organization: Organization, role: Role
-    ) -> None:
-        profile = profile_with(organization, role)
+    def test_an_administrator_may_open_the_admin_site(self, organization: Organization) -> None:
+        profile = profile_with(organization, Role.ADMIN)
 
         assert may_open_admin_site(profile.user)
         profile.user.refresh_from_db()
@@ -151,7 +142,7 @@ class TestAdminSiteAccess:
         assert not profile.user.is_staff
 
     def test_role_set_matches_the_models_declaration(self) -> None:
-        assert set(ADMIN_SITE_ROLES) == {Role.ADMIN, Role.AUDITOR}
+        assert set(ADMIN_SITE_ROLES) == {Role.ADMIN}
 
     def test_creating_a_profile_never_grants_superuser(self, organization: Organization) -> None:
         profile = profile_with(organization, Role.ADMIN)
@@ -221,9 +212,9 @@ class TestProfileConstraints:
         assert UserProfile.objects.count() == 0
 
     def test_str_names_the_person_and_the_role(self, organization: Organization) -> None:
-        profile = profile_with(organization, Role.AUDITOR, username="ada")
+        profile = profile_with(organization, Role.SUPERVISOR, username="ada")
 
-        assert str(profile) == "ada (Auditor)"
+        assert str(profile) == "ada (Supervisor)"
 
 
 class TestDisplayTimezone:

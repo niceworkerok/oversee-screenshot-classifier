@@ -19,7 +19,7 @@ from rest_framework.views import APIView
 from apps.audit.models import AuditEvent
 from apps.common.errors import ErrorCode
 from apps.devices.api import AgentAPIView, CapturingAgentAPIView
-from apps.devices.auth import DeviceJWTAuthentication, issue_device_tokens
+from apps.devices.auth import DeviceTokenAuthentication, issue_device_token
 from apps.devices.models import ConsentRecord, Device, DeviceStatus
 from apps.devices.permissions import reject_cross_device_write
 from apps.org.models import CapturePolicy, Organization
@@ -98,7 +98,7 @@ def make_device(
 
 
 def call(view: type[APIView], device: Device, method: str = "get", **body: object) -> Response:
-    token = issue_device_tokens(device).access_token
+    token = issue_device_token(device).plaintext
     builder = getattr(factory, method)
     request = builder(
         "/api/v1/agent/test",
@@ -241,7 +241,7 @@ class TestWiring:
         assert not any("DeviceJWT" in entry for entry in defaults)
 
     def test_the_agent_base_view_attaches_device_authentication(self) -> None:
-        assert DeviceJWTAuthentication in AgentAPIView.authentication_classes
+        assert DeviceTokenAuthentication in AgentAPIView.authentication_classes
 
     def test_the_capturing_base_view_adds_the_consent_requirement(self) -> None:
         from apps.devices.permissions import DeviceMayCapture
@@ -264,7 +264,7 @@ class TestNoAccidentalExposure:
                 return Response({"ok": True})
 
         device = make_device(organization, policy)
-        token = issue_device_tokens(device).access_token
+        token = issue_device_token(device).plaintext
         request = factory.get("/api/v1/anything", HTTP_AUTHORIZATION=f"Bearer {token}")
 
         response = OrdinaryView.as_view()(request)

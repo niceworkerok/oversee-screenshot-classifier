@@ -52,10 +52,8 @@ public sealed record AgentPolicy
     public required int IdleThresholdSeconds { get; init; }
 
     /// <summary>How often to capture regardless of change, so a still day is still covered.</summary>
-    public required int KeyframeIntervalSeconds { get; init; }
 
     /// <summary>Perceptual-hash distance below which two captures count as the same.</summary>
-    public required int PhashDedupDistance { get; init; }
 
     public required int ImageLongEdgePx { get; init; }
 
@@ -65,9 +63,7 @@ public sealed record AgentPolicy
 
     public required int MaxSpoolMb { get; init; }
 
-    public required int MaxUploadKbps { get; init; }
 
-    public required bool DeferOnMetered { get; init; }
 
     public required int HeartbeatIntervalSeconds { get; init; }
 

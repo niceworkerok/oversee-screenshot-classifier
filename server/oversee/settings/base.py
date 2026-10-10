@@ -8,7 +8,6 @@ secrets with no default and django-environ raises ImproperlyConfigured.
 
 from __future__ import annotations
 
-from datetime import timedelta
 from pathlib import Path
 
 import environ
@@ -38,7 +37,6 @@ INSTALLED_APPS = [
     "django.contrib.messages",
     "django.contrib.staticfiles",
     "rest_framework",
-    "drf_spectacular",
     "axes",
     "apps.common",
     "apps.org",
@@ -159,7 +157,6 @@ MEDIA_ROOT = Path(env.str("OVERSEE_MEDIA_ROOT", default=str(BASE_DIR / "media"))
 # to being public, never the reverse.
 # ---------------------------------------------------------------------------
 REST_FRAMEWORK = {
-    "DEFAULT_SCHEMA_CLASS": "drf_spectacular.openapi.AutoSchema",
     # RFC 9457 problem documents with a stable machine-readable `code`, which
     # is what the Windows agent branches on (specs/design.md §4.5).
     "EXCEPTION_HANDLER": "apps.common.errors.problem_exception_handler",
@@ -179,44 +176,7 @@ REST_FRAMEWORK = {
     },
 }
 
-SPECTACULAR_SETTINGS = {
-    "TITLE": "Oversee API",
-    "DESCRIPTION": (
-        "Screen-monitoring platform API. The agent endpoints under /api/v1/agent "
-        "are the contract the Windows client is generated from."
-    ),
-    "VERSION": "1.0.0",
-    "OAS_VERSION": "3.1.0",
-    "SCHEMA_PATH_PREFIX": "/api/v1",
-    "SERVE_INCLUDE_SCHEMA": False,
-    "COMPONENT_SPLIT_REQUEST": True,
-    # The served schema and docs are for the administrator, not the public.
-    # The committed openapi/schema.json is what the C# client is generated
-    # from, so locking the route down costs the build nothing — and an
-    # unauthenticated endpoint enumerating every field of a monitoring API is
-    # free reconnaissance.
-    "SERVE_AUTHENTICATION": ["rest_framework.authentication.SessionAuthentication"],
-    "SERVE_PERMISSIONS": ["rest_framework.permissions.IsAdminUser"],
-}
-
 # ---------------------------------------------------------------------------
-# Device tokens (specs/spec.md FR-A2)
-#
-# Access tokens are short-lived and refresh tokens rotate, so a stolen
-# credential has a small window and reuse is detectable.
-# ---------------------------------------------------------------------------
-OVERSEE_DEVICE_ACCESS_TTL = env.int("OVERSEE_DEVICE_ACCESS_TTL", default=900)
-OVERSEE_DEVICE_REFRESH_TTL = env.int("OVERSEE_DEVICE_REFRESH_TTL", default=60 * 60 * 24 * 30)
-
-SIMPLE_JWT = {
-    "ACCESS_TOKEN_LIFETIME": timedelta(seconds=OVERSEE_DEVICE_ACCESS_TTL),
-    "REFRESH_TOKEN_LIFETIME": timedelta(seconds=OVERSEE_DEVICE_REFRESH_TTL),
-    "ROTATE_REFRESH_TOKENS": True,
-    "BLACKLIST_AFTER_ROTATION": True,
-    "ALGORITHM": "HS256",
-    # SIGNING_KEY defaults to SECRET_KEY, which each environment module sets.
-}
-
 # ---------------------------------------------------------------------------
 # Oversee-specific settings
 # ---------------------------------------------------------------------------

@@ -294,72 +294,52 @@ class TestEnrollmentToken:
 
 
 class TestDeviceCredential:
+    """The token a device authenticates with.
+
+    Thinner than it was: the credential no longer expires, is never exchanged,
+    and does not point at a successor. What is left is a digest, a device, and
+    whether it has been withdrawn.
+    """
+
     def make_credential(self, device: Device, **overrides: object) -> DeviceCredential:
-        defaults: dict[str, object] = {
-            "refresh_token_hash": "e" * 64,
-            "expires_at": timezone.now() + timedelta(days=30),
-        }
-        defaults.update(overrides)
-        return DeviceCredential.objects.create(device=device, **defaults)
+        defaults: dict[str, object] = {"token_hash": "e" * 64}
+        return DeviceCredential.objects.create(device=device, **{**defaults, **overrides})
 
     def test_only_a_digest_is_stored(self, device: Device) -> None:
-        self.make_credential(device)
+        """The plaintext never reaches the database, so this table cannot be
+        read to obtain a working credential."""
+        credential = self.make_credential(device)
 
-        stored = {
-            field.name for field in DeviceCredential._meta.fields if "token" in field.name.lower()
-        }
-        assert stored == {"refresh_token_hash"}
+        assert credential.token_hash == "e" * 64
+        assert not hasattr(credential, "token")
 
     def test_a_fresh_credential_is_usable(self, device: Device) -> None:
         credential = self.make_credential(device)
 
-        assert credential.is_usable is True
-        assert credential.state == "usable"
-
-    def test_a_used_credential_is_not_usable(self, device: Device) -> None:
-        """A second exchange of the same credential is the signal that one was
-        stolen, which is why used rows are kept rather than deleted."""
-        credential = self.make_credential(device, used_at=timezone.now())
-
-        assert credential.was_used is True
-        assert credential.is_usable is False
-        assert credential.state == "used"
+        assert credential.is_usable
+        assert credential.state == "active"
 
     def test_a_revoked_credential_is_not_usable(self, device: Device) -> None:
         credential = self.make_credential(device, revoked_at=timezone.now())
 
-        assert credential.is_usable is False
+        assert not credential.is_usable
         assert credential.state == "revoked"
-
-    def test_an_expired_credential_is_not_usable(self, device: Device) -> None:
-        credential = self.make_credential(device, expires_at=timezone.now() - timedelta(minutes=1))
-
-        assert credential.is_usable is False
-        assert credential.state == "expired"
 
     def test_a_digest_is_unique_across_devices(
         self, organization: Organization, policy: CapturePolicy, device: Device
     ) -> None:
+        """Two devices sharing a digest would mean one token naming two
+        machines, and every capture after that attributed to a coin toss."""
         other = Device.objects.create(
             organization=organization,
             policy=policy,
             hostname="WS-0002",
             machine_fingerprint="fp-0002",
         )
-        self.make_credential(device, refresh_token_hash="f" * 64)
+        self.make_credential(device)
 
         with pytest.raises(IntegrityError):
-            self.make_credential(other, refresh_token_hash="f" * 64)
-
-    def test_rotation_links_the_old_credential_to_the_new_one(self, device: Device) -> None:
-        old = self.make_credential(device, refresh_token_hash="1" * 64)
-        new = self.make_credential(device, refresh_token_hash="2" * 64)
-
-        old.rotated_to = new
-        old.used_at = timezone.now()
-        old.save()
-
-        assert new.rotated_from == old
+            self.make_credential(other)
 
     def test_deleting_a_device_removes_its_credentials(self, device: Device) -> None:
         self.make_credential(device)

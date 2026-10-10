@@ -32,13 +32,10 @@ DEFAULT_CAPTURE_INTERVAL_SECONDS = 180
 DEFAULT_INTERVAL_JITTER_PCT = 15
 DEFAULT_MIN_CAPTURE_GAP_SECONDS = 30
 DEFAULT_IDLE_THRESHOLD_SECONDS = 300
-DEFAULT_KEYFRAME_INTERVAL_SECONDS = 1800
-DEFAULT_PHASH_DEDUP_DISTANCE = 3
 DEFAULT_IMAGE_LONG_EDGE_PX = 1920
 DEFAULT_WEBP_QUALITY = 70
 DEFAULT_MAX_IMAGE_BYTES = 1_500_000
 DEFAULT_MAX_SPOOL_MB = 2048
-DEFAULT_MAX_UPLOAD_KBPS = 512
 DEFAULT_HEARTBEAT_INTERVAL_SECONDS = 60
 DEFAULT_POLICY_POLL_INTERVAL_SECONDS = 300
 DEFAULT_PAUSE_MAX_MINUTES = 15
@@ -133,14 +130,10 @@ class CapturePolicy(models.Model):
         "interval_jitter_pct",
         "min_capture_gap_seconds",
         "idle_threshold_seconds",
-        "keyframe_interval_seconds",
-        "phash_dedup_distance",
         "image_long_edge_px",
         "webp_quality",
         "max_image_bytes",
         "max_spool_mb",
-        "max_upload_kbps",
-        "defer_on_metered",
         "heartbeat_interval_seconds",
         "policy_poll_interval_seconds",
         "pause_max_minutes",
@@ -184,16 +177,6 @@ class CapturePolicy(models.Model):
         validators=[MinValueValidator(60), MaxValueValidator(7200)],
         help_text="No input for this long and capture stops until input resumes.",
     )
-    keyframe_interval_seconds = models.PositiveIntegerField(
-        default=DEFAULT_KEYFRAME_INTERVAL_SECONDS,
-        validators=[MinValueValidator(60)],
-        help_text="A full image is uploaded at least this often, however similar it looks.",
-    )
-    phash_dedup_distance = models.PositiveIntegerField(
-        default=DEFAULT_PHASH_DEDUP_DISTANCE,
-        validators=[MaxValueValidator(16)],
-        help_text="0 disables near-duplicate suppression.",
-    )
 
     # --- Encoding (FR-P7, FR-S3) ------------------------------------------
     image_long_edge_px = models.PositiveIntegerField(
@@ -215,14 +198,6 @@ class CapturePolicy(models.Model):
         default=DEFAULT_MAX_SPOOL_MB,
         validators=[MinValueValidator(64)],
         help_text="At the cap the oldest unsent captures are dropped, and the drop is recorded.",
-    )
-    max_upload_kbps = models.PositiveIntegerField(
-        default=DEFAULT_MAX_UPLOAD_KBPS,
-        help_text="0 means unlimited.",
-    )
-    defer_on_metered = models.BooleanField(
-        default=True,
-        help_text="Hold uploads on a metered connection. Capture continues and spools.",
     )
     heartbeat_interval_seconds = models.PositiveIntegerField(
         default=DEFAULT_HEARTBEAT_INTERVAL_SECONDS,
@@ -356,12 +331,6 @@ class CapturePolicy(models.Model):
             errors["min_capture_gap_seconds"] = (
                 "Must not exceed the capture interval, or activity-triggered "
                 "captures could never happen."
-            )
-
-        if self.keyframe_interval_seconds < self.capture_interval_seconds:
-            errors["keyframe_interval_seconds"] = (
-                "Must be at least the capture interval; a keyframe cannot be "
-                "due more often than a capture."
             )
 
         if (

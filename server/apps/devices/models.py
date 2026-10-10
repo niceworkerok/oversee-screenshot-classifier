@@ -289,12 +289,21 @@ class EnrollmentToken(models.Model):
 
 
 class DeviceCredential(models.Model):
-    """One refresh credential issued to a device.
+    """The token a device authenticates with, stored as a digest.
 
-    Stored as a digest only. Rows are kept after rotation rather than deleted,
-    because replaying a credential that has already been exchanged is the
-    signal that one was stolen, and that can only be detected if the old row
-    still exists (FR-A2).
+    One live credential per device. It does not expire; it is checked against
+    this table on every request, so withdrawing a device locks it out at once
+    rather than at the end of some window.
+
+    Revoked rows are kept rather than deleted. A device presenting an old token
+    is how an agent that missed its policy poll discovers it has been
+    withdrawn, and answering "withdrawn" rather than "unknown token" is the
+    difference between an agent that stops and purges and one that retries all
+    day.
+
+    This replaced a rotating refresh credential that also detected a stolen
+    copy being replayed. What that cost, and why it was not worth it here, is
+    in `apps/devices/auth.py` and `specs/plan.md` C2.
     """
 
     device = models.ForeignKey(
@@ -302,24 +311,10 @@ class DeviceCredential(models.Model):
         on_delete=models.CASCADE,
         related_name="credentials",
     )
-    refresh_token_hash = models.CharField(max_length=64, unique=True, editable=False)
+    token_hash = models.CharField(max_length=64, unique=True, editable=False)
 
     issued_at = models.DateTimeField(default=timezone.now, editable=False)
-    expires_at = models.DateTimeField()
-    used_at = models.DateTimeField(
-        null=True,
-        blank=True,
-        help_text="When this credential was exchanged. A second exchange is a reuse.",
-    )
     revoked_at = models.DateTimeField(null=True, blank=True)
-    rotated_to = models.OneToOneField(
-        "self",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="rotated_from",
-        help_text="The credential issued in exchange for this one.",
-    )
 
     class Meta:
         ordering: ClassVar[list[str]] = ["-issued_at"]
@@ -331,30 +326,16 @@ class DeviceCredential(models.Model):
         return f"Credential for {self.device.hostname} ({self.state})"
 
     @property
-    def is_expired(self) -> bool:
-        return timezone.now() >= self.expires_at
-
-    @property
     def is_revoked(self) -> bool:
         return self.revoked_at is not None
 
     @property
-    def was_used(self) -> bool:
-        return self.used_at is not None
-
-    @property
     def is_usable(self) -> bool:
-        return not self.was_used and not self.is_revoked and not self.is_expired
+        return not self.is_revoked
 
     @property
     def state(self) -> str:
-        if self.is_revoked:
-            return "revoked"
-        if self.was_used:
-            return "used"
-        if self.is_expired:
-            return "expired"
-        return "usable"
+        return "revoked" if self.is_revoked else "active"
 
 
 class ConsentRecord(models.Model):

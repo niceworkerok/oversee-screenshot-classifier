@@ -33,7 +33,7 @@ from apps.captures.services import (
 )
 from apps.common.blobstore import InvalidDeviceIdError, get_blob_store
 from apps.common.errors import ErrorCode
-from apps.devices.auth import issue_device_tokens
+from apps.devices.auth import issue_device_token
 from apps.devices.models import Device, DeviceStatus
 from apps.devices.services import decommission_device, record_consent, revoke_device
 from apps.org.models import CapturePolicy, Organization
@@ -98,7 +98,7 @@ def device(organization: Organization, policy: CapturePolicy) -> Device:
 
 def agent_for(device: Device) -> APIClient:
     client = APIClient()
-    client.credentials(HTTP_AUTHORIZATION=f"Bearer {issue_device_tokens(device).access_token}")
+    client.credentials(HTTP_AUTHORIZATION=f"Bearer {issue_device_token(device).plaintext}")
     return client
 
 

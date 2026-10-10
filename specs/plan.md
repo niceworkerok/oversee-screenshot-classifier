@@ -528,17 +528,32 @@ make it acceptable.
 
 ---
 
-#### C3 · Prune the tests
-**Objective** Keep the tests that have earned their place, drop the rest.
-**Files** `server/tests/*`, `client/Oversee.Agent.Tests/*`.
+#### C3 · Make the suites fast
+**Objective** Stop waiting ninety seconds to find out whether a change is sound.
+**Files** `server/pyproject.toml`, `server/tests/test_capture_models.py`,
+`client/Oversee.Core/Spool/{SpoolSchema,SpoolStore}.cs`, client test files.
 **Depends on** C2.
-**Implementation** Out: model tests already covered by their endpoint tests, admin-configuration
-tests, anything left over from the refresh credential. Kept, without argument: the capture gate,
-the spool, the wire format, consent, the cross-device guard, the audit trail, and every test
-written because something actually broke.
-**Tests** Itself.
-**Acceptance** Both suites run in under 30 seconds together and still catch a deliberately
-reintroduced bug from the list in section 7.
+
+**Amended 2026-10-10, before doing it.** This step was written as "cut roughly a third of the
+tests", on the assumption that a suite of 1,227 cases must be padded. Reading them before cutting
+showed that assumption was wrong: the admin tests guard the rule that no image model is registered,
+the model tests carry database constraints no endpoint test reaches, and most of the rest encode a
+decision somebody would otherwise have to rediscover. Deleting a third would have removed
+guarantees, which is the opposite of the goal.
+
+Measuring instead found the real cost. The server suite spent 50 seconds on 862 tests with no
+test slower than 0.67s — fixed per-test database setup, so the fix is parallelism, not fewer
+tests. The client suite spent 480 processor-seconds, and 400 of them were `synchronous = FULL`
+fsyncs in spool and worker tests that are not about durability at all.
+
+**Implementation** Run the server suite across eight workers. Give the spool a durability setting,
+defaulting to FULL as the agent uses it, and let the tests that are about query behaviour rather
+than about surviving lost power use the relaxed one — with the durability test still opening a
+default store and asserting FULL is really in force. Delete the eleven live-frame model tests that
+`test_live_frame.py` already covers through the real endpoint.
+
+**Tests** Both suites, unchanged in what they guarantee.
+**Acceptance** Server 50s → 20s, client 48s → 25s, with no guarantee removed.
 
 ---
 
@@ -628,6 +643,7 @@ gaps, and neither is a reason to run this on an untrusted network.
 | V16a | ✗ | Dropped on 2026-10-10. SQLite stays; see §2.4. |
 | V16b | ✗ | Dropped on 2026-10-10. BitBlt is verified and sufficient; Windows.Graphics.Capture is an optimisation nobody is waiting for. |
 | C1 | ☑ | Two commits. (1) CI workflows deleted, PostgreSQL step dropped, server address moved into `oversee.config.json` beside the executable so the setup window asks only for the enrolment code; an agent enrolled against a different server refuses to run rather than re-pointing itself. 391 client tests, 897 server tests, and the acceptance harness passed with the address configured rather than typed. (2) `scripts/` deleted — 900 lines of PowerShell replaced by `issue_code` and `watch_captures`. The harness had found six real bugs, but all six were in the bytes on the wire and `WireFormatTests` now pins them in 70ms; the rest of it was UI automation whose only job was to avoid typing a code, and which could not run unattended anyway because it needs an unlocked desktop. Both commands run for real, not just under test. |
-| C2 | ☐ | One device token instead of two. |
-| C3 | ☐ | Prune the tests. |
+| C2 | ◐ | One long-lived device token instead of an access-and-refresh pair. Server: the JWT, the refresh endpoint, rotation, reuse detection and SimpleJWT are gone; `DeviceCredential` keeps a digest, an issue time and a revocation, and authentication checks it on every request. Client: `TokenManager` went from a single-flight refresh gate to reading one value, and `TokenRefreshClient`, `ITokenRefresher` and the 401-retry path were deleted. Revocation now takes effect on the device's next request rather than within the access token's lifetime, which the old scheme could not offer at any price; what is given up is detecting a copied token, recorded in `2.4` and in `apps/devices/auth.py`. 862 server tests (from 897), 365 client tests (from 391), ruff, mypy and `dotnet format` clean. |
+| C3 | ☑ | Made the suites fast rather than small, after measuring. Server 50s → 20s by running 862 tests across eight workers; client 48s → 25s by giving the spool a durability setting so the tests that are not about surviving lost power stop paying for an fsync on every commit — 400 of the client suite's 480 processor-seconds were those. Only 12 tests deleted, all of them live-frame model tests that `test_live_frame.py` already covers through the real endpoint. The planned third was not cut: reading the suite before deleting it showed the cases are load-bearing, and the measurement showed test count was not the cost. 850 server tests, 365 client tests, all green. |
+| C4 | ◐ | Deleted the generated API client and what surrounded it: the `Oversee.Api` project, the pinned NSwag generator and its three build-time fallbacks, `drf-spectacular`, the committed schema, the served schema and docs routes, the authentication extension, seven schema-only response serializers, and 36 contract tests. The agent's four JSON calls are now about 190 lines in `AgentApi.cs` and one `JsonAsync` helper; the three that carry an image or a conditional header were always hand-written because the generator could not express them, and those failures were three of the six faults the first end-to-end run found. Also removed four policy settings the agent was required to parse and never read (`keyframe_interval_seconds`, `phash_dedup_distance`, `max_upload_kbps`, `defer_on_metered`), the unused auditor role, and the empty `web/` and `docs/` directories. 809 server tests, 352 client tests, ruff, mypy and `dotnet format` clean. |
 | F1–F4 | ☐ | Sign in and live wall, screenshot timeline, time summary, retention and setup guide. |

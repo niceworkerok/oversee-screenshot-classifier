@@ -98,20 +98,6 @@ class CaptureUploadSerializer(serializers.Serializer):
         return attrs
 
 
-class CaptureUploadResponseSerializer(serializers.Serializer):
-    """What the agent learns after an upload.
-
-    `created` is false when this capture was already stored, which tells a
-    retrying agent it may delete its local copy.
-    """
-
-    group_id = serializers.UUIDField()
-    screenshot_id = serializers.UUIDField(allow_null=True)
-    display_index = serializers.IntegerField()
-    created = serializers.BooleanField()
-    suppressed = serializers.CharField(allow_blank=True)
-
-
 class LiveFrameUploadSerializer(serializers.Serializer):
     """The newest preview frame from a device.
 
@@ -128,12 +114,3 @@ class LiveFrameUploadSerializer(serializers.Serializer):
         r"^[0-9a-f]{64}$",
         help_text="Digest of the frame bytes, so a truncated upload is refused.",
     )
-
-
-class LiveFrameResponseSerializer(serializers.Serializer):
-    """What the agent learns after sending a frame."""
-
-    received_at = serializers.DateTimeField()
-    width = serializers.IntegerField()
-    height = serializers.IntegerField()
-    byte_size = serializers.IntegerField()

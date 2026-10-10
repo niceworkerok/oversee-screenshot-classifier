@@ -648,29 +648,39 @@ public class IntervalBuilderTests
 
     public class TheKindsMatchTheServer
     {
+        /// <summary>
+        /// The kinds the server accepts, written out.
+        /// </summary>
+        /// <remarks>
+        /// This used to compare against an enum generated from the published
+        /// OpenAPI schema. The generator is gone (specs/plan.md C4), so the
+        /// list is written here and asserted against on the server too, in
+        /// tests/test_activity_ingest.py. Two tests naming the same five
+        /// strings is a cruder guard than a shared schema, but it fails on
+        /// exactly the change that matters — one side adding a kind the other
+        /// has never heard of — and it costs nothing to run.
+        /// </remarks>
+        private static readonly string[] ServerKinds =
+            ["foreground", "idle", "locked", "paused", "unknown"];
+
         [Fact]
-        public void Every_kind_the_agent_can_produce_exists_in_the_contract()
+        public void Every_kind_the_agent_can_produce_exists_on_the_server()
         {
-            // The generated client's enum comes from the server's schema, so
-            // this is the check that stops the agent inventing a kind the
-            // server would refuse. A schema change that drops one fails here
-            // rather than in production.
             var agentKinds = Enum.GetNames<IntervalKind>()
-                .OrderBy(name => name, StringComparer.Ordinal);
-            var contractKinds = Enum.GetNames<Api.KindEnum>()
+                .Select(name => name.ToLowerInvariant())
                 .OrderBy(name => name, StringComparer.Ordinal);
 
-            Assert.Equal(contractKinds, agentKinds);
+            Assert.Equal(ServerKinds.OrderBy(name => name, StringComparer.Ordinal), agentKinds);
         }
 
         [Fact]
-        public void The_names_line_up_one_to_one()
+        public void The_wire_name_is_the_lowercased_enum_name()
         {
+            // How the kind is actually serialised, so renaming the enum
+            // without thinking changes what the server receives.
             foreach (var kind in Enum.GetValues<IntervalKind>())
             {
-                Assert.True(
-                    Enum.TryParse<Api.KindEnum>(kind.ToString(), out _),
-                    $"{kind} has no counterpart in the published contract");
+                Assert.Contains(kind.ToString().ToLowerInvariant(), ServerKinds);
             }
         }
     }

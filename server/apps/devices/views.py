@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.parsers import JSONParser
 from rest_framework.request import Request
@@ -13,26 +12,16 @@ from rest_framework.views import APIView
 from apps.captures.services import record_capture_gaps
 from apps.common.errors import ErrorCode, OverseeAPIError
 from apps.devices.api import AgentAPIView
-from apps.devices.auth import issue_device_tokens
+from apps.devices.auth import issue_device_token
 from apps.devices.serializers import (
-    ConsentResponseSerializer,
     ConsentSerializer,
-    EnrollResponseSerializer,
     EnrollSerializer,
-    HeartbeatResponseSerializer,
     HeartbeatSerializer,
     PolicyDocumentSerializer,
-    PolicyResponseSerializer,
-    RefreshResponseSerializer,
-    RefreshSerializer,
     policy_document,
 )
 from apps.devices.services import (
     DeviceAlreadyEnrolledError,
-    RefreshTokenExpiredError,
-    RefreshTokenReusedError,
-    RefreshTokenRevokedError,
-    RefreshTokenUnknownError,
     StaleDisclosureError,
     TokenAlreadyUsedError,
     TokenExpiredError,
@@ -42,7 +31,6 @@ from apps.devices.services import (
     policy_etag,
     record_consent,
     record_heartbeat,
-    rotate_device_credential,
     sync_device_policy,
 )
 
@@ -89,19 +77,6 @@ class EnrollView(APIView):
     parser_classes = (JSONParser,)
     serializer_class = EnrollSerializer
 
-    @extend_schema(
-        request=EnrollSerializer,
-        responses={200: EnrollResponseSerializer},
-        operation_id="enrollDevice",
-        summary="Enrol a workstation",
-        description=(
-            "Redeems a single-use enrolment code and returns the device's credentials "
-            "and the policy it must run under. The device starts awaiting consent: "
-            "capture endpoints refuse it until the monitoring notice has been shown "
-            "and acknowledged."
-        ),
-        auth=[],
-    )
     def post(self, request: Request) -> Response:
         serializer = EnrollSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -122,15 +97,14 @@ class EnrollView(APIView):
         except tuple(ENROLLMENT_ERROR_CODES) as exc:
             raise OverseeAPIError(ENROLLMENT_ERROR_CODES[type(exc)], detail=str(exc)) from exc
 
-        tokens = issue_device_tokens(device)
+        issued = issue_device_token(device)
         return Response(
             {
                 "device_id": device.pk,
                 "device_status": device.status,
-                "access_token": tokens.access_token,
-                "access_expires_at": tokens.access_expires_at,
-                "refresh_token": tokens.refresh_token,
-                "refresh_expires_at": tokens.refresh_expires_at,
+                # The only time this value is ever sent. It is stored as a
+                # digest, so a device that loses it has to enrol again.
+                "device_token": issued.plaintext,
                 "policy": policy_document(device.policy),
             },
             status=status.HTTP_200_OK,
@@ -149,20 +123,6 @@ class PolicyView(AgentAPIView):
 
     serializer_class = PolicyDocumentSerializer
 
-    @extend_schema(
-        responses={
-            200: PolicyResponseSerializer,
-            304: OpenApiResponse(description="Unchanged since the supplied ETag."),
-        },
-        operation_id="getPolicy",
-        summary="Fetch the current capture policy",
-        description=(
-            "Returns every value the agent needs, including the disclosure text and "
-            "its digest. Send the previous ETag in If-None-Match to get 304 when "
-            "nothing has changed. consent_required is true when the person must be "
-            "shown the notice again before capture may resume."
-        ),
-    )
     def get(self, request: Request) -> Response:
         device = request.device  # type: ignore[attr-defined]
         policy = sync_device_policy(device)
@@ -199,19 +159,6 @@ class ConsentView(AgentAPIView):
     parser_classes = (JSONParser,)
     serializer_class = ConsentSerializer
 
-    @extend_schema(
-        request=ConsentSerializer,
-        responses={200: ConsentResponseSerializer},
-        operation_id="recordConsent",
-        summary="Record acknowledgement of the monitoring notice",
-        description=(
-            "Called once the monitored person has read and accepted the disclosure. "
-            "The digest must match the disclosure in the policy the device is "
-            "running, so an agent showing stale wording is refused rather than "
-            "recorded. Until this succeeds, every capture endpoint returns "
-            "consent_required."
-        ),
-    )
     def post(self, request: Request) -> Response:
         device = request.device  # type: ignore[attr-defined]
 
@@ -268,19 +215,6 @@ class HeartbeatView(AgentAPIView):
     parser_classes = (JSONParser,)
     serializer_class = HeartbeatSerializer
 
-    @extend_schema(
-        request=HeartbeatSerializer,
-        responses={200: HeartbeatResponseSerializer},
-        operation_id="sendHeartbeat",
-        summary="Report liveness and collect pending instructions",
-        description=(
-            "Records one beat and returns whatever the agent needs to act on: fetch a "
-            "new policy, show the disclosure again, or resynchronise a drifting clock. "
-            "The clock offset is measured by the server from the time the agent "
-            "reports, because a wrong clock cannot be trusted to say how wrong it is. "
-            "An empty command list means carry on."
-        ),
-    )
     def post(self, request: Request) -> Response:
         device = request.device  # type: ignore[attr-defined]
 
@@ -314,72 +248,3 @@ class HeartbeatView(AgentAPIView):
             },
             status=status.HTTP_200_OK,
         )
-
-
-class TokenRefreshView(APIView):
-    """Exchange a refresh credential for a new access token.
-
-    Unauthenticated by the access token, deliberately: this is what an agent
-    calls *because* its access token has expired, so requiring one would be
-    circular. The refresh credential in the body is the authentication.
-
-    Throttled like enrolment. The body is a bearer secret, so an unthrottled
-    endpoint would be somewhere to guess at them — 384 bits of randomness makes
-    that hopeless, but a rate limit costs nothing and removes the argument.
-    """
-
-    authentication_classes = ()
-    permission_classes = ()
-    throttle_classes = (EnrollmentThrottle,)
-    parser_classes = (JSONParser,)
-    serializer_class = RefreshSerializer
-
-    @extend_schema(
-        request=RefreshSerializer,
-        responses={200: RefreshResponseSerializer},
-        operation_id="refreshToken",
-        auth=[],
-        summary="Exchange a refresh credential",
-        description=(
-            "Returns a new access token and a new refresh credential, and invalidates "
-            "the one presented. Rotation happens on every use, so a credential read "
-            "from disk is useful only until the agent next refreshes. Presenting a "
-            "credential twice returns refresh_reused and revokes the device, because a "
-            "second presentation cannot be told from a stolen copy."
-        ),
-    )
-    def post(self, request: Request) -> Response:
-        serializer = RefreshSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-
-        try:
-            tokens = rotate_device_credential(
-                serializer.validated_data["refresh_token"],
-                source_ip=self._source_ip(request),
-            )
-        except RefreshTokenReusedError as exc:
-            raise OverseeAPIError(ErrorCode.REFRESH_REUSED, detail=str(exc)) from exc
-        except RefreshTokenRevokedError as exc:
-            raise OverseeAPIError(ErrorCode.DEVICE_REVOKED, detail=str(exc)) from exc
-        except (RefreshTokenUnknownError, RefreshTokenExpiredError) as exc:
-            # One code for both, on purpose. Telling an unauthenticated caller
-            # whether a credential exists but has expired, or never existed at
-            # all, is an oracle for no benefit: the agent's response to either
-            # is to enrol again.
-            raise OverseeAPIError(ErrorCode.AUTHENTICATION_FAILED, detail=str(exc)) from exc
-
-        return Response(
-            {
-                "access_token": tokens.access_token,
-                "access_expires_at": tokens.access_expires_at,
-                "refresh_token": tokens.refresh_token,
-                "refresh_expires_at": tokens.refresh_expires_at,
-            },
-            status=status.HTTP_200_OK,
-        )
-
-    @staticmethod
-    def _source_ip(request: Request) -> str | None:
-        from apps.audit.middleware import client_ip
-
-        return client_ip(request)

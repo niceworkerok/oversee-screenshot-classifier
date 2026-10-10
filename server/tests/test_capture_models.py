@@ -10,7 +10,6 @@ from __future__ import annotations
 import hashlib
 import uuid
 from datetime import timedelta
-from pathlib import Path
 
 import pytest
 from django.db.models import ProtectedError
@@ -26,7 +25,6 @@ from apps.captures.models import (
     Screenshot,
     SuppressionReason,
 )
-from apps.common.blobstore import InvalidDeviceIdError, LocalFileSystemBlobStore
 from apps.devices.models import Device, DeviceStatus
 from apps.org.models import CapturePolicy, Organization
 from apps.org.services import create_policy
@@ -264,90 +262,34 @@ class TestScreenshot:
         assert shot.captured_at == group.captured_at
 
 
-class TestLiveFrame:
-    def make_frame(self, device: Device, **overrides: object) -> LiveFrame:
-        defaults: dict[str, object] = {
-            "device": device,
-            "captured_at": timezone.now(),
-            "byte_size": 40_000,
-            "width": 960,
-            "height": 540,
-        }
-        defaults.update(overrides)
-        return LiveFrame.objects.create(**defaults)
+# The live frame's own tests live in test_live_frame.py, which drives the real
+# endpoint and covers the same ground this file used to repeat at the model
+# level: one row per device, a second frame replacing the first, removal on
+# revocation, and a path that cannot be built from a bad device id. Eleven
+# duplicated cases were removed rather than kept in two places, where the two
+# can disagree and the reader cannot tell which is authoritative.
+#
+# One case was not covered there and is kept below, because the whole point of
+# the live stream is that a frame stops being worth showing.
 
-    def test_there_is_exactly_one_per_device(self, device: Device) -> None:
-        """Enforced structurally by making the device the primary key, so no
-        code path can accumulate a history of preview frames."""
-        self.make_frame(device)
 
-        with pytest.raises(IntegrityError):
-            self.make_frame(device)
-
-    def test_the_device_is_the_primary_key(self) -> None:
-        assert LiveFrame._meta.pk.name == "device"
-
-    def test_a_fresh_frame_is_not_stale(self, device: Device) -> None:
-        assert self.make_frame(device).is_stale() is False
-
+class TestLiveFrameStaleness:
     def test_an_old_frame_is_stale(self, device: Device) -> None:
-        """A frozen picture presented as live would have a reviewer drawing
-        conclusions about a machine that stopped reporting an hour ago."""
-        frame = self.make_frame(device)
-        frame.received_at = timezone.now() - timedelta(minutes=5)
+        """A preview nobody has refreshed is not "what is on screen now".
 
-        assert frame.is_stale() is True
+        The live wall has to say a device went quiet rather than keep showing
+        the last thing it saw, which would be a picture presented as current
+        that is nothing of the kind.
+        """
+        # Measured from received_at, not captured_at. An agent whose clock is
+        # wrong must not be able to make a frame look fresh.
+        frame = LiveFrame.objects.create(
+            device=device,
+            captured_at=timezone.now() - timedelta(minutes=10),
+            received_at=timezone.now() - timedelta(minutes=10),
+            byte_size=1024,
+            width=960,
+            height=540,
+        )
 
-    def test_a_live_frame_is_not_part_of_history(self, device: Device) -> None:
-        self.make_frame(device)
-
-        assert Screenshot.objects.count() == 0
-        assert CaptureGroup.objects.count() == 0
-
-    def test_deleting_a_device_removes_its_frame(self, device: Device) -> None:
-        self.make_frame(device)
-
-        device.delete()
-
-        assert LiveFrame.objects.count() == 0
-
-
-class TestLiveFrameStorage:
-    @pytest.fixture
-    def store(self, tmp_path: Path) -> LocalFileSystemBlobStore:
-        return LocalFileSystemBlobStore(tmp_path)
-
-    def test_frames_are_keyed_by_device_not_by_content(
-        self, store: LocalFileSystemBlobStore, device: Device
-    ) -> None:
-        """Outside the content-addressed tree on purpose: if a preview frame
-        shared a path with an identical retained capture, replacing one would
-        damage the other."""
-        path = store.live_frame_path(device.pk)
-
-        assert path.parent.name == "live"
-        assert "blobs" not in path.parts
-
-    def test_storing_replaces_the_previous_frame(
-        self, store: LocalFileSystemBlobStore, device: Device
-    ) -> None:
-        store.store_live_frame(b"first", device.pk)
-        store.store_live_frame(b"second", device.pk)
-
-        assert store.live_frame_path(device.pk).read_bytes() == b"second"
-        assert len(list((store.root / "live").iterdir())) == 1
-
-    def test_a_frame_can_be_removed(self, store: LocalFileSystemBlobStore, device: Device) -> None:
-        store.store_live_frame(b"frame", device.pk)
-
-        assert store.delete_live_frame(device.pk) is True
-        assert store.delete_live_frame(device.pk) is False
-
-    @pytest.mark.parametrize("bad", ["../../etc/passwd", "", "not-a-uuid", None])
-    def test_a_device_id_that_is_not_a_uuid_is_refused(
-        self, store: LocalFileSystemBlobStore, bad: object
-    ) -> None:
-        """Checked for the same reason a digest is: the value ends up in a
-        path."""
-        with pytest.raises(InvalidDeviceIdError):
-            store.live_frame_path(bad)  # type: ignore[arg-type]
+        assert frame.is_stale()

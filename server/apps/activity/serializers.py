@@ -79,16 +79,3 @@ class IntervalResultSerializer(serializers.Serializer):
         allow_blank=True, help_text="Why it was refused. Blank unless the outcome is rejected."
     )
     detail = serializers.CharField(allow_blank=True)
-
-
-class ActivityBatchResponseSerializer(serializers.Serializer):
-    """What the agent learns after sending a batch.
-
-    The counts are a summary; `results` is the part that decides what the agent
-    may delete from its own queue.
-    """
-
-    stored = serializers.IntegerField()
-    duplicates = serializers.IntegerField()
-    rejected = serializers.IntegerField()
-    results = IntervalResultSerializer(many=True)

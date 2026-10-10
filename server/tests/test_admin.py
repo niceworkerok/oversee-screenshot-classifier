@@ -9,13 +9,11 @@ must never become a second, unaudited way to look at a screenshot.
 from __future__ import annotations
 
 import re
-from datetime import timedelta
 
 import pytest
 from django.contrib.auth.models import User
 from django.test import Client
 from django.urls import reverse
-from django.utils import timezone
 
 from apps.accounts.models import Role
 from apps.accounts.services import create_profile, is_admin
@@ -108,13 +106,10 @@ class TestAdministratorCanRunTheSystem:
                 "interval_jitter_pct": 15,
                 "min_capture_gap_seconds": 30,
                 "idle_threshold_seconds": 300,
-                "keyframe_interval_seconds": 1800,
-                "phash_dedup_distance": 3,
                 "image_long_edge_px": 1920,
                 "webp_quality": 70,
                 "max_image_bytes": 1500000,
                 "max_spool_mb": 2048,
-                "max_upload_kbps": 512,
                 "heartbeat_interval_seconds": 60,
                 "policy_poll_interval_seconds": 300,
                 "pause_max_minutes": 15,
@@ -215,14 +210,9 @@ class TestDeviceActions:
     def test_revoking_withdraws_the_credentials_too(
         self, admin_client_logged_in: Client, organization: Organization, policy: CapturePolicy
     ) -> None:
-        """Otherwise the device could renew its access token and keep going for
-        as long as its refresh credential lasted."""
+        """Otherwise the machine would keep uploading until somebody noticed."""
         device = self.make_device(organization, policy)
-        credential = DeviceCredential.objects.create(
-            device=device,
-            refresh_token_hash="a" * 64,
-            expires_at=timezone.now() + timedelta(days=30),
-        )
+        credential = DeviceCredential.objects.create(device=device, token_hash="a" * 64)
 
         admin_client_logged_in.post(
             reverse("admin:devices_device_changelist"),

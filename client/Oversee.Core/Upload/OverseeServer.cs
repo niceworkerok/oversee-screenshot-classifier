@@ -5,7 +5,6 @@ using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
-using Oversee.Api;
 using Oversee.Core.Activity;
 using Oversee.Core.Capture;
 using Oversee.Core.Policy;
@@ -18,19 +17,23 @@ namespace Oversee.Core.Upload;
 /// The real server, over HTTP.
 /// </summary>
 /// <remarks>
-/// Wraps the generated client and adds the two things it cannot know about:
-/// attaching the device's token, and turning the server's machine-readable
-/// refusal codes into the typed decision the workers act on.
+/// Every call the agent makes, written out. Four of them send JSON and read
+/// JSON; two carry an image in a multipart body; one is a conditional GET with
+/// an If-None-Match header.
 ///
-/// It used to add a third — refreshing the access token and retrying once when
-/// a call came back 401. The token no longer expires, so there is nothing to
-/// refresh and a 401 means the server does not know this device, which another
-/// attempt cannot change.
+/// There used to be a generated client under this, produced by NSwag from the
+/// published OpenAPI schema. It is gone — see AgentApi for what replaced it and
+/// why. The short version is that the three calls that matter most could not be
+/// expressed through it, and the attempts to do so produced half of the faults
+/// the first end-to-end run found.
+///
+/// What this adds on top of HttpClient is small and specific: the device token
+/// on every request but enrolment, and the server's machine-readable refusal
+/// codes turned into the typed decision the workers act on.
 /// </remarks>
 public sealed class OverseeServer : IOverseeServer, IPolicySource
 {
     private readonly HttpClient _http;
-    private readonly OverseeClient _client;
     private readonly TokenManager _tokens;
     private readonly ILogger<OverseeServer> _logger;
     private readonly string _baseUrl;
@@ -45,7 +48,6 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
 
         _http = http;
         _baseUrl = baseUrl.TrimEnd('/');
-        _client = new OverseeClient(_baseUrl, http);
         _tokens = tokens;
         _logger = logger;
     }
@@ -60,46 +62,33 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
         ArgumentNullException.ThrowIfNull(device);
 
         // No token: this is how a device gets one, so there is nothing to
-        // attach and nothing to refresh.
-        var response = await Guarded(
-                () => _client.EnrollDeviceAsync(
-                    new EnrollRequest
-                    {
-                        Enrollment_code = enrollmentCode,
-                        Hostname = device.Hostname,
-                        Machine_fingerprint = device.MachineFingerprint,
-                        Os_version = device.OsVersion,
-                        Agent_version = device.AgentVersion,
-                        Os_username = device.OsUsername,
-                        Device_timezone = device.DeviceTimezone,
-                        Display_topology = [.. device.Displays.Select(ToDisplayRequest)],
-                    },
-                    cancellationToken))
+        // attach.
+        var reply = await JsonAsync<AgentApi.EnrolReply>(
+                HttpMethod.Post,
+                "/api/v1/agent/enroll",
+                AgentApi.EnrolBody.Of(enrollmentCode, device),
+                authenticated: false,
+                cancellationToken)
             .ConfigureAwait(false);
 
         return new EnrolmentResult(
-            response.Device_id,
-            response.Device_status,
-            response.Device_token,
-            ToAgentPolicy(response.Policy));
+            reply.DeviceId,
+            reply.DeviceStatus,
+            reply.DeviceToken,
+            ToAgentPolicy(reply.Policy));
     }
 
     public async Task AcceptDisclosureAsync(
         string disclosureSha256,
         DateTimeOffset acknowledgedAt,
         CancellationToken cancellationToken) =>
-        await Authenticated(
-                () => _client.RecordConsentAsync(
-                    new ConsentRequest
-                    {
-                        Disclosure_sha256 = disclosureSha256,
-                        Acknowledged_at = acknowledgedAt,
-                    },
-                    cancellationToken),
+        await JsonAsync<JsonElement>(
+                HttpMethod.Post,
+                "/api/v1/agent/consent",
+                new AgentApi.ConsentBody(disclosureSha256, acknowledgedAt),
+                authenticated: true,
                 cancellationToken)
             .ConfigureAwait(false);
-
-    // ---- policy ----------------------------------------------------------
 
     public async Task<PolicyFetch?> FetchAsync(string? etag, CancellationToken cancellationToken)
     {
@@ -264,27 +253,38 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
         HttpMethod method,
         string path,
         Func<MultipartFormDataContent> body,
-        CancellationToken cancellationToken) =>
-        await Authenticated(
-                async () =>
-                {
-                    using var content = body();
-                    using var request = new HttpRequestMessage(method, _baseUrl + path)
-                    {
-                        Content = content,
-                    };
+        CancellationToken cancellationToken)
+    {
+        try
+        {
+            using var content = body();
+            using var request = new HttpRequestMessage(method, _baseUrl + path)
+            {
+                Content = content,
+            };
 
-                    using var response = await _http
-                        .SendAsync(request, cancellationToken)
-                        .ConfigureAwait(false);
+            request.Headers.Authorization =
+                new AuthenticationHeaderValue("Bearer", _tokens.AccessToken());
 
-                    if (!response.IsSuccessStatusCode)
-                    {
-                        throw await RefusalFrom(response, cancellationToken).ConfigureAwait(false);
-                    }
-                },
-                cancellationToken)
-            .ConfigureAwait(false);
+            using var response = await _http
+                .SendAsync(request, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                throw await RefusalFrom(response, cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception exception) when (exception is HttpRequestException
+                                              or TaskCanceledException)
+        {
+            throw new ServerRefusedException(
+                $"The server could not be reached: {exception.Message}",
+                code: "unreachable",
+                statusCode: null,
+                RefusalResponse.Retry);
+        }
+    }
 
     /// <summary>
     /// Add one text field.
@@ -359,13 +359,11 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
             return [];
         }
 
-        var response = await Authenticated(
-                () => _client.ReportIntervalsAsync(
-                    new ActivityBatchRequest
-                    {
-                        Intervals = [.. intervals.Select(ToIntervalRequest)],
-                    },
-                    cancellationToken),
+        var reply = await JsonAsync<AgentApi.IntervalsReply>(
+                HttpMethod.Post,
+                "/api/v1/agent/events",
+                new AgentApi.IntervalsBody([.. intervals.Select(AgentApi.IntervalBody.Of)]),
+                authenticated: true,
                 cancellationToken)
             .ConfigureAwait(false);
 
@@ -373,9 +371,9 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
         // to clear locally. Only a rejection stays.
         return
         [
-            .. response.Results
-                .Where(result => result.Outcome != OutcomeEnum.Rejected)
-                .Select(result => result.Client_interval_id)
+            .. reply.Results
+                .Where(result => !string.Equals(result.Outcome, "rejected", StringComparison.Ordinal))
+                .Select(result => result.ClientIntervalId)
         ];
     }
 
@@ -388,84 +386,85 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
     {
         ArgumentNullException.ThrowIfNull(droppedCaptures);
 
-        var response = await Authenticated(
-                () => _client.SendHeartbeatAsync(
-                    new HeartbeatRequest
-                    {
-                        Reported_at = DateTimeOffset.UtcNow,
-                        Agent_version = AgentVersion.Current,
-                        Spool_depth = spoolDepth,
-                        Spool_bytes = (int)Math.Min(spoolBytes, int.MaxValue),
-                        Paused_until = pausedUntil,
-                        Dropped_captures = [.. droppedCaptures.Select(ToGapRequest)],
-                    },
-                    cancellationToken),
+        var reply = await JsonAsync<AgentApi.HeartbeatReply>(
+                HttpMethod.Post,
+                "/api/v1/agent/heartbeat",
+                new AgentApi.HeartbeatBody(
+                    ReportedAt: DateTimeOffset.UtcNow,
+                    AgentVersion: Upload.AgentVersion.Current,
+                    SpoolDepth: spoolDepth,
+                    SpoolBytes: spoolBytes,
+                    PausedUntil: pausedUntil,
+                    DroppedCaptures: [.. droppedCaptures.Select(AgentApi.GapBody.Of)]),
+                authenticated: true,
                 cancellationToken)
             .ConfigureAwait(false);
 
         return new HeartbeatResult(
-            [.. response.Commands],
-            TimeSpan.FromMilliseconds(response.Clock_offset_ms),
-            TimeSpan.FromSeconds(response.Next_heartbeat_seconds),
-            response.Dropped_captures_recorded);
+            [.. reply.Commands],
+            TimeSpan.FromMilliseconds(reply.ClockOffsetMs),
+            TimeSpan.FromSeconds(reply.NextHeartbeatSeconds),
+            reply.DroppedCapturesRecorded);
     }
 
-    // ---- plumbing --------------------------------------------------------
-
     /// <summary>
-    /// Run a call with the device's token attached.
+    /// Send a JSON body and read a JSON reply.
     /// </summary>
     /// <remarks>
-    /// There used to be a retry here: a 401 meant the access token had expired
-    /// mid-request, so the agent refreshed and sent the same thing again,
-    /// exactly once. The token no longer expires, so a 401 is the server
-    /// saying it does not know this device — which another attempt with the
-    /// same token cannot change. The refusal goes up to the worker, which
-    /// waits and tries later.
+    /// The whole of what replaced a generated client. Four calls go through
+    /// here; the three that carry an image or a conditional header were always
+    /// hand-built because the generator could not express them.
     /// </remarks>
-    private async Task<T> Authenticated<T>(
-        Func<Task<T>> call,
+    private async Task<TReply> JsonAsync<TReply>(
+        HttpMethod method,
+        string path,
+        object body,
+        bool authenticated,
         CancellationToken cancellationToken)
-    {
-        // Synchronous, and that is the measure of what C2 removed. This was an
-        // await on a gate that serialised six workers.
-        _ = cancellationToken;
-        Attach(_tokens.AccessToken());
-
-        return await Guarded(call).ConfigureAwait(false);
-    }
-
-    private async Task Authenticated(Func<Task> call, CancellationToken cancellationToken) =>
-        await Authenticated<object?>(
-                async () =>
-                {
-                    await call().ConfigureAwait(false);
-                    return null;
-                },
-                cancellationToken)
-            .ConfigureAwait(false);
-
-    private void Attach(string accessToken) =>
-        _http.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", accessToken);
-
-    /// <summary>
-    /// Turn whatever the generated client throws into a typed refusal.
-    /// </summary>
-    private static async Task<T> Guarded<T>(Func<Task<T>> call)
     {
         try
         {
-            return await call().ConfigureAwait(false);
-        }
-        catch (OverseeApiException api)
-        {
-            var (code, message) = Describe(api);
-            throw new ServerRefusedException(
-                message,
-                code,
-                api.StatusCode,
-                Refusals.ResponseTo(code, api.StatusCode));
+            using var request = new HttpRequestMessage(method, _baseUrl + path)
+            {
+                Content = new StringContent(
+                    JsonSerializer.Serialize(body, AgentApi.Json),
+                    Encoding.UTF8,
+                    "application/json"),
+            };
+
+            if (authenticated)
+            {
+                // On the request rather than on the client's default headers,
+                // so two calls in flight at once cannot overwrite each other's
+                // credentials.
+                request.Headers.Authorization =
+                    new AuthenticationHeaderValue("Bearer", _tokens.AccessToken());
+            }
+
+            using var response = await _http
+                .SendAsync(request, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                throw await RefusalFrom(response, cancellationToken).ConfigureAwait(false);
+            }
+
+            var payload = await response.Content
+                .ReadAsStringAsync(cancellationToken)
+                .ConfigureAwait(false);
+
+            // An empty body where one was expected is the server agreeing
+            // without saying anything, which only consent does.
+            if (string.IsNullOrWhiteSpace(payload))
+            {
+                return JsonSerializer.Deserialize<TReply>("{}", AgentApi.Json)!;
+            }
+
+            return JsonSerializer.Deserialize<TReply>(payload, AgentApi.Json)
+                ?? throw new ServerRefusedException(
+                    "The server's reply was empty.", "unreadable_reply", null,
+                    RefusalResponse.Retry);
         }
         catch (Exception exception) when (exception is HttpRequestException
                                               or TaskCanceledException)
@@ -478,45 +477,13 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
                 statusCode: null,
                 RefusalResponse.Retry);
         }
-    }
-
-    /// <summary>
-    /// Pull the machine-readable code and a usable message out of a refusal.
-    /// </summary>
-    /// <remarks>
-    /// The server answers with problem+json carrying a stable <c>code</c>.
-    /// Parsed defensively: a proxy returning an HTML error page must not make
-    /// the agent throw while handling a refusal.
-    /// </remarks>
-    /// <summary>The machine-readable code from a refusal, if there is one.</summary>
-    internal static string? CodeFrom(OverseeApiException api) => Describe(api).Code;
-
-    private static (string? Code, string Message) Describe(OverseeApiException api)
-    {
-        try
+        catch (JsonException malformed)
         {
-            if (string.IsNullOrWhiteSpace(api.Response))
-            {
-                return (null, api.Message);
-            }
-
-            using var document = JsonDocument.Parse(api.Response);
-            var root = document.RootElement;
-
-            var code = root.TryGetProperty("code", out var codeElement)
-                ? codeElement.GetString()
-                : null;
-            var detail = root.TryGetProperty("detail", out var detailElement)
-                ? detailElement.GetString()
-                : null;
-
-            return (code, detail ?? api.Message);
-        }
-        catch (Exception exception) when (exception is JsonException
-                                              or ArgumentNullException
-                                              or InvalidOperationException)
-        {
-            return (null, api.Message);
+            throw new ServerRefusedException(
+                $"The server's reply could not be read: {malformed.Message}",
+                code: "unreadable_reply",
+                statusCode: null,
+                RefusalResponse.Retry);
         }
     }
 
@@ -561,68 +528,6 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
     /// — so the first end-to-end enrolment was rejected with a 400. A field
     /// that merely degraded quietly would have been much worse.
     /// </remarks>
-    private static DisplayRequest ToDisplayRequest(DisplayInfo display) => new()
-    {
-        Index = display.Index,
-        Width = display.Width,
-        Height = display.Height,
-        Scale_factor = display.ScaleFactor,
-        Is_primary = display.IsPrimary,
-    };
-
-    private static ActivityIntervalRequest ToIntervalRequest(ObservedInterval interval) => new()
-    {
-        Client_interval_id = interval.ClientIntervalId,
-        Kind = Enum.Parse<KindEnum>(interval.Kind.ToString(), ignoreCase: true),
-        Started_at = interval.StartedAt,
-        Ended_at = interval.EndedAt,
-        Foreground_process = interval.ForegroundProcess,
-        Foreground_title = interval.ForegroundTitle,
-    };
-
-    private static CaptureGapRequest ToGapRequest(SpoolDrop drop) => new()
-    {
-        Dropped_at = drop.DroppedAt,
-        Earliest_captured_at = drop.EarliestCapturedAt,
-        Latest_captured_at = drop.LatestCapturedAt,
-        Capture_count = drop.CaptureCount,
-        Bytes_freed = (int)Math.Min(drop.BytesFreed, int.MaxValue),
-    };
-
-    private static AgentPolicy ToAgentPolicy(PolicyDocument document) => new()
-    {
-        PolicyVersion = document.Policy_version,
-        DisclosureText = document.Disclosure_text,
-        DisclosureSha256 = document.Disclosure_sha256,
-        CaptureIntervalSeconds = document.Capture_interval_seconds,
-        IntervalJitterPct = document.Interval_jitter_pct,
-        MinCaptureGapSeconds = document.Min_capture_gap_seconds,
-        IdleThresholdSeconds = document.Idle_threshold_seconds,
-        KeyframeIntervalSeconds = document.Keyframe_interval_seconds,
-        PhashDedupDistance = document.Phash_dedup_distance,
-        ImageLongEdgePx = document.Image_long_edge_px,
-        WebpQuality = document.Webp_quality,
-        MaxImageBytes = document.Max_image_bytes,
-        MaxSpoolMb = document.Max_spool_mb,
-        MaxUploadKbps = document.Max_upload_kbps,
-        DeferOnMetered = document.Defer_on_metered,
-        HeartbeatIntervalSeconds = document.Heartbeat_interval_seconds,
-        PolicyPollIntervalSeconds = document.Policy_poll_interval_seconds,
-        PauseMaxMinutes = document.Pause_max_minutes,
-        PauseDailyBudgetMinutes = document.Pause_daily_budget_minutes,
-        BlockedProcesses = [.. document.Blocked_processes],
-        BlockedTitlePatterns = [.. document.Blocked_title_patterns],
-        RetentionDays = document.Retention_days,
-    };
-
-    /// <summary>
-    /// The policy as it arrives in the raw JSON of a conditional poll.
-    /// </summary>
-    /// <remarks>
-    /// Read by hand because that request is made by hand, to send
-    /// If-None-Match. Kept next to the generated-type version above so the two
-    /// are obviously the same mapping and a new field is added to both.
-    /// </remarks>
     private static AgentPolicy ToAgentPolicy(JsonElement policy) => new()
     {
         PolicyVersion = policy.GetProperty("policy_version").GetInt32(),
@@ -632,14 +537,10 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
         IntervalJitterPct = policy.GetProperty("interval_jitter_pct").GetInt32(),
         MinCaptureGapSeconds = policy.GetProperty("min_capture_gap_seconds").GetInt32(),
         IdleThresholdSeconds = policy.GetProperty("idle_threshold_seconds").GetInt32(),
-        KeyframeIntervalSeconds = policy.GetProperty("keyframe_interval_seconds").GetInt32(),
-        PhashDedupDistance = policy.GetProperty("phash_dedup_distance").GetInt32(),
         ImageLongEdgePx = policy.GetProperty("image_long_edge_px").GetInt32(),
         WebpQuality = policy.GetProperty("webp_quality").GetInt32(),
         MaxImageBytes = policy.GetProperty("max_image_bytes").GetInt32(),
         MaxSpoolMb = policy.GetProperty("max_spool_mb").GetInt32(),
-        MaxUploadKbps = policy.GetProperty("max_upload_kbps").GetInt32(),
-        DeferOnMetered = policy.GetProperty("defer_on_metered").GetBoolean(),
         HeartbeatIntervalSeconds = policy.GetProperty("heartbeat_interval_seconds").GetInt32(),
         PolicyPollIntervalSeconds = policy.GetProperty("policy_poll_interval_seconds").GetInt32(),
         PauseMaxMinutes = policy.GetProperty("pause_max_minutes").GetInt32(),

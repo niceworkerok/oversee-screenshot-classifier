@@ -80,16 +80,18 @@ class TestSuccessfulEnrolment:
         assert response.status_code == 200
         assert Device.objects.filter(hostname="WS-0001").exists()
 
-    def test_credentials_are_returned(
+    def test_the_device_token_is_returned(
         self, client: APIClient, organization: Organization, policy: CapturePolicy
     ) -> None:
         issued = issue_enrollment_token(organization, policy)
 
         body = enrol(client, issued.plaintext).json()
 
-        assert body["access_token"]
-        assert body["refresh_token"]
-        assert body["access_expires_at"] < body["refresh_expires_at"]
+        # One credential, returned once. It does not expire, so there is no
+        # second token and no expiry to compare.
+        assert body["device_token"]
+        assert "access_token" not in body
+        assert "refresh_token" not in body
 
     def test_the_device_starts_awaiting_consent(
         self, client: APIClient, organization: Organization, policy: CapturePolicy

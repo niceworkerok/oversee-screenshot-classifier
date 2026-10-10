@@ -4,14 +4,12 @@ from __future__ import annotations
 
 from dataclasses import asdict
 
-from drf_spectacular.utils import extend_schema
 from rest_framework import status
 from rest_framework.parsers import JSONParser
 from rest_framework.request import Request
 from rest_framework.response import Response
 
 from apps.activity.serializers import (
-    ActivityBatchResponseSerializer,
     ActivityBatchSerializer,
 )
 from apps.activity.services import ingest_intervals
@@ -34,20 +32,6 @@ class ActivityBatchView(CapturingAgentAPIView):
     parser_classes = (JSONParser,)
     serializer_class = ActivityBatchSerializer
 
-    @extend_schema(
-        request=ActivityBatchSerializer,
-        responses={200: ActivityBatchResponseSerializer},
-        operation_id="reportIntervals",
-        summary="Report activity intervals",
-        description=(
-            "Stores closed intervals of observed activity: which application held "
-            "the foreground and for how long, and when the machine was idle, locked "
-            "or paused. Each interval is judged on its own, so a replayed batch adds "
-            "no duplicates and one bad interval does not block the rest. Intervals "
-            "must not overlap, because a day's durations have to sum to elapsed "
-            "wall-clock time."
-        ),
-    )
     def post(self, request: Request) -> Response:
         device = request.device  # type: ignore[attr-defined]
 

@@ -62,7 +62,6 @@ class TestDefaults:
 
         assert policy.capture_interval_seconds == DEFAULT_CAPTURE_INTERVAL_SECONDS == 180
         assert policy.idle_threshold_seconds == 300
-        assert policy.keyframe_interval_seconds == 1800
         assert policy.retention_days == 30
         assert policy.webp_quality == 70
         assert policy.image_long_edge_px == 1920
@@ -161,18 +160,6 @@ class TestCrossFieldValidation:
 
         assert "min_capture_gap_seconds" in exc.value.message_dict
 
-    def test_keyframe_interval_cannot_be_shorter_than_the_interval(
-        self, organization: Organization
-    ) -> None:
-        with pytest.raises(ValidationError) as exc:
-            make_policy(
-                organization,
-                capture_interval_seconds=600,
-                keyframe_interval_seconds=300,
-            )
-
-        assert "keyframe_interval_seconds" in exc.value.message_dict
-
     def test_a_single_pause_cannot_exceed_the_daily_budget(
         self, organization: Organization
     ) -> None:
@@ -207,7 +194,6 @@ class TestFieldRanges:
             ("webp_quality", 101),
             ("image_long_edge_px", 100),
             ("image_long_edge_px", 99999),
-            ("phash_dedup_distance", 20),
             ("max_image_bytes", 10),
             ("max_spool_mb", 1),
             ("heartbeat_interval_seconds", 1),
@@ -224,9 +210,6 @@ class TestFieldRanges:
             make_policy(organization, **overrides)
 
         assert field in exc.value.message_dict
-
-    def test_unlimited_upload_is_expressed_as_zero(self, organization: Organization) -> None:
-        assert make_policy(organization, max_upload_kbps=0).max_upload_kbps == 0
 
 
 class TestProcessBlocklistValidation:

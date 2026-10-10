@@ -10,7 +10,6 @@ dependencies = [
     # names 5.1, which reached end of security support in December 2025.
     "django>=5.2,<5.3",
     "djangorestframework>=3.16,<4",     # 3.16 is the first release supporting Django 5.2
-    "drf-spectacular>=0.28,<0.29",      # OpenAPI 3.1 schema — the C# client contract
     "djangorestframework-simplejwt>=5.4,<6",  # device access and refresh tokens
     "django-axes>=7.0,<8",              # login lockout, auth failure auditing (FR-D3)
     "django-environ>=0.12,<0.13",       # settings from the environment, no secrets in repo
@@ -32,6 +31,7 @@ dev = [
     "django-stubs[compatible-mypy]>=5.1",
     "djangorestframework-stubs>=3.15",
     "pre-commit>=4.0",
+    "pytest-xdist>=3.8.0",
 ]
 
 # ---------------------------------------------------------------------------
@@ -124,7 +124,10 @@ django_settings_module = "oversee.settings.dev"
 minversion = "8.0"
 testpaths = ["tests"]
 DJANGO_SETTINGS_MODULE = "oversee.settings.dev"
-addopts = "-ra --strict-markers --strict-config"
+# -n 8: the suite is 862 mostly-independent database tests, and running them
+# across eight workers takes it from 50 seconds to 20 on this machine. Pass
+# "-n 0" to disable when you want readable output from a single test.
+addopts = "-ra --strict-markers --strict-config -n 8"
 markers = [
     "integration: exercises several components together; slower",
     "security: a required security regression (see specs/constitution.md P7)",

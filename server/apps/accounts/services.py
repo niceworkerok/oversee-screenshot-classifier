@@ -57,10 +57,6 @@ def is_supervisor(user: UserLike) -> bool:
     return _has_role(user, Role.SUPERVISOR)
 
 
-def is_auditor(user: UserLike) -> bool:
-    return _has_role(user, Role.AUDITOR)
-
-
 def may_open_admin_site(user: UserLike) -> bool:
     profile = profile_of(user)
     if profile is None or not profile.is_enabled:

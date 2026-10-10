@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from rest_framework.views import APIView
 
-from apps.devices.auth import DeviceJWTAuthentication
+from apps.devices.auth import DeviceTokenAuthentication
 from apps.devices.permissions import DeviceMayCapture, IsEnrolledDevice
 
 
@@ -22,7 +22,7 @@ class AgentAPIView(APIView):
     disclosure still has to read its rules and record the acknowledgement.
     """
 
-    authentication_classes = (DeviceJWTAuthentication,)
+    authentication_classes = (DeviceTokenAuthentication,)
     permission_classes = (IsEnrolledDevice,)
 
 
