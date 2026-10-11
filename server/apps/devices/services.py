@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import Any
 
 import structlog
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
@@ -57,6 +58,28 @@ def _record_failure(reason: str, **detail: Any) -> None:
     logger.warning("enrollment_failed", reason=reason, **detail)
 
 
+def _organization_to_join() -> Organization | None:
+    """Which organization an enrolling machine belongs to.
+
+    Enrolment carries no credential any more, so nothing in the request can
+    decide this. With one organization there is nothing to decide. With
+    several — which happens the moment anybody runs a second `setup`, or
+    leaves a test organization behind — guessing would silently file
+    somebody's screenshots under an organization their supervisor cannot see,
+    so the answer comes from `OVERSEE_ENROLMENT_ORG` instead.
+
+    Refusing on ambiguity was the first attempt and it was wrong: it bricked
+    enrolment on a real database that had picked up a stray organization, with
+    an error the person at the machine could do nothing about.
+    """
+    named = Organization.objects.filter(slug=settings.OVERSEE_ENROLMENT_ORG).first()
+    if named is not None:
+        return named
+
+    only = Organization.objects.order_by("pk")[:2]
+    return only[0] if len(only) == 1 else None
+
+
 def enrol_device(
     *,
     hostname: str,
@@ -79,9 +102,9 @@ def enrol_device(
 
     That is a deliberate trade for loopback or a trusted LAN of ten known
     workstations, and it is the control to put back before this server is
-    reachable from anywhere else: a stranger who can route to it can enrol,
-    acknowledge the notice on their own behalf, and start filling the review
-    pages with a screen nobody asked for. `specs/plan.md` §2.6 records it.
+    reachable from anywhere else: a stranger who can route to it can enrol and
+    start filling the review pages with a screen nobody asked for.
+    `specs/plan.md` §2.6 records it.
 
     A machine that is already enrolled is re-enrolled rather than refused. Its
     row, its history and its policy stay; it is issued a fresh token. The
@@ -89,19 +112,13 @@ def enrol_device(
     credentials cleared — need an administrator to delete the device first,
     for no gain: the machine is the same machine, and its fingerprint says so.
     """
-    # One organization, so there is nothing to choose between. Two would make
-    # "which one does this machine belong to" a real question with no evidence
-    # left to answer it, so it is refused rather than guessed.
-    organizations = list(Organization.objects.order_by("pk")[:2])
-    if len(organizations) != 1:
+    organization = _organization_to_join()
+    if organization is None:
         _record_failure("enrollment_unavailable", fingerprint=machine_fingerprint)
         raise EnrollmentUnavailableError(
-            "This server has no organization to enrol into. Run manage.py setup."
-            if not organizations
-            else "This server has more than one organization, so it cannot tell which one "
-            "this machine belongs to."
+            "This server has no organization to enrol into. Run manage.py setup, or set "
+            "OVERSEE_ENROLMENT_ORG to the slug of an organization that exists."
         )
-    organization = organizations[0]
 
     policy = active_policy_for(organization)
 

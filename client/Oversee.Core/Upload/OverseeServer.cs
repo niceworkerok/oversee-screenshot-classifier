@@ -136,11 +136,17 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
             // Unreachable or unintelligible. Reported as unavailable so the
             // policy client falls back to its cache rather than treating it as
             // a refusal.
+            //
+            // A rejected credential is deliberately *not* folded in here. It
+            // used to be, and the result was the worst kind of quiet failure:
+            // a token the server did not know came back as "could not reach
+            // the server", so the agent ran on a stale cached policy and
+            // every upload 401'd for ever while the log blamed the network.
             throw new PolicyUnavailableException(
                 $"The policy could not be fetched: {exception.Message}",
                 exception);
         }
-        catch (ServerRefusedException refusal)
+        catch (ServerRefusedException refusal) when (!IsCredentialRejection(refusal))
         {
             throw new PolicyUnavailableException(refusal.Message, refusal);
         }
@@ -480,6 +486,21 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
                 statusCode: null,
                 RefusalResponse.Retry);
         }
+    }
+
+    /// <summary>
+    /// Whether a refusal means "I do not know this token".
+    /// </summary>
+    /// <remarks>
+    /// Distinct from a withdrawn device, which answers `device_revoked` and
+    /// must keep stopping the agent. This one means the credential is dead
+    /// and only a fresh enrolment can fix it, so it has to reach the shell
+    /// rather than being absorbed as a transport failure.
+    /// </remarks>
+    public static bool IsCredentialRejection(ServerRefusedException refusal)
+    {
+        ArgumentNullException.ThrowIfNull(refusal);
+        return refusal.Code is "authentication_required" or "authentication_failed";
     }
 
     private static async Task<ServerRefusedException> RefusalFrom(

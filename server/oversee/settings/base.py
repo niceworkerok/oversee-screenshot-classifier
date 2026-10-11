@@ -185,6 +185,14 @@ REST_FRAMEWORK = {
 # uploads (agents keep spooling) instead of filling the volume (R2).
 OVERSEE_MAX_DISK_PCT = env.int("OVERSEE_MAX_DISK_PCT", default=95)
 
+# Which organization an enrolling machine joins when the database holds more
+# than one. With a single organization this is ignored and the only one is
+# used. It exists because enrolment carries no credential any more, so there
+# is nothing in the request to decide it with, and guessing would silently put
+# somebody's screenshots under an organization their supervisor cannot see.
+# Matches the slug `manage.py setup` creates.
+OVERSEE_ENROLMENT_ORG = env.str("OVERSEE_ENROLMENT_ORG", default="oversee")
+
 # When true, image responses hand off to the reverse proxy via X-Accel-Redirect
 # instead of streaming through Django. The AccessLog row is still written first.
 OVERSEE_USE_PROXY_FILE_SERVING = env.bool("OVERSEE_USE_PROXY_FILE_SERVING", default=False)

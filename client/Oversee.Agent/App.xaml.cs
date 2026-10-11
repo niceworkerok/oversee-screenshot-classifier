@@ -190,37 +190,25 @@ public partial class App : Application
                 return;
             }
 
-            _host = AgentHost.Create(
-                services =>
-                {
-                    // The shell's own instances, so the host shares them rather
-                    // than building a second screen source, a second HTTP
-                    // client and a second view of the credentials.
-                    services.AddSingleton(_http!);
-                    services.AddSingleton(_screen!);
-                    services.AddSingleton(_credentials!);
-                    services.AddSingleton(_clock);
+            var outcome = await BringUpAsync(server, log).ConfigureAwait(true);
 
-                    // The real indicator. Without this the host resolves
-                    // NoIndicator and refuses to capture, which is the right
-                    // behaviour for a shell that forgot and the wrong one here.
-                    services.AddSingleton<IMonitoringIndicator>(_tray!);
-                },
-                new AgentOptions(server, _data));
-
-            _policy = _host.Services.GetRequiredService<PolicyClient>();
-            _gate = _host.Services.GetRequiredService<MonitoringGate>();
-            _server = _host.Services.GetRequiredService<IOverseeServer>();
-
-            // One policy fetch before any worker starts, so nothing captures
-            // under rules nobody approved.
-            if (!await LoadPolicyAsync(log).ConfigureAwait(true))
+            if (outcome == StartupResult.CredentialsRejected)
             {
-                return;
+                // The server does not know this device. Its credentials have
+                // been discarded, so join again and try once more. Once, not
+                // in a loop: a server that rejects a freshly issued token is
+                // broken in a way more enrolments will not fix.
+                server = await SetUpAsync(configuration, log).ConfigureAwait(true);
+                outcome = server is null
+                    ? StartupResult.Stopped
+                    : await BringUpAsync(server, log).ConfigureAwait(true);
             }
 
-            await _host.StartAsync().ConfigureAwait(true);
-            Refresh();
+            if (outcome != StartupResult.Running)
+            {
+                _tray!.Show(IndicatorState.Stopped);
+                return;
+            }
 
             log.LogInformation(
                 "Agent started against {Server} using {Source}", server, _screen!.Name);
@@ -305,12 +293,75 @@ public partial class App : Application
         return null;
     }
 
-    private async Task<bool> LoadPolicyAsync(ILogger log)
+    /// <summary>How far startup got.</summary>
+    private enum StartupResult
     {
+        Running,
+        Stopped,
+
+        /// <summary>
+        /// The server does not recognise this device's token. The stored
+        /// credentials have been discarded by the time this is returned.
+        /// </summary>
+        CredentialsRejected,
+    }
+
+    /// <summary>
+    /// Build the host, fetch the rules, and start the workers.
+    /// </summary>
+    private async Task<StartupResult> BringUpAsync(string server, ILogger log)
+    {
+        if (_host is not null)
+        {
+            // Second attempt. The first host holds an HTTP client and a view
+            // of credentials that are now gone.
+            await _host.StopAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(true);
+            _host.Dispose();
+            _host = null;
+        }
+
+        _host = AgentHost.Create(
+            services =>
+            {
+                // The shell's own instances, so the host shares them rather
+                // than building a second screen source, a second HTTP client
+                // and a second view of the credentials.
+                services.AddSingleton(_http!);
+                services.AddSingleton(_screen!);
+                services.AddSingleton(_credentials!);
+                services.AddSingleton(_clock);
+
+                // The real indicator. Without this the host resolves
+                // NoIndicator and refuses to capture, which is the right
+                // behaviour for a shell that forgot and the wrong one here.
+                services.AddSingleton<IMonitoringIndicator>(_tray!);
+            },
+            new AgentOptions(server, _data));
+
+        _policy = _host.Services.GetRequiredService<PolicyClient>();
+        _gate = _host.Services.GetRequiredService<MonitoringGate>();
+        _server = _host.Services.GetRequiredService<IOverseeServer>();
+
+        // One policy fetch before any worker starts, so nothing captures under
+        // rules nobody approved. It is also the first authenticated call, so
+        // it is where a dead token shows up.
         try
         {
-            await _policy!.RefreshAsync(CancellationToken.None).ConfigureAwait(true);
-            return true;
+            await _policy.RefreshAsync(CancellationToken.None).ConfigureAwait(true);
+        }
+        catch (ServerRefusedException refusal) when (OverseeServer.IsCredentialRejection(refusal))
+        {
+            // The server does not know this token. Nothing the agent holds can
+            // fix that, and what it used to do was retry with it for ever: a
+            // silent loop of 401s behind a tray icon claiming to be recording.
+            // Throw the credentials away so the caller can join again.
+            //
+            // Workable only because enrolment is open. A revoked device
+            // answers with its own code and still stops — re-enrolling past a
+            // revocation would undo an administrator's decision.
+            log.LogWarning(refusal, "This device's credentials were rejected; enrolling again");
+            _credentials!.Delete();
+            return StartupResult.CredentialsRejected;
         }
         catch (NoPolicyException missing)
         {
@@ -319,8 +370,12 @@ public partial class App : Application
             // sits visibly stopped until the server answers.
             log.LogError(missing, "No policy is available");
             StopVisibly(missing.Message);
-            return false;
+            return StartupResult.Stopped;
         }
+
+        await _host.StartAsync().ConfigureAwait(true);
+        Refresh();
+        return StartupResult.Running;
     }
 
     /// <summary>
