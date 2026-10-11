@@ -117,9 +117,52 @@ These are cheap and they are the integrity of the product. None is deferred.
 
 Visible tray indicator whenever monitoring runs, and the agent exits rather than run without one.
 Consent recorded before the first capture is accepted. Every screenshot a reviewer opens writes an
-access-log row **before** the bytes are sent. Sensitive-application exclusions. A user-initiated
-pause with a budget. Automatic deletion after the retention period. No covert mode, no keylogging,
-no audio or webcam, no remote control.
+access-log row **before** the bytes are sent. Sensitive-application exclusions. ~~A user-initiated
+pause with a budget.~~ Automatic deletion after the retention period. No covert mode, no
+keylogging, no audio or webcam, no remote control.
+
+The pause is struck as of 2026-10-11 — see §2.5 and the constitution's amendment log. It is left
+visible rather than deleted because this list is what the product promises, and a promise that
+was withdrawn should be readable as withdrawn.
+
+---
+
+### 2.5 Second scope cut, 2026-10-11
+
+Three decisions taken at the owner's instruction after using the agent. Each is recorded here
+because each overrides something written down, and a reader of the specifications should find a
+decision rather than drift.
+
+**No automated tests.** `server/tests/` and `client/Oversee.Agent.Tests/` are deleted, with
+pytest, pytest-django, pytest-xdist, pytest-cov, freezegun and factory-boy; the pytest and
+coverage configuration; and the xUnit project and its solution entry. Overrides `constitution.md`
+P7, which is amended in its own log, and `design.md` §10's test strategy. What survives as
+verification is ruff, mypy, `manage.py check`, the migration check, the C# compiler with warnings
+as errors, `dotnet format`, and driving a real agent against a real server.
+
+What this costs, stated rather than glossed. The security regressions P7 named — cross-device
+write, out-of-scope fetch returning 404, an image served without an access-log row, an
+undeletable audit row, secrets in logs — were each pinned by a test and are now pinned by
+nothing. The five ImageSharp advisories suppressed per-URL in `Directory.Build.props` were
+justified by "this agent never calls a decoder", and `ArchitectureTests` enforced that by reading
+the IL; that enforcement is gone, so the suppressions now rest on the claim alone. And the
+arithmetic F3 exists for — that a day's categories, uncategorised, unattended and gaps sum to the
+elapsed hours — was asserted directly and is now only believed.
+
+**No pause.** The control, `PauseWindow`, `PauseController`, `PauseLedger`, the paused indicator
+state, the `Paused` capture verdict and interval kind on the agent, the policy's
+`pause_max_minutes` and `pause_daily_budget_minutes`, and the heartbeat's `paused_until` claim are
+all removed. Overrides `constitution.md` P4 and §2.3 above, both amended. `IntervalKind.PAUSED`
+and the matching suppression reason stay in the server's enums so rows already written still read
+back as what they were — deleting a choice that existing data uses makes old data unreadable, not
+clean.
+
+**One typed thing, and it is a name.** The tray menu is down to "What is monitored?". The first
+run shows one window asking who is using the computer, prefilled with the Windows account; the
+name travels with enrolment into `Device.registered_username` and appears beside the hostname on
+the review pages. It is deliberately not a sign-in — no password, checked against nothing — and
+both the window and the review pages say so, because a name presented as verified when it is not
+would be worse than no name beside somebody's screenshots.
 
 ---
 
@@ -741,3 +784,4 @@ gaps, and neither is a reason to run this on an untrusted network.
 | F2 | ◐ | The live wall: one tile per machine, refreshed every fifteen seconds by about twenty lines of vanilla JavaScript and no library. 801 server tests, ruff and mypy clean. A stale frame is refused by the image route as well as left off the page, so a reviewer cannot reach a frozen screen with nothing around it to say so. Watching is logged by the minute per watcher rather than by the frame — the amendment in F2 above says why, and what is and is not given up. The URL ordering was a real bug the tests caught: `live` was being swallowed by the day route, which matches any string on purpose so a mistyped date shows today, and so it quietly rendered the day page instead of the frame. **Driven end to end:** a real agent's 960x540 preview of this screen appeared on the wall, four fetches inside a minute wrote exactly one `live` access-log row, and when the agent was killed the route started answering 404 and the tile replaced the picture with "Not reporting. The last preview arrived 1 minute ago." |
 | F3 | ◐ | Categories and rules an administrator edits, the timeline strip, and a daily summary that accounts for every second. 818 server tests, ruff, mypy and format clean. `Category` and `CategoryRule` live in `apps/activity` because they are meaningless apart from the intervals they classify, and strictly downstream of them: changing a rule re-describes a day and never rewrites it, which has its own test. Rows are kept in four kinds — category, uncategorised, unattended, no data — and the arithmetic that they sum to the elapsed window is asserted directly rather than believed (FR-T1). The strip spans the whole clock face while the rows count only the hours that have happened, so today's hour marks stay true and the rest of the day reads as not yet rather than as missing. The per-application list from F1a is gone: two answers to one question, and this one can name its reasons. Found by the tests: the F1a chart helpers had been placing intervals at nine in the morning *today*, which is in the future when the suite runs at two, so the new clamp correctly ignored them — those tests now use a day that is over. Not yet driven end to end; the owner is testing this one by hand. |
 | F4 | ☐ | Retention and a setup guide. |
+| A1 | ◐ | Agent trimmed at the owner's instruction, 2026-10-11. All test code and caches removed; pause removed end to end; the tray menu reduced to one item; a first-run window that asks for a name and nothing else. Client builds clean with warnings as errors and `dotnet format` clean; server ruff, mypy, `manage.py check` and the migration check all clean, with three migrations added (`org.0005_drop_pause`, `devices.0006_drop_pause`, `devices.0007_registered_username`). §2.5 records what each removal overrides and what the test deletion costs. Constitution P4 struck and P7 rewritten, both logged. **Not yet run:** the owner is testing the new window and the trimmed tray by hand, so the UI changes are verified by the compiler and by reading, not by watching them. |

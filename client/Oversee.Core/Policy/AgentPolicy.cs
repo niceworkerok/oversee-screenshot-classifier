@@ -63,15 +63,9 @@ public sealed record AgentPolicy
 
     public required int MaxSpoolMb { get; init; }
 
-
-
     public required int HeartbeatIntervalSeconds { get; init; }
 
     public required int PolicyPollIntervalSeconds { get; init; }
-
-    public required int PauseMaxMinutes { get; init; }
-
-    public required int PauseDailyBudgetMinutes { get; init; }
 
     /// <summary>
     /// Applications never captured. An empty list is a decision the

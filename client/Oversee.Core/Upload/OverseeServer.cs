@@ -381,7 +381,6 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
     public async Task<HeartbeatResult> SendHeartbeatAsync(
         int spoolDepth,
         long spoolBytes,
-        DateTimeOffset? pausedUntil,
         IReadOnlyList<SpoolDrop> droppedCaptures,
         CancellationToken cancellationToken)
     {
@@ -395,7 +394,6 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
                     AgentVersion: Upload.AgentVersion.Current,
                     SpoolDepth: spoolDepth,
                     SpoolBytes: spoolBytes,
-                    PausedUntil: pausedUntil,
                     DroppedCaptures: [.. droppedCaptures.Select(AgentApi.GapBody.Of)]),
                 authenticated: true,
                 cancellationToken)
@@ -544,8 +542,6 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
         MaxSpoolMb = policy.GetProperty("max_spool_mb").GetInt32(),
         HeartbeatIntervalSeconds = policy.GetProperty("heartbeat_interval_seconds").GetInt32(),
         PolicyPollIntervalSeconds = policy.GetProperty("policy_poll_interval_seconds").GetInt32(),
-        PauseMaxMinutes = policy.GetProperty("pause_max_minutes").GetInt32(),
-        PauseDailyBudgetMinutes = policy.GetProperty("pause_daily_budget_minutes").GetInt32(),
         BlockedProcesses = Strings(policy, "blocked_processes"),
         BlockedTitlePatterns = Strings(policy, "blocked_title_patterns"),
         RetentionDays = policy.GetProperty("retention_days").GetInt32(),

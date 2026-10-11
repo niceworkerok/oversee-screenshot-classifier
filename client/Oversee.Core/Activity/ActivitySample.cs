@@ -20,10 +20,8 @@ namespace Oversee.Core.Activity;
 /// attribution both possible and necessary.
 /// </param>
 /// <param name="Session">Whether anyone can see the screen.</param>
-/// <param name="Paused">Whether the user has paused monitoring.</param>
 public sealed record ActivitySample(
     DateTimeOffset At,
     ForegroundWindow? Foreground,
     TimeSpan IdleFor,
-    SessionState Session,
-    bool Paused = false);
+    SessionState Session);

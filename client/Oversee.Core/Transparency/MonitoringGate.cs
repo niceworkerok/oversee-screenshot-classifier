@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Logging;
 using Oversee.Core.Policy;
-using Oversee.Core.Time;
 
 namespace Oversee.Core.Transparency;
 
@@ -12,9 +11,6 @@ public enum CaptureVerdict
 
     /// <summary>The person has not acknowledged the current notice.</summary>
     AwaitingConsent = 1,
-
-    /// <summary>They paused monitoring, within their allowance.</summary>
-    Paused = 2,
 
     /// <summary>No rules have been approved, so there is nothing to run under.</summary>
     NoPolicy = 3,
@@ -53,7 +49,6 @@ public sealed record CaptureDecision(CaptureVerdict Verdict, string Reason)
     {
         CaptureVerdict.Allowed => IndicatorState.Recording,
         CaptureVerdict.AwaitingConsent => IndicatorState.AwaitingConsent,
-        CaptureVerdict.Paused => IndicatorState.Paused,
         _ => IndicatorState.Stopped,
     };
 
@@ -82,14 +77,12 @@ public sealed record CaptureDecision(CaptureVerdict Verdict, string Reason)
 ///
 /// The gate is asked per capture rather than once at startup, because all of
 /// these can change while the agent runs: an administrator revokes the device,
-/// the disclosure wording changes, the person pauses, the shell loses its
-/// icon.
+/// the disclosure wording changes, the shell loses its icon.
 /// </remarks>
 public sealed class MonitoringGate
 {
     private readonly IMonitoringIndicator _indicator;
     private readonly PolicyClient _policy;
-    private readonly IClock _clock;
     private readonly ILogger<MonitoringGate> _logger;
 
     private CaptureVerdict _lastVerdict = CaptureVerdict.NoPolicy;
@@ -97,12 +90,10 @@ public sealed class MonitoringGate
     public MonitoringGate(
         IMonitoringIndicator indicator,
         PolicyClient policy,
-        IClock clock,
         ILogger<MonitoringGate> logger)
     {
         _indicator = indicator;
         _policy = policy;
-        _clock = clock;
         _logger = logger;
     }
 
@@ -118,9 +109,6 @@ public sealed class MonitoringGate
 
     /// <summary>Whether the server has withdrawn this device.</summary>
     public bool Withdrawn { get; private set; }
-
-    /// <summary>When the current pause ends, if there is one.</summary>
-    public DateTimeOffset? PausedUntil { get; private set; }
 
     /// <summary>
     /// Record that the person acknowledged the current notice.
@@ -147,12 +135,6 @@ public sealed class MonitoringGate
         Withdrawn = true;
         _logger.LogWarning("This device has been withdrawn: {Reason}", reason);
     }
-
-    /// <summary>Begin a pause the person asked for and the budget allowed.</summary>
-    public void PauseUntil(DateTimeOffset until) => PausedUntil = until;
-
-    /// <summary>End a pause early.</summary>
-    public void Resume() => PausedUntil = null;
 
     /// <summary>
     /// May a capture be taken at this instant?
@@ -213,21 +195,6 @@ public sealed class MonitoringGate
             return new CaptureDecision(
                 CaptureVerdict.AwaitingConsent,
                 "The monitoring notice has not been acknowledged on this workstation.");
-        }
-
-        if (PausedUntil is { } until && _clock.UtcNow < until)
-        {
-            var remaining = until - _clock.UtcNow;
-            return new CaptureDecision(
-                CaptureVerdict.Paused,
-                $"Monitoring is paused for another {remaining.TotalMinutes:0} minutes.");
-        }
-
-        if (PausedUntil is not null)
-        {
-            // The pause ran out. Cleared here so the state does not linger and
-            // make a later report say "paused" about a person who is working.
-            PausedUntil = null;
         }
 
         return new CaptureDecision(CaptureVerdict.Allowed, "Monitoring is running.");

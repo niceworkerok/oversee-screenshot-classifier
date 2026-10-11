@@ -33,24 +33,14 @@ namespace Oversee.Agent.Tray;
 internal sealed class TrayIconController : IMonitoringIndicator, IDisposable
 {
     private readonly NotifyIcon _icon;
-    private readonly Action _showDisclosure;
     private readonly Action _showWhatIsMonitored;
-    private readonly Action _showPause;
-    private readonly Func<bool> _canPause;
 
     private Icon? _current;
     private bool _disposed;
 
-    public TrayIconController(
-        Action showDisclosure,
-        Action showWhatIsMonitored,
-        Action showPause,
-        Func<bool> canPause)
+    public TrayIconController(Action showWhatIsMonitored)
     {
-        _showDisclosure = showDisclosure;
         _showWhatIsMonitored = showWhatIsMonitored;
-        _showPause = showPause;
-        _canPause = canPause;
 
         _icon = new NotifyIcon
         {
@@ -121,32 +111,13 @@ internal sealed class TrayIconController : IMonitoringIndicator, IDisposable
         State = IndicatorState.Hidden;
     }
 
-    /// <summary>
-    /// Rebuild the menu, so "Pause" reflects whether a pause is available.
-    /// </summary>
-    public void RefreshMenu() => _icon.ContextMenuStrip = BuildMenu();
-
     private ContextMenuStrip BuildMenu()
     {
         var menu = new ContextMenuStrip();
 
-        // First, and always present. The whole point of the menu is that the
-        // person can find out what is happening to them without asking
-        // anybody.
+        // One item, and it is the one that matters: the person can find out
+        // what is happening to them without asking anybody.
         menu.Items.Add("What is monitored?", null, (_, _) => _showWhatIsMonitored());
-        menu.Items.Add("Show the monitoring notice", null, (_, _) => _showDisclosure());
-        menu.Items.Add(new ToolStripSeparator());
-
-        var pause = new ToolStripMenuItem("Pause monitoring…", null, (_, _) => _showPause())
-        {
-            Enabled = _canPause(),
-        };
-        if (!pause.Enabled)
-        {
-            pause.ToolTipText = "No pause allowance is left today.";
-        }
-
-        menu.Items.Add(pause);
 
         // Deliberately no "Exit". A monitored person closing the agent would
         // defeat the point, and an exit item would imply they may. Stopping it

@@ -31,6 +31,7 @@ ISSUED_TOKEN_ATTR = "_oversee_issued_token"  # noqa: S105 - a request attribute 
 class DeviceAdmin(admin.ModelAdmin):
     list_display = (
         "hostname",
+        "registered_username",
         "organization",
         "status",
         "online",
@@ -40,7 +41,7 @@ class DeviceAdmin(admin.ModelAdmin):
         "stale_policy",
     )
     list_filter = ("organization", "status")
-    search_fields = ("hostname", "machine_fingerprint", "os_username")
+    search_fields = ("hostname", "machine_fingerprint", "os_username", "registered_username")
     readonly_fields = (
         "id",
         "machine_fingerprint",

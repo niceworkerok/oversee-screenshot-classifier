@@ -1,0 +1,68 @@
+﻿<Window x:Class="Oversee.Agent.Views.RegisterWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Oversee — who is using this computer?"
+        Height="300" Width="520"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen">
+
+    <!--
+      The only thing this agent ever asks a person to type, and it is shown
+      once, before the machine enrols. Everything else — finding the server,
+      joining it, starting up — happens on its own.
+
+      It is deliberately not a sign-in. There is no password and nothing is
+      checked against an account, because the agent cannot verify who is at a
+      keyboard and pretending otherwise would put a false name beside somebody
+      else's screenshots. The window says so, so that nobody reads the name on
+      the review pages as proof of anything.
+    -->
+
+    <Grid Margin="28,24,28,20">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <TextBlock Grid.Row="0"
+                   Text="Who is using this computer?"
+                   FontSize="20"
+                   FontWeight="SemiBold"
+                   TextWrapping="Wrap" />
+
+        <TextBlock Grid.Row="1"
+                   Margin="0,10,0,0"
+                   Foreground="#444"
+                   TextWrapping="Wrap"
+                   Text="Your name is shown beside this machine on the review pages, so a supervisor knows whose screen they are looking at. It is not a sign-in: there is no password, and nothing here is checked against an account." />
+
+        <StackPanel Grid.Row="2" Margin="0,18,0,0">
+            <TextBlock Text="Name" FontWeight="SemiBold" />
+            <TextBox x:Name="NameBox"
+                     Margin="0,6,0,0"
+                     Padding="8,6"
+                     FontSize="15"
+                     MaxLength="100"
+                     TextChanged="OnNameChanged" />
+            <TextBlock x:Name="Hint"
+                       Margin="0,8,0,0"
+                       Foreground="#8c5a00"
+                       TextWrapping="Wrap"
+                       Visibility="Collapsed"
+                       Text="Enter a name to continue." />
+        </StackPanel>
+
+        <StackPanel Grid.Row="3"
+                    Orientation="Horizontal"
+                    HorizontalAlignment="Right"
+                    Margin="0,18,0,0">
+            <Button x:Name="ContinueButton"
+                    Content="Continue"
+                    Padding="18,7"
+                    IsDefault="True"
+                    Click="OnContinue" />
+        </StackPanel>
+    </Grid>
+</Window>

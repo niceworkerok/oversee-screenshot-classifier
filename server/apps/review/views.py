@@ -141,8 +141,8 @@ def live_wall(request: HttpRequest) -> HttpResponse:
         {
             "device": device,
             "frame": frame if frame is not None and not frame.is_stale() else None,
-            # Why there is no picture, in words. "Quiet" and "never enrolled"
-            # and "paused" all look identical as an empty rectangle.
+            # Why there is no picture, in words. "Quiet", "never enrolled" and
+            # "revoked" all look identical as an empty rectangle.
             "quiet": _why_quiet(device, frame),
         }
         for device in devices

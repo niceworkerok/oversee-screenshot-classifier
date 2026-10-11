@@ -83,7 +83,6 @@ public interface IOverseeServer
     Task<HeartbeatResult> SendHeartbeatAsync(
         int spoolDepth,
         long spoolBytes,
-        DateTimeOffset? pausedUntil,
         IReadOnlyList<SpoolDrop> droppedCaptures,
         CancellationToken cancellationToken);
 }
@@ -109,6 +108,11 @@ public interface IOverseeServer
 /// The Windows account seen at enrolment. Not an Oversee user: the agent
 /// cannot know who is actually at the keyboard.
 /// </param>
+/// <param name="RegisteredUsername">
+/// What the person at the machine typed when the agent first ran. A claim
+/// about who is sitting there, checked against nothing — which is why it is
+/// kept apart from <paramref name="OsUsername"/> rather than replacing it.
+/// </param>
 /// <param name="DeviceTimezone">So a capture reads in the local time it was taken in.</param>
 /// <param name="Displays">The monitors attached at enrolment.</param>
 public sealed record DeviceDescription(
@@ -117,5 +121,6 @@ public sealed record DeviceDescription(
     string OsVersion,
     string AgentVersion,
     string OsUsername,
+    string RegisteredUsername,
     string DeviceTimezone,
     IReadOnlyList<DisplayInfo> Displays);

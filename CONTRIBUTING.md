@@ -83,12 +83,15 @@ Co-Authored-By: <agent, if one did the work>
 
 A step is done when **all** of these hold:
 
-- [ ] Tests covering the change are in the **same commit** as the code. A step is not done
-      without them.
-- [ ] `ruff check`, `mypy`, and `pytest` pass (server); `dotnet format --verify-no-changes`,
-      `dotnet build`, and `dotnet test` pass (client).
-- [ ] A change to a request or a reply is matched on both sides, and `WireFormatTests` asserts
-      the bytes. There is no schema to regenerate any more and nothing catches drift for you.
+- [ ] `ruff check`, `mypy`, `manage.py check` and `manage.py makemigrations --check` pass
+      (server); `dotnet format --verify-no-changes` and `dotnet build` pass with warnings as
+      errors (client).
+- [ ] The change was watched working — a real agent against a real server, not only read. There
+      are no automated tests in this project as of 2026-10-11 (`plan.md` §2.5), so this is the
+      only thing standing between a change and a wrong statement about somebody's working day.
+- [ ] A change to a request or a reply is matched on both sides by hand. There is no schema and
+      no test asserting the bytes; nothing catches drift for you, and the last two times it
+      drifted the first sign was a 400 on a real enrolment.
 - [ ] New configuration is documented in `.env.example`.
 - [ ] Anything a supervisor or a monitored user can see is written down somewhere they will find it.
 - [ ] The step has a row in the `plan.md` ledger saying what verifying it actually showed.
@@ -130,10 +133,10 @@ tests rather than review:
 
 ```bash
 # Server
-cd server && uv sync && uv run pytest
+cd server && uv sync && uv run ruff check . && uv run mypy
 
 # Client
-cd client && dotnet build && dotnet test
+cd client && dotnet build -c Release && dotnet format --verify-no-changes
 ```
 
 To actually run it, rather than test it:

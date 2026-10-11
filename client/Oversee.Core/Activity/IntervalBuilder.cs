@@ -211,16 +211,10 @@ public sealed class IntervalBuilder
 
     private (IntervalKind Kind, string Process, string Title) Classify(ActivitySample sample)
     {
-        // Precedence, most authoritative first. Pause is a decision the person
-        // made, so it outranks every observation; a locked session means they
-        // are not there whatever the idle timer says; idle outranks the
-        // foreground window, because a window stays in front of an empty
+        // Precedence, most authoritative first. A locked session means the
+        // person is not there whatever the idle timer says, and idle outranks
+        // the foreground window, because a window stays in front of an empty
         // chair.
-        if (sample.Paused)
-        {
-            return (IntervalKind.Paused, string.Empty, string.Empty);
-        }
-
         if (sample.Session is SessionState.Locked or SessionState.Disconnected)
         {
             return (IntervalKind.Locked, string.Empty, string.Empty);

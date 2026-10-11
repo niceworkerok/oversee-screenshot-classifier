@@ -18,8 +18,8 @@ namespace Oversee.Core.Workers;
 /// seconds rather than to the reporting interval.
 ///
 /// This runs whether or not capture is allowed, with one exception. Idle,
-/// locked and paused time is still somebody's day and still has to add up to
-/// the elapsed hours, so a paused agent keeps recording that it is paused. It
+/// locked time is still somebody's day and still has to add up to the
+/// elapsed hours, so the clock keeps running through it. It
 /// stops entirely only when there is no consent, because time observations are
 /// still information about a person.
 /// </remarks>
@@ -91,7 +91,7 @@ internal sealed class ActivityWorker(
 
         // Consent gates observation as well as capture: what a person had open
         // is information about them even without a picture of it. The other
-        // refusals do not stop the clock, because idle, locked and paused time
+        // refusals do not stop the clock, because idle and locked time
         // still has to add up.
         if (decision.Verdict is CaptureVerdict.AwaitingConsent or CaptureVerdict.Withdrawn)
         {
@@ -105,8 +105,7 @@ internal sealed class ActivityWorker(
             clock.UtcNow,
             foreground.Current(),
             idle.IdleFor(),
-            session.Current(),
-            Paused: decision.Verdict == CaptureVerdict.Paused);
+            session.Current());
 
         Store(builder.Observe(sample));
     }

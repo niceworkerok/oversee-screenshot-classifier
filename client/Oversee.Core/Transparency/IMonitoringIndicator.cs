@@ -12,9 +12,6 @@ public enum IndicatorState
     /// <summary>Monitoring. The state the person must always be able to see.</summary>
     Recording = 2,
 
-    /// <summary>Paused by the person, within their allowance.</summary>
-    Paused = 3,
-
     /// <summary>
     /// Running but not capturing — no policy, no credentials, or the server
     /// withdrew the device. Shown rather than hidden, because an agent that

@@ -23,10 +23,9 @@ namespace Oversee.Agent.Tray;
 internal static class StateIcons
 {
     // Chosen to be distinguishable without relying on colour alone being
-    // understood: recording is the familiar red of a record light, paused is
-    // amber, and anything not capturing is grey.
+    // understood: recording is the familiar red of a record light, and
+    // anything not capturing is grey.
     private static readonly Color Recording = Color.FromArgb(214, 48, 49);
-    private static readonly Color Paused = Color.FromArgb(225, 160, 32);
     private static readonly Color Waiting = Color.FromArgb(120, 128, 136);
 
     /// <summary>
@@ -35,7 +34,6 @@ internal static class StateIcons
     public static Icon For(IndicatorState state) => Draw(state switch
     {
         IndicatorState.Recording => Recording,
-        IndicatorState.Paused => Paused,
         _ => Waiting,
     });
 
@@ -44,13 +42,12 @@ internal static class StateIcons
     /// </summary>
     /// <remarks>
     /// Says what is happening in words, because the colour alone is not an
-    /// answer — and somebody who cannot distinguish red from amber is exactly
+    /// answer — and somebody who cannot distinguish red from grey is exactly
     /// the person who most needs this to be legible.
     /// </remarks>
     public static string TooltipFor(IndicatorState state) => state switch
     {
         IndicatorState.Recording => "Oversee: monitoring is on",
-        IndicatorState.Paused => "Oversee: monitoring is paused",
         IndicatorState.AwaitingConsent => "Oversee: waiting for you to read the notice",
         IndicatorState.Stopped => "Oversee: not monitoring",
         _ => "Oversee",

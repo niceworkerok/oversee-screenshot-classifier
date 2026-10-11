@@ -18,7 +18,7 @@ namespace Oversee.Core.Workers;
 ///
 /// Three gates stand in front of every capture, and the order matters.
 ///
-/// The monitoring gate first: no consent, no visible indicator, paused, or
+/// The monitoring gate first: no consent, no visible indicator, or
 /// withdrawn, and nothing is taken at all. A missing indicator stops the whole
 /// agent rather than skipping the capture.
 ///

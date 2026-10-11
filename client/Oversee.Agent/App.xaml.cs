@@ -35,8 +35,8 @@ namespace Oversee.Agent;
 /// One container, not two. The tray icon is registered into the host as the
 /// monitoring indicator, so the gate the capture worker asks and the icon the
 /// person looks at are the same object. The alternative — a UI copy and a
-/// worker copy — is how an icon ends up saying "paused" while screenshots are
-/// still being taken.
+/// worker copy — is how an icon ends up saying "not monitoring" while
+/// screenshots are still being taken.
 /// </remarks>
 public partial class App : Application
 {
@@ -53,7 +53,6 @@ public partial class App : Application
     private TrayIconController? _tray;
     private MonitoringGate? _gate;
     private PolicyClient? _policy;
-    private PauseController? _pauses;
     private IOverseeServer? _server;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -69,11 +68,7 @@ public partial class App : Application
         _credentials = new DpapiCredentialStore(_data);
         _enroller = DeviceEnroller.Real(_http, _credentials, _screen, _loggers);
 
-        _tray = new TrayIconController(
-            showDisclosure: ShowDisclosure,
-            showWhatIsMonitored: ShowWhatIsMonitored,
-            showPause: ShowPause,
-            canPause: CanPause);
+        _tray = new TrayIconController(showWhatIsMonitored: ShowWhatIsMonitored);
 
         try
         {
@@ -214,7 +209,6 @@ public partial class App : Application
 
             _policy = _host.Services.GetRequiredService<PolicyClient>();
             _gate = _host.Services.GetRequiredService<MonitoringGate>();
-            _pauses = _host.Services.GetRequiredService<PauseController>();
             _server = _host.Services.GetRequiredService<IOverseeServer>();
 
             // One policy fetch before any worker starts. The notice has to be
@@ -281,21 +275,30 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Ask for an enrolment code, and return the server it enrolled against.
+    /// Join the server, and return the address it was joined against.
     /// </summary>
     /// <remarks>
-    /// No window, and nothing asked of the person at the machine. Both values
-    /// come from the configuration file an administrator placed beside the
-    /// executable, so installing the agent is copying a folder and running it.
+    /// The address and the key come from the configuration file an
+    /// administrator placed beside the executable, so installing the agent is
+    /// copying a folder and running it.
     ///
-    /// The one thing they are still asked is the one thing that was always
-    /// theirs to answer: the monitoring notice, which comes next and which
-    /// nothing is captured before (specs/constitution.md P1).
+    /// Exactly one thing is asked of the person here: their name, before the
+    /// machine joins, so that no screenshot can ever exist without one beside
+    /// it. The other thing they are asked is the monitoring notice, which
+    /// comes next and which nothing is captured before
+    /// (specs/constitution.md P1).
     /// </remarks>
     private async Task<string?> SetUpAsync(AgentConfiguration configuration, ILogger log)
     {
+        var registration = new RegisterWindow(Environment.UserName);
+        registration.ShowDialog();
+
         var outcome = await _enroller!
-            .EnrolAsync(configuration.ServerBaseUrl, configuration.EnrolmentKey, CancellationToken.None)
+            .EnrolAsync(
+                configuration.ServerBaseUrl,
+                configuration.EnrolmentKey,
+                registration.RegisteredName,
+                CancellationToken.None)
             .ConfigureAwait(true);
 
         if (outcome.Succeeded)
@@ -384,20 +387,6 @@ public partial class App : Application
             .ShowDialog();
     }
 
-    private void ShowPause()
-    {
-        if (_policy?.HasPolicy is not true)
-        {
-            return;
-        }
-
-        new PauseWindow(_pauses!).ShowDialog();
-        Refresh();
-    }
-
-    private bool CanPause() =>
-        _policy?.HasPolicy is true && _pauses!.RemainingBudget() > TimeSpan.Zero;
-
     /// <summary>
     /// Put the indicator in whatever state the gate says it should be.
     /// </summary>
@@ -419,7 +408,6 @@ public partial class App : Application
         try
         {
             _tray!.Show(decision.Indicator);
-            _tray.RefreshMenu();
         }
         catch (IndicatorUnavailableException)
         {

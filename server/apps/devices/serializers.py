@@ -51,6 +51,7 @@ class EnrollSerializer(serializers.Serializer):
     agent_version = serializers.CharField(max_length=40, required=False, allow_blank=True)
     os_username = serializers.CharField(max_length=200, required=False, allow_blank=True)
     os_user_sid = serializers.CharField(max_length=100, required=False, allow_blank=True)
+    registered_username = serializers.CharField(max_length=100, required=False, allow_blank=True)
     device_timezone = serializers.CharField(
         max_length=64,
         required=False,
@@ -85,8 +86,6 @@ class PolicyDocumentSerializer(serializers.Serializer):
     heartbeat_interval_seconds = serializers.IntegerField()
     policy_poll_interval_seconds = serializers.IntegerField()
 
-    pause_max_minutes = serializers.IntegerField()
-    pause_daily_budget_minutes = serializers.IntegerField()
     blocked_processes = serializers.ListField(child=serializers.CharField())
     blocked_title_patterns = serializers.ListField(child=serializers.CharField())
 
@@ -142,8 +141,6 @@ def policy_document(policy: Any) -> dict[str, Any]:
         "max_spool_mb": policy.max_spool_mb,
         "heartbeat_interval_seconds": policy.heartbeat_interval_seconds,
         "policy_poll_interval_seconds": policy.policy_poll_interval_seconds,
-        "pause_max_minutes": policy.pause_max_minutes,
-        "pause_daily_budget_minutes": policy.pause_daily_budget_minutes,
         "blocked_processes": list(policy.blocked_processes or []),
         "blocked_title_patterns": list(policy.blocked_title_patterns or []),
         "retention_days": policy.retention_days,
@@ -207,12 +204,6 @@ class HeartbeatSerializer(serializers.Serializer):
         help_text="Captures waiting on the workstation. A rising number means uploads are failing.",
     )
     spool_bytes = serializers.IntegerField(min_value=0, required=False, default=0)
-    paused_until = serializers.DateTimeField(
-        required=False,
-        allow_null=True,
-        default=None,
-        help_text="Pause the agent claims to be observing. Recorded as a claim, not a grant.",
-    )
     dropped_captures = CaptureGapSerializer(
         many=True,
         required=False,

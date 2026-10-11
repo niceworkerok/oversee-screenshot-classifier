@@ -58,8 +58,6 @@ public static class AgentServiceCollectionExtensions
             _ => new DpapiCredentialStore(settings.DataDirectory));
         services.TryAddSingleton<IPolicyCache>(
             _ => new DpapiPolicyCache(settings.DataDirectory));
-        services.TryAddSingleton<IPauseLedger>(
-            _ => new DpapiPauseLedger(settings.DataDirectory));
         services.TryAddSingleton(provider =>
             new SpoolStore(settings.DataDirectory, provider.GetRequiredService<IClock>()));
 
@@ -89,7 +87,6 @@ public static class AgentServiceCollectionExtensions
         services.TryAddSingleton<TokenManager>();
         services.TryAddSingleton<PolicyClient>();
         services.TryAddSingleton<MonitoringGate>();
-        services.TryAddSingleton<PauseController>();
 
         // Order of registration does not imply order of execution; the workers
         // coordinate through the spool and the policy, not through startup

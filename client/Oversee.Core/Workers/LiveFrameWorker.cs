@@ -70,7 +70,7 @@ internal sealed class LiveFrameWorker(
     internal async Task SendOnceAsync(CancellationToken cancellationToken)
     {
         // The same gate as a retained capture. A preview is still a picture of
-        // somebody's screen, so consent, pause and the indicator all apply.
+        // somebody's screen, so consent and the indicator both apply.
         if (!gate.MayCapture().IsAllowed || !policy.HasPolicy)
         {
             return;

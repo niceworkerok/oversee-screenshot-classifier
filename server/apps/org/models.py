@@ -38,8 +38,6 @@ DEFAULT_MAX_IMAGE_BYTES = 1_500_000
 DEFAULT_MAX_SPOOL_MB = 2048
 DEFAULT_HEARTBEAT_INTERVAL_SECONDS = 60
 DEFAULT_POLICY_POLL_INTERVAL_SECONDS = 300
-DEFAULT_PAUSE_MAX_MINUTES = 15
-DEFAULT_PAUSE_DAILY_BUDGET_MINUTES = 60
 DEFAULT_RETENTION_DAYS = 30
 
 # A title pattern longer than this is almost certainly a mistake, and long
@@ -145,8 +143,6 @@ class CapturePolicy(models.Model):
         "max_spool_mb",
         "heartbeat_interval_seconds",
         "policy_poll_interval_seconds",
-        "pause_max_minutes",
-        "pause_daily_budget_minutes",
         "blocked_processes",
         "blocked_title_patterns",
         "retention_days",
@@ -218,16 +214,7 @@ class CapturePolicy(models.Model):
         help_text="Also bounds how long a revoked device can keep capturing.",
     )
 
-    # --- What the monitored person controls (FR-C1, FR-C5, FR-C6) ---------
-    pause_max_minutes = models.PositiveIntegerField(
-        default=DEFAULT_PAUSE_MAX_MINUTES,
-        validators=[MinValueValidator(1)],
-        help_text="Longest single pause a person may take.",
-    )
-    pause_daily_budget_minutes = models.PositiveIntegerField(
-        default=DEFAULT_PAUSE_DAILY_BUDGET_MINUTES,
-        help_text="Total pause minutes per day. 0 disables pausing entirely.",
-    )
+    # --- What the administrator excludes from capture (FR-C5, FR-C6) ------
     blocked_processes = models.JSONField(
         default=list,
         blank=True,
@@ -340,14 +327,6 @@ class CapturePolicy(models.Model):
             errors["min_capture_gap_seconds"] = (
                 "Must not exceed the capture interval, or activity-triggered "
                 "captures could never happen."
-            )
-
-        if (
-            self.pause_daily_budget_minutes
-            and self.pause_max_minutes > self.pause_daily_budget_minutes
-        ):
-            errors["pause_max_minutes"] = (
-                "A single pause cannot be longer than the whole daily budget."
             )
 
         if not self.disclosure_text.strip():

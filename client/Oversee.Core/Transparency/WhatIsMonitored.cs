@@ -63,8 +63,8 @@ public static class WhatIsMonitored
                 + "than as work.",
                 IsCollected: true),
             new(
-                "Times when your screen was locked, or when you paused monitoring, are "
-                + "recorded as those things rather than left as gaps.",
+                "Times when your screen was locked are recorded as locked rather than "
+                + "left as gaps.",
                 IsCollected: true),
             new(
                 $"Pictures are deleted automatically after {policy.RetentionDays} days.",
@@ -89,15 +89,6 @@ public static class WhatIsMonitored
             facts.Add(new MonitoringFact(
                 "No picture is taken while a window title matches: "
                 + $"{string.Join(", ", policy.BlockedTitlePatterns)}.",
-                IsCollected: true));
-        }
-
-        if (policy.PauseDailyBudgetMinutes > 0)
-        {
-            facts.Add(new MonitoringFact(
-                $"You can pause monitoring for up to {policy.PauseMaxMinutes} minutes at a "
-                + $"time, and {policy.PauseDailyBudgetMinutes} minutes a day in total. A "
-                + "pause is recorded as a pause.",
                 IsCollected: true));
         }
 

@@ -21,17 +21,11 @@ dependencies = [
 
 [dependency-groups]
 dev = [
-    "pytest>=8.3",
-    "pytest-django>=4.9",
-    "pytest-cov>=6.0",
-    "factory-boy>=3.3",
-    "freezegun>=1.5",                   # deterministic time in capture and retention tests
     "ruff>=0.9",
     "mypy>=1.14",
     "django-stubs[compatible-mypy]>=5.1",
     "djangorestframework-stubs>=3.15",
     "pre-commit>=4.0",
-    "pytest-xdist>=3.8.0",
 ]
 
 # ---------------------------------------------------------------------------
@@ -69,7 +63,6 @@ ignore = [
 ]
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "ARG", "DTZ", "S105", "S106"]
 "**/settings/**" = ["F403", "F405"]
 
 [tool.ruff.lint.isort]
@@ -80,7 +73,7 @@ known-first-party = ["apps", "oversee"]
 # ---------------------------------------------------------------------------
 [tool.mypy]
 python_version = "3.12"
-files = ["apps", "oversee", "tests"]
+files = ["apps", "oversee"]
 plugins = ["mypy_django_plugin.main", "mypy_drf_plugin.main"]
 check_untyped_defs = true
 no_implicit_optional = true
@@ -116,26 +109,3 @@ ignore_missing_imports = true
 
 [tool.django-stubs]
 django_settings_module = "oversee.settings.dev"
-
-# ---------------------------------------------------------------------------
-# pytest
-# ---------------------------------------------------------------------------
-[tool.pytest.ini_options]
-minversion = "8.0"
-testpaths = ["tests"]
-DJANGO_SETTINGS_MODULE = "oversee.settings.dev"
-# -n 8: the suite is 862 mostly-independent database tests, and running them
-# across eight workers takes it from 50 seconds to 20 on this machine. Pass
-# "-n 0" to disable when you want readable output from a single test.
-addopts = "-ra --strict-markers --strict-config -n 8"
-markers = [
-    "integration: exercises several components together; slower",
-    "security: a required security regression (see specs/constitution.md P7)",
-]
-
-[tool.coverage.run]
-source = ["apps", "oversee"]
-omit = ["*/migrations/*", "*/tests/*", "*/settings/*"]
-
-[tool.coverage.report]
-exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError"]

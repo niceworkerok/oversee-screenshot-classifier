@@ -16,7 +16,7 @@ namespace Oversee.Core.Hosting;
 /// is not something a monitored person can be asked to notice.
 /// </param>
 /// <param name="DataDirectory">
-/// Where the spool, credentials, cached policy and pause ledger live. Under
+/// Where the spool, credentials and cached policy live. Under
 /// ProgramData so they survive a profile reset and so the restrictive ACL can
 /// actually be applied.
 /// </param>

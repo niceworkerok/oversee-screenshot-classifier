@@ -83,6 +83,7 @@ class EnrollView(APIView):
                 agent_version=data.get("agent_version", ""),
                 os_username=data.get("os_username", ""),
                 os_user_sid=data.get("os_user_sid", ""),
+                registered_username=data.get("registered_username", ""),
                 display_topology=data.get("display_topology") or [],
                 device_timezone=data.get("device_timezone", "UTC"),
             )
@@ -221,7 +222,6 @@ class HeartbeatView(AgentAPIView):
             policy_version_applied=data.get("policy_version_applied"),
             spool_depth=data.get("spool_depth", 0),
             spool_bytes=data.get("spool_bytes", 0),
-            paused_until_reported=data.get("paused_until"),
         )
 
         # Recorded on the heartbeat rather than on an endpoint of its own. A

@@ -12,6 +12,7 @@
       <thead>
         <tr>
           <th>Machine</th>
+          <th>Signed in as</th>
           <th>Status</th>
           <th>Last checked in</th>
           <th>Newest capture</th>
@@ -23,6 +24,9 @@
         {% for device in devices %}
           <tr>
             <td><a href="{% url 'review:device-day' device.id %}">{{ device.hostname }}</a></td>
+            {# What the person typed, not an account anybody verified. Said
+               plainly so nobody reads it as an identity. #}
+            <td>{{ device.registered_username|default:"not given" }}</td>
             <td>{{ device.get_status_display }}</td>
             {# "never" rather than a blank cell: a machine that has never
                checked in is a fact worth stating, not an absence. #}

@@ -63,8 +63,10 @@ reviewed. We never make the reader guess.
 - Retention has a default (30 days), is enforced by a job that deletes **files and rows**, and is
   verified by an automated test rather than assumed
   ([FR-D4](./spec.md#58-server--administration--fr-d), [T-500](./tasks.md#m5--retention-security-hardening-and-scale)).
-- The monitored person can always pause, within a policy budget, and a pause is never silently
-  denied.
+- ~~The monitored person can always pause, within a policy budget, and a pause is never silently
+  denied.~~ **Struck 2026-10-11** — see the amendment log. Pausing is no longer in the product.
+  Struck rather than deleted so the principle this version of Oversee does *not* hold is still
+  legible to anybody reading it.
 - Deny by default: a supervisor with no scope sees nothing; an out-of-scope id returns `404` so
   existence is not leaked.
 
@@ -85,13 +87,22 @@ client is generated in CI and a drift check fails the build
 ([T-220](./tasks.md#m2--ingest-api-and-client-contract)). Nobody hand-maintains a DTO on the
 other side of the wire.
 
-## P7 — Tests are the acceptance criteria
+## P7 — Acceptance is an observable condition
 
-"Done when" in [`tasks.md`](./tasks.md) is an observable condition, never "code written". Every P0
-requirement ends in a passing automated test or a scripted acceptance step. Security regressions
-(cross-device write, scope leak, unlogged access, audit tampering, secret leakage) are **required,
-non-skippable** CI gates, and each is written as its feature lands — not retrofitted at the end,
-where it would test what was built instead of what was required.
+**Amended 2026-10-11.** This principle used to require automated tests, and required the
+security regressions to be non-skippable CI gates. The automated suite has been removed from the
+project at the owner's instruction and there is no CI; the log below records it.
+
+What survives, because it is the part that was actually load-bearing: "done when" is an
+observable condition, never "code written". A step is finished when somebody has watched the
+behaviour happen — the type checker, `manage.py check`, the compiler, and a real agent against a
+real server — and written down in [`plan.md`](./plan.md) what they saw, including the times it
+differed from what was expected.
+
+What is given up, stated plainly rather than papered over: the security regressions this
+principle named — cross-device write, scope leak, unlogged access, audit tampering, secret
+leakage — are no longer verified by anything that runs on its own. They were caught by tests
+that no longer exist, and nothing now notices if one of them regresses.
 
 ## P8 — The spec changes before the code does
 
@@ -128,3 +139,5 @@ rewritten in place.
 | Date | Principle | Change | Owner | Review |
 |---|---|---|---|---|
 | 2026-10-07 | — | Initial version | engineering@tickerdb.com | — |
+| 2026-10-11 | P4 | Pausing removed from the product. The monitored person can no longer suspend capture; the control, its budget and the policy fields behind it are gone. **Reason:** the owner judged the agent's UI larger than the product needs and asked for it to be removed, having been shown this principle first. What is given up is the person's only lever over their own monitoring — they can now ask an administrator and nothing else. P1 is untouched: the agent is still visible, still refuses to run without an indicator, and still captures nothing before the notice is acknowledged. | engineering@tickerdb.com | Not a P1/P2 change, so no legal review. Worth one before deployment in a jurisdiction where a right to interrupt monitoring is expected. |
+| 2026-10-11 | P7 | Automated tests removed from the project; the principle rewritten around observable acceptance instead. **Reason:** the owner asked for all test code to be removed. The named security regressions are no longer verified by anything automatic, and the ImageSharp advisory suppressions in `Directory.Build.props` lose the IL test that was their justification. | engineering@tickerdb.com | — |

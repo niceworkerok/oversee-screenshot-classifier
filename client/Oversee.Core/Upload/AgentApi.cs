@@ -81,6 +81,7 @@ internal static class AgentApi
         string OsVersion,
         string AgentVersion,
         string OsUsername,
+        string RegisteredUsername,
         string DeviceTimezone,
         IReadOnlyList<DisplayBody> DisplayTopology)
     {
@@ -91,6 +92,7 @@ internal static class AgentApi
             device.OsVersion,
             device.AgentVersion,
             device.OsUsername,
+            device.RegisteredUsername,
             device.DeviceTimezone,
             [.. device.Displays.Select(DisplayBody.Of)]);
     }
@@ -156,7 +158,6 @@ internal static class AgentApi
         string AgentVersion,
         int SpoolDepth,
         long SpoolBytes,
-        DateTimeOffset? PausedUntil,
         IReadOnlyList<GapBody> DroppedCaptures);
 
     public sealed record HeartbeatReply(

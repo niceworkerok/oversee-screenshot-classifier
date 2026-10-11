@@ -78,6 +78,7 @@ def enrol_device(
     agent_version: str = "",
     os_username: str = "",
     os_user_sid: str = "",
+    registered_username: str = "",
     display_topology: list[dict[str, Any]] | None = None,
     device_timezone: str = "UTC",
 ) -> Device:
@@ -121,6 +122,7 @@ def enrol_device(
             device.agent_version = agent_version
             device.os_username = os_username
             device.os_user_sid = os_user_sid
+            device.registered_username = registered_username
             device.display_topology = display_topology or []
             device.device_timezone = device_timezone
             # Back to awaiting consent. A machine being set up again has to
@@ -138,6 +140,7 @@ def enrol_device(
                 agent_version=agent_version,
                 os_username=os_username,
                 os_user_sid=os_user_sid,
+                registered_username=registered_username,
                 display_topology=display_topology or [],
                 device_timezone=device_timezone,
                 # Capture stays refused until the monitored person
@@ -470,7 +473,6 @@ def record_heartbeat(
     policy_version_applied: int | None = None,
     spool_depth: int = 0,
     spool_bytes: int = 0,
-    paused_until_reported: datetime | None = None,
 ) -> tuple[Heartbeat, list[str]]:
     """Record one beat and return it with whatever the agent must be told.
 
@@ -493,7 +495,6 @@ def record_heartbeat(
         policy_version_applied=policy_version_applied,
         spool_depth=spool_depth,
         spool_bytes=spool_bytes,
-        paused_until_reported=paused_until_reported,
     )
 
     updates = {

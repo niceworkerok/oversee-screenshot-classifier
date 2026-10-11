@@ -90,6 +90,17 @@ class Device(models.Model):
     os_username = models.CharField(max_length=200, blank=True)
     os_user_sid = models.CharField(max_length=100, blank=True)
 
+    # What the person at the machine typed when the agent first ran, and the
+    # only thing it asks them for. Kept apart from os_username because they
+    # answer different questions: one is the Windows account the process
+    # happens to run under, the other is a claim about who is sitting there.
+    # Neither is verified, and a supervisor reading either should know that.
+    registered_username = models.CharField(
+        max_length=100,
+        blank=True,
+        help_text="Typed by the person at the machine on first run. A claim, not an account.",
+    )
+
     display_topology = models.JSONField(
         default=list,
         blank=True,
@@ -364,16 +375,6 @@ class Heartbeat(models.Model):
         help_text="Captures waiting on the workstation. A rising number means uploads are failing.",
     )
     spool_bytes = models.PositiveBigIntegerField(default=0)
-
-    # What the agent *says* about its pause state, which is not the same as a
-    # pause the server granted. Recorded so a supervisor can see the claim; it
-    # is deliberately not copied onto the device, so nothing authoritative
-    # treats a self-declared pause as an authorisation.
-    paused_until_reported = models.DateTimeField(
-        null=True,
-        blank=True,
-        help_text="Pause the agent claims to be observing. A claim, not a grant.",
-    )
 
     class Meta:
         ordering: ClassVar[list[str]] = ["-received_at"]

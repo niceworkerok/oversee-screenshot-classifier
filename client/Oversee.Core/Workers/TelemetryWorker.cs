@@ -96,7 +96,6 @@ internal sealed class TelemetryWorker(
             .SendHeartbeatAsync(
                 spool.PendingCaptureCount(),
                 spool.PendingByteSize(),
-                gate.PausedUntil,
                 drops,
                 cancellationToken)
             .ConfigureAwait(false);

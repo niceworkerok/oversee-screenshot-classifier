@@ -6,6 +6,9 @@
 {% block content %}
   <h1>{{ device.hostname }}</h1>
   <p class="sub">
+    {% if device.registered_username %}
+      {{ device.registered_username }} &middot;
+    {% endif %}
     {{ day|date:"l j F Y" }} &middot;
     {{ captured }} screenshot{{ captured|pluralize }}
     {% if suppressed %}

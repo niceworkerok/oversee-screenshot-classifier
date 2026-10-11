@@ -61,9 +61,14 @@ itself.
 
 We build one step at a time, and each step is one branch and one commit.
 
-For each step, tell me what you are about to do, do it along with its tests, then stop. Report
-what you changed, what you ran, and what the result was, written in plain sentences. Then give me
-the commit message in a code block, and wait.
+For each step, tell me what you are about to do, do it, then stop. Report what you changed, what
+you ran, and what the result was, written in plain sentences. Then give me the commit message in
+a code block, and wait.
+
+There are no automated tests in this project — they were removed on 2026-10-11 and `plan.md` §2.5
+records what that costs. So verifying a step means the type checker, the compiler with warnings
+as errors, `manage.py check`, and actually watching the thing work. Do not write new tests unless
+I ask for them.
 
 Do not start the next step until I tell you to go. If you discover something that belongs in a
 later step, mention it rather than quietly building it.
@@ -74,7 +79,7 @@ reports to reflect what is actually on disk.
 
 If a step turns out to need work beyond what it was scoped for, stop and tell me. We will either
 widen the step on purpose or add a new one. Do not expand the scope on your own, and never
-weaken or skip a failing test to make a step look finished.
+report a step as finished on a check you did not actually run.
 
 ## A few things specific to this project
 
