@@ -1,0 +1,262 @@
+{% extends "review/base.html" %}
+
+{% block title %}{{ person }}, {{ sheet.day|date:"j M" }} — Oversee{% endblock %}
+
+{% block style %}
+    /* ---- the day, in one band --------------------------------------- */
+
+    .day {
+      background: var(--paper);
+      border: 1px solid var(--rule);
+      padding: 20px 22px 18px;
+      margin-bottom: 26px;
+    }
+
+    .figures { display: flex; align-items: baseline; gap: 28px; flex-wrap: wrap; }
+    .figures .big {
+      font-size: 34px;
+      font-weight: 700;
+      letter-spacing: -0.03em;
+      line-height: 1;
+    }
+    .figures .caption { color: var(--muted); }
+    .figures .aside { margin-left: auto; color: var(--muted); text-align: right; }
+
+    .ribbon { display: flex; gap: 1px; height: 38px; margin: 18px 0 6px; }
+    /* Nothing-recorded sits a shade off the paper, so the ink is the figure
+       and the empty hours are the ground. A band where both read equally
+       loudly is a band that says nothing at a glance. */
+    .ribbon span { flex: 1; background: #f2f4f7; }
+    /* A wider gap every sixth cell, so the band reads as twenty-four hours
+       rather than as one long bar. The tick is the information. */
+    .ribbon span:nth-child(6n + 1) { margin-left: 4px; }
+    .ribbon span:first-child { margin-left: 0; }
+    /* Ink for worked time, a paler ink for present-but-not-working, a hatch
+       for a rule that applied, and the field colour for nothing at all. No
+       green: this band is a measurement, not a verdict. */
+    .ribbon span.active    { background: var(--ink); }
+    .ribbon span.present   { background: #aeb7c2; }
+    .ribbon span.suppressed {
+      background: repeating-linear-gradient(
+        45deg, var(--warn-field), var(--warn-field) 3px, #e4d8b4 3px, #e4d8b4 6px);
+    }
+
+    .clock {
+      display: flex;
+      justify-content: space-between;
+      color: var(--quiet);
+      font-size: 11px;
+    }
+
+    .key { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 14px; color: var(--muted);
+           font-size: 12px; }
+    .key i { display: inline-block; width: 10px; height: 10px; margin-right: 6px;
+             vertical-align: -1px; background: #f2f4f7; border: 1px solid var(--rule);
+             font-style: normal; }
+    .key i.active { background: var(--ink); }
+    .key i.present { background: #aeb7c2; }
+    .key i.suppressed { background: #e4d8b4; }
+
+    /* ---- the sheet of frames ---------------------------------------- */
+
+    .hour {
+      display: grid;
+      grid-template-columns: 92px 1fr;
+      gap: 0 20px;
+      padding: 18px 0;
+      border-top: 1px solid var(--rule);
+    }
+    .hour:last-child { border-bottom: 1px solid var(--rule); }
+
+    .hour .when { font-weight: 600; font-size: 15px; letter-spacing: -0.01em; }
+    .hour .worked { color: var(--muted); font-size: 12px; }
+
+    .strip {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
+      gap: 18px;
+    }
+
+    .frame { min-width: 0; }
+
+    /* The picture sits in a plain rebate, not a card. A contact sheet has
+       frames and edges, not panels with shadows. */
+    .frame .plate {
+      display: block;
+      aspect-ratio: 16 / 10;
+      background: var(--field);
+      border: 1px solid var(--rule);
+      overflow: hidden;
+      position: relative;
+    }
+    .frame a.plate:hover { border-color: var(--ink); }
+    .frame .plate img { width: 100%; height: 100%; object-fit: cover; display: block; }
+
+    .screens {
+      position: absolute;
+      right: 0; bottom: 0;
+      background: var(--ink);
+      color: #fff;
+      font-size: 11px;
+      padding: 1px 6px;
+    }
+
+    .frame .plate.blank,
+    .frame .plate.held {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      padding: 10px;
+      color: var(--quiet);
+      font-size: 12px;
+    }
+    .frame .plate.held {
+      background: var(--warn-field);
+      border-color: #e4d8b4;
+      color: var(--warn);
+    }
+
+    /* The activity rule: a hairline under the frame, filled to the share of
+       the slot spent in a foreground application. */
+    .rule-track { height: 3px; background: var(--rule); margin-top: 8px; }
+    .rule-track .fill { height: 100%; background: var(--ink); }
+
+    .edge {
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      margin-top: 6px;
+      font-size: 12px;
+    }
+    .edge .time { font-weight: 500; }
+    .edge .mins { color: var(--muted); }
+
+    .seen { margin-top: 3px; font-size: 12px; color: var(--muted);
+            overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+    .quiet-hours { padding: 18px 0; color: var(--muted); border-top: 1px solid var(--rule); }
+{% endblock %}
+
+{% block topbar %}
+  <div class="topbar">
+    <a class="step" href="?{{ previous_query }}" title="Previous day" aria-label="Previous day">&larr;</a>
+    <a class="step" href="?{{ next_query }}"
+       {% if not next_query %}aria-disabled="true"{% endif %}
+       title="Next day" aria-label="Next day">&rarr;</a>
+
+    <span class="today">{{ sheet.day|date:"D j M Y" }}</span>
+
+    <a class="jump" href="?{{ today_query }}">Today</a>
+
+    <form class="picker" method="get">
+      <label for="who">Person</label>
+      <select id="who" name="device" onchange="this.form.submit()">
+        {% for option in people %}
+          <option value="{{ option.device.id }}"
+                  {% if option.device.id == sheet.device.id %}selected{% endif %}>
+            {{ option.label }}
+          </option>
+        {% endfor %}
+      </select>
+      <input type="hidden" name="day" value="{{ sheet.day|date:'Y-m-d' }}">
+      <noscript><button class="jump" type="submit">Show</button></noscript>
+    </form>
+  </div>
+{% endblock %}
+
+{% block content %}
+  <section class="day">
+    <div class="figures">
+      <div>
+        <div class="big">{{ sheet.worked }}</div>
+        <div class="caption">in a foreground application</div>
+      </div>
+      <div class="aside">
+        {{ sheet.captures }} screenshot{{ sheet.captures|pluralize }}
+        {% if sheet.suppressed %}
+          <br>{{ sheet.suppressed }} moment{{ sheet.suppressed|pluralize }} held back by a rule
+        {% endif %}
+      </div>
+    </div>
+
+    <div class="ribbon" aria-hidden="true">
+      {% for mark in sheet.ribbon %}<span class="{{ mark.state }}" title="{{ mark.label }}"></span>{% endfor %}
+    </div>
+    <div class="clock">
+      <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span>
+    </div>
+
+    <div class="key">
+      <span><i class="active"></i>Working</span>
+      <span><i class="present"></i>At the machine, not working</span>
+      <span><i class="suppressed"></i>A rule held the picture back</span>
+      <span><i></i>Nothing recorded</span>
+    </div>
+  </section>
+
+  {% if sheet.captures or sheet.suppressed %}
+    {% for hour in hours %}
+      <section class="hour">
+        <div>
+          <div class="when">{{ hour.label }}</div>
+          <div class="worked">{{ hour.worked }} worked</div>
+        </div>
+
+        <div class="strip">
+          {% for frame in hour.frames %}
+            <div class="frame">
+              {% if frame.screenshot %}
+                <a class="plate" href="{% url 'review:screenshot' frame.screenshot.id 'full' %}">
+                  <img src="{% url 'review:screenshot' frame.screenshot.id 'thumb' %}"
+                       alt="Screen at {{ frame.label }}" loading="lazy">
+                  {% if frame.screens > 1 %}
+                    <span class="screens">{{ frame.screens }} screens</span>
+                  {% endif %}
+                </a>
+              {% elif frame.suppressed %}
+                {% comment %}
+                  Drawn, not skipped. A rule working correctly and a broken
+                  agent must not look the same.
+                {% endcomment %}
+                <div class="plate held">{{ frame.suppressed }}</div>
+              {% else %}
+                <div class="plate blank">Nothing recorded</div>
+              {% endif %}
+
+              <div class="rule-track" title="{{ frame.active_minutes }} of {{ slot_minutes }} minutes in a foreground application">
+                <div class="fill" style="width: {{ frame.active_share }}%"></div>
+              </div>
+
+              <div class="edge">
+                <span class="time">{{ frame.label }}</span>
+                <span class="mins">{{ frame.active_minutes }}/{{ slot_minutes }} min</span>
+              </div>
+
+              {% if frame.screenshot and frame.screenshot.group.foreground_process %}
+                <div class="seen">{{ frame.screenshot.group.foreground_process }}</div>
+              {% elif frame.moments > 1 %}
+                <div class="seen">{{ frame.moments }} moments</div>
+              {% endif %}
+            </div>
+          {% endfor %}
+        </div>
+      </section>
+    {% endfor %}
+
+    {% if hidden_hours %}
+      <p class="quiet-hours">
+        {{ hidden_hours }} hour{{ hidden_hours|pluralize }} with nothing recorded are not shown.
+        The band above covers the whole day.
+      </p>
+    {% endif %}
+  {% else %}
+    <div class="empty">
+      <h2>Nothing recorded on this day</h2>
+      <p>
+        Either the agent was not running on {{ person }}&rsquo;s machine, or it had not been
+        set up yet. Check another day, or the machine itself.
+      </p>
+    </div>
+  {% endif %}
+{% endblock %}

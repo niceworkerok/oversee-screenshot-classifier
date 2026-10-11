@@ -1,7 +1,7 @@
 """The pages a supervisor reads.
 
-Five of them: the machines, one machine's day, one image, the live wall,
-and one live frame.
+The sheet of screenshots is the product: one person, one day, in time order.
+The live wall and the image routes sit beside it.
 
 The ordering inside `screenshot_image` is the only subtle thing here and it is
 not negotiable. The access-log row is written *before* the bytes are sent, so
@@ -16,18 +16,17 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from django.contrib.auth.decorators import login_required
-from django.db.models import Count, Max
 from django.http import FileResponse, Http404, HttpRequest, HttpResponse
 from django.shortcuts import render
 from django.utils import timezone
 from django.utils.timesince import timesince
 
 from apps.accounts.services import profile_of
-from apps.activity.summary import summarise_day
 from apps.audit.models import AccessLog, ImageVariant
-from apps.captures.models import CaptureGroup, Screenshot
+from apps.captures.models import Screenshot
 from apps.common.blobstore import get_blob_store
 from apps.devices.models import Device, DeviceStatus
+from apps.review.contactsheet import SLOT_MINUTES, sheet_for
 
 # Which stored rendering each page asks for. A thumbnail is a glance while
 # scrolling; the full image is a deliberate look at somebody's screen. The
@@ -40,6 +39,76 @@ VARIANT_FOR = {
     ImageVariant.THUMB: "thumb",
     ImageVariant.FULL: "original",
 }
+
+
+@login_required
+def screenshots(request: HttpRequest) -> HttpResponse:
+    """One person's day, as a sheet of frames.
+
+    The whole product, as far as a supervisor is concerned: pick a person,
+    pick a day, read it. Everything is chosen with the query string rather
+    than by navigating into a machine, because the question is always about a
+    person on a date and never about a device identifier.
+
+    An hour with nothing in it is left out of the detail but kept in the band
+    at the top, so a day is never silently shortened to the part that has
+    pictures in it.
+    """
+    devices = list(_visible_devices(request).order_by("hostname"))
+    if not devices:
+        return render(request, "review/nobody.html", {})
+
+    chosen = _chosen_device(request, devices)
+    day = _parse_day(request.GET.get("day")) or timezone.localdate()
+    since = timezone.make_aware(datetime.combine(day, time.min), timezone.get_current_timezone())
+
+    sheet = sheet_for(chosen, since=since)
+    today = timezone.localdate()
+
+    return render(
+        request,
+        "review/screenshots.html",
+        {
+            "sheet": sheet,
+            "hours": [hour for hour in sheet.hours if hour.has_anything],
+            "hidden_hours": sum(1 for hour in sheet.hours if not hour.has_anything),
+            "slot_minutes": SLOT_MINUTES,
+            "person": _name_of(chosen),
+            "people": [{"device": device, "label": _name_of(device)} for device in devices],
+            "previous_query": _query(chosen, day - timedelta(days=1)),
+            # Empty for today, which the template renders as a dead arrow
+            # rather than a link into a day that has not happened.
+            "next_query": "" if day >= today else _query(chosen, day + timedelta(days=1)),
+            "today_query": _query(chosen, today),
+        },
+    )
+
+
+def _chosen_device(request: HttpRequest, devices: list[Device]) -> Device:
+    """The machine the query string asks for, or the first one.
+
+    An unknown or malformed id falls back rather than erroring: somebody
+    editing a URL should land on a page.
+    """
+    asked = request.GET.get("device")
+    for device in devices:
+        if str(device.pk) == asked:
+            return device
+    return devices[0]
+
+
+def _name_of(device: Device) -> str:
+    """What to call this machine in front of a supervisor.
+
+    The name the person at the keyboard gave, when they gave one. It is a
+    claim and not an account, so a machine with nothing typed into it reads
+    as its hostname rather than as an invented identity.
+    """
+    return device.registered_username or device.hostname
+
+
+def _query(device: Device, day: date) -> str:
+    return f"device={device.pk}&day={day.isoformat()}"
 
 
 def _visible_devices(request: HttpRequest) -> Any:
@@ -56,74 +125,6 @@ def _visible_devices(request: HttpRequest) -> Any:
         return Device.objects.none()
 
     return Device.objects.filter(organization=profile.organization)
-
-
-@login_required
-def device_list(request: HttpRequest) -> HttpResponse:
-    """Every machine, and enough to tell a working one from a silent one."""
-    devices = (
-        _visible_devices(request)
-        .annotate(
-            capture_count=Count("capture_groups", distinct=True),
-            newest_capture=Max("capture_groups__captured_at"),
-        )
-        .order_by("hostname")
-    )
-
-    return render(
-        request,
-        "review/device_list.html",
-        {"devices": devices, "now": timezone.now()},
-    )
-
-
-@login_required
-def device_day(request: HttpRequest, device_id: str, day: str | None = None) -> HttpResponse:
-    """One machine, one day, in the order it happened."""
-    device = _visible_devices(request).filter(pk=device_id).first()
-    if device is None:
-        # 404 rather than 403, deliberately. Telling a stranger that a device
-        # exists but is not theirs is already telling them something.
-        raise Http404("No such device.")
-
-    on = _parse_day(day) or timezone.localdate()
-    start = timezone.make_aware(datetime.combine(on, time.min), timezone.get_current_timezone())
-
-    groups = (
-        CaptureGroup.objects.filter(
-            device=device, captured_at__gte=start, captured_at__lt=start + timedelta(days=1)
-        )
-        .prefetch_related("screenshots__asset")
-        .order_by("captured_at")
-    )
-
-    # Suppressed moments travel with the pictures rather than being filtered
-    # out. A quiet hour has to read as "a rule applied" or "the agent was not
-    # running", never as nothing at all (specs/constitution.md P3).
-    moments: list[dict[str, Any]] = [
-        {
-            "group": group,
-            "screenshots": list(group.screenshots.all()),
-            "suppressed": group.get_suppressed_display() if group.suppressed else "",
-        }
-        for group in groups
-    ]
-
-    return render(
-        request,
-        "review/device_day.html",
-        {
-            "device": device,
-            "day": on,
-            "hours": _captures_by_hour(groups),
-            "summary": summarise_day(device, since=start, until=start + timedelta(days=1)),
-            "previous_day": on - timedelta(days=1),
-            "next_day": on + timedelta(days=1) if on < timezone.localdate() else None,
-            "moments": moments,
-            "captured": sum(len(moment["screenshots"]) for moment in moments),
-            "suppressed": sum(1 for moment in moments if moment["suppressed"]),
-        },
-    )
 
 
 @login_required
@@ -252,22 +253,3 @@ def _parse_day(day: str | None) -> date | None:
         return date.fromisoformat(day)
     except ValueError:
         return None
-
-
-def _captures_by_hour(groups: Any) -> list[dict[str, Any]]:
-    """How many capture moments fell in each hour of the day.
-
-    Twenty-four bars, always, including the empty ones. A chart that showed
-    only the hours with data would make a machine that was off all morning
-    look like one that worked a short day, which is the sort of wrong
-    impression this product has to avoid rather than merely survive.
-    """
-    counts = [0] * 24
-    for group in groups:
-        counts[timezone.localtime(group.captured_at).hour] += 1
-
-    tallest = max(counts) or 1
-    return [
-        {"hour": hour, "count": count, "height": round(count * 100 / tallest)}
-        for hour, count in enumerate(counts)
-    ]

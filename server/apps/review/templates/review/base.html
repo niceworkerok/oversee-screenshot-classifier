@@ -1,7 +1,15 @@
 {% comment %}
-  Plain HTML and one stylesheet, inline. There is no build step and no
-  framework here on purpose: one reviewer does not justify a second toolchain,
-  and a page that is readable in View Source is a page anybody can check.
+  The shell: a graphite rail and a sheet of paper.
+
+  Plain HTML and one stylesheet, inline. No build step and no framework, on
+  purpose: one reviewer does not justify a second toolchain, and a page that
+  is readable in View Source is a page anybody can check.
+
+  Two colour decisions are product decisions rather than taste. There is no
+  green and no red anywhere, because every figure on this page is a
+  measurement of a person's working day and colouring one green grades it.
+  And emptiness is drawn rather than left blank, because a gap in a
+  monitoring record has to look like a gap (specs/constitution.md P3).
 {% endcomment %}
 <!doctype html>
 <html lang="en">
@@ -9,136 +17,234 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{% block title %}Oversee{% endblock %}</title>
+
+  {% comment %}
+    Archivo for its tabular figures and its signage feel. The fallback is a
+    real stack, not a shrug: this runs on a LAN and the font may not load.
+  {% endcomment %}
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Archivo:wght@400;500;600;700&display=swap"
+        rel="stylesheet">
+
   <style>
     :root {
-      --ink: #1b1b1b;
-      --muted: #666;
-      --line: #e3e3e3;
-      --surface: #fff;
-      --page: #f7f7f7;
-      --warn: #8c5a00;
-      --warn-bg: #fdf6e8;
+      --ink:        #15181d;
+      --shell:      #1c2128;
+      --shell-edge: #2c333d;
+      --paper:      #ffffff;
+      --field:      #e7eaee;
+      --rule:       #d3d8de;
+      --muted:      #6b7480;
+      --quiet:      #9aa3ad;
+      --accent:     #2342c8;
+      --warn:       #8a6b1f;
+      --warn-field: #f6f0dd;
+
+      --rail: 232px;
+      --font: "Archivo", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
     }
+
     * { box-sizing: border-box; }
+
+    html, body { height: 100%; }
+
     body {
       margin: 0;
-      background: var(--page);
+      background: var(--field);
       color: var(--ink);
-      font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+      font-family: var(--font);
+      font-size: 14px;
+      line-height: 1.45;
+      font-variant-numeric: tabular-nums;
+      -webkit-font-smoothing: antialiased;
     }
-    header {
-      background: var(--surface);
-      border-bottom: 1px solid var(--line);
-      padding: 14px 24px;
+
+    a { color: var(--accent); }
+
+    :focus-visible {
+      outline: 2px solid var(--accent);
+      outline-offset: 2px;
+    }
+
+    /* ---- the rail ---------------------------------------------------- */
+
+    .layout { display: flex; min-height: 100%; }
+
+    .rail {
+      width: var(--rail);
+      flex: none;
+      background: var(--shell);
+      color: #cdd4dd;
       display: flex;
-      align-items: baseline;
-      gap: 18px;
+      flex-direction: column;
+      position: sticky;
+      top: 0;
+      height: 100vh;
     }
-    header a.brand { font-weight: 600; text-decoration: none; color: var(--ink); }
-    header .who { margin-left: auto; color: var(--muted); font-size: 13px; }
-    main { padding: 24px; max-width: 1200px; margin: 0 auto; }
-    h1 { font-size: 20px; margin: 0 0 4px; }
-    .sub { color: var(--muted); margin: 0 0 20px; }
-    table { width: 100%; border-collapse: collapse; background: var(--surface); }
-    th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); }
-    th { font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
-    tr:last-child td { border-bottom: 0; }
-    a { color: #1a4f8a; }
-    .quiet { color: var(--muted); }
+
+    .mark {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 22px 22px 26px;
+      color: #fff;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+      font-size: 16px;
+      text-decoration: none;
+    }
+
+    /* An aperture, drawn rather than fetched. The subject is frames of a
+       screen, so the mark is a lens rather than a logotype. */
+    .aperture {
+      width: 18px; height: 18px; flex: none;
+      border: 2px solid currentColor;
+      border-radius: 50%;
+      position: relative;
+    }
+    .aperture::after {
+      content: "";
+      position: absolute;
+      inset: 3px 3px auto auto;
+      width: 6px; height: 6px;
+      background: currentColor;
+      border-radius: 50%;
+    }
+
+    .rail nav { display: flex; flex-direction: column; }
+
+    .rail nav a {
+      display: block;
+      padding: 9px 22px;
+      color: #aeb7c2;
+      text-decoration: none;
+      border-left: 3px solid transparent;
+    }
+    .rail nav a:hover { color: #fff; }
+    .rail nav a.here {
+      color: #fff;
+      font-weight: 500;
+      border-left-color: var(--accent);
+      background: #232a33;
+    }
+
+    .whoami {
+      margin-top: auto;
+      padding: 18px 22px;
+      border-top: 1px solid var(--shell-edge);
+      font-size: 13px;
+      color: var(--quiet);
+    }
+    .whoami .name { color: #e7ebf0; display: block; }
+    .whoami a { color: var(--quiet); }
+
+    /* ---- the sheet --------------------------------------------------- */
+
+    .sheet { flex: 1; min-width: 0; padding: 0 0 56px; }
+
+    .topbar {
+      background: var(--paper);
+      border-bottom: 1px solid var(--rule);
+      padding: 14px 28px;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      position: sticky;
+      top: 0;
+      z-index: 2;
+    }
+
+    .step {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px; height: 32px;
+      border: 1px solid var(--rule);
+      background: var(--paper);
+      color: var(--ink);
+      text-decoration: none;
+      font-size: 15px;
+    }
+    .step:hover { border-color: var(--ink); }
+    .step[aria-disabled="true"] { color: var(--rule); pointer-events: none; }
+
+    .today {
+      min-width: 210px;
+      font-size: 17px;
+      font-weight: 600;
+      letter-spacing: -0.015em;
+    }
+
+    .jump {
+      border: 1px solid var(--rule);
+      background: var(--paper);
+      color: var(--ink);
+      padding: 6px 12px;
+      font: inherit;
+      text-decoration: none;
+      display: inline-block;
+    }
+    .jump:hover { border-color: var(--ink); }
+
+    .picker { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+    .picker label { color: var(--muted); }
+    .picker select {
+      font: inherit;
+      padding: 6px 10px;
+      border: 1px solid var(--rule);
+      background: var(--paper);
+      color: var(--ink);
+      min-width: 190px;
+    }
+
+    main { padding: 26px 28px 0; }
+
     .empty {
-      background: var(--surface);
-      border: 1px solid var(--line);
-      padding: 28px;
-      text-align: center;
+      background: var(--paper);
+      border: 1px solid var(--rule);
+      padding: 44px 28px;
       color: var(--muted);
+      max-width: 60ch;
     }
-    .shots { display: flex; flex-wrap: wrap; gap: 14px; }
-    .shot {
-      background: var(--surface);
-      border: 1px solid var(--line);
-      padding: 8px;
-      width: 260px;
+    .empty h2 { margin: 0 0 8px; font-size: 16px; color: var(--ink); }
+    .empty p { margin: 0; }
+
+    @media (max-width: 760px) {
+      .layout { flex-direction: column; }
+      .rail { width: auto; height: auto; position: static; flex-direction: row; align-items: center; }
+      .rail nav { flex-direction: row; margin-left: auto; }
+      .rail nav a { border-left: 0; border-bottom: 3px solid transparent; }
+      .rail nav a.here { border-left: 0; border-bottom-color: var(--accent); }
+      .whoami { margin: 0; border-top: 0; padding: 0 18px; }
     }
-    .shot img { width: 100%; height: auto; display: block; background: #eee; }
-    .shot .when { font-variant-numeric: tabular-nums; font-weight: 600; }
-    .shot .what { color: var(--muted); font-size: 13px; word-break: break-all; }
-    /* A suppressed moment is a card too, not a gap. A hole in the page would
-       read as a broken agent when a privacy rule was working correctly. */
-    .shot.suppressed { background: var(--warn-bg); border-color: #efdfc0; }
-    .shot.suppressed .what { color: var(--warn); }
-    .daynav { display: flex; gap: 14px; align-items: baseline; margin-bottom: 18px; }
 
-    /* Charts drawn with plain elements. No charting library: two shapes do
-       not justify 300KB of JavaScript, and a bar whose height is an inline
-       percentage is legible in View Source. */
-    .charts { display: flex; flex-wrap: wrap; gap: 18px; margin-bottom: 22px; }
-    .chart {
-      background: var(--surface); border: 1px solid var(--line);
-      padding: 16px; flex: 1 1 380px; min-width: 320px;
-    }
-    .chart h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em;
-                color: var(--muted); margin: 0 0 14px; }
-    .hours { display: flex; align-items: flex-end; gap: 3px; height: 110px; }
-    .hour { flex: 1; display: flex; flex-direction: column; justify-content: flex-end;
-            height: 100%; }
-    .hour .bar { background: #1a4f8a; min-height: 1px; border-radius: 2px 2px 0 0; }
-    .hour .tick { font-size: 10px; color: var(--muted); text-align: center; height: 12px; }
-    .apps { display: grid; grid-template-columns: 1fr; gap: 7px; }
-    .app { display: grid; grid-template-columns: 150px 1fr 48px; gap: 10px;
-           align-items: center; font-size: 13px; }
-    .app .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    .app .track { background: #eef1f4; height: 14px; border-radius: 3px; }
-    .app .fill { background: #1a4f8a; height: 100%; border-radius: 3px; min-width: 2px; }
-    .app .mins { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
-    .note { font-size: 12px; margin: 14px 0 0; }
-
-    /* The live wall. Tiles are a fixed aspect so the grid does not jump every
-       time a machine starts or stops reporting. */
-    .wall { display: flex; flex-wrap: wrap; gap: 16px; }
-    .tile { width: 340px; }
-    .tile .shown { display: block; aspect-ratio: 16 / 9; background: #11161c;
-                   border: 1px solid var(--line); overflow: hidden; }
-    .tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
-    .tile .dark { width: 100%; height: 100%; display: flex; align-items: center;
-                  justify-content: center; padding: 18px; text-align: center; }
-    .tile .dark span { color: #b6c2cf; font-size: 13px; line-height: 1.45; }
-    .tile .caption { display: flex; gap: 10px; align-items: baseline; padding: 7px 2px; }
-    .tile .who { font-weight: 600; }
-    .tile .when { margin-left: auto; font-size: 12px; }
-
-    /* The day as a clock face. Positioned absolutely as percentages of the
-       whole window so the hour marks underneath stay true, including today,
-       where the hours that have not happened are simply not drawn. */
-    .timeline { margin-bottom: 18px; }
-    .strip { position: relative; height: 34px; background: var(--page);
-             border: 1px solid var(--line); overflow: hidden; }
-    .strip .seg { position: absolute; top: 0; bottom: 0; min-width: 1px; }
-    .ruler { display: flex; justify-content: space-between; font-size: 11px;
-             color: var(--muted); font-variant-numeric: tabular-nums; margin-top: 4px; }
-    .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px;
-              margin-right: 6px; vertical-align: baseline; }
-    .reason { grid-column: 1 / -1; font-size: 12px; color: var(--muted);
-              padding-left: 16px; margin-top: -3px; }
-    /* The rows that are not a verdict read quieter than the ones that are. */
-    .app.no_data .name, .app.uncategorised .name, .app.unattended .name { color: var(--muted); }
-
-    header nav { display: flex; gap: 14px; }
-    header nav a.here { font-weight: 600; }
+    {% block style %}{% endblock %}
   </style>
 </head>
 <body>
-  <header>
-    <a class="brand" href="{% url 'review:devices' %}">Oversee</a>
-    <nav>
-      <a href="{% url 'review:devices' %}">machines</a>
-      <a href="{% url 'review:wall' %}">live wall</a>
-    </nav>
-    <span class="quiet">{% block where %}{% endblock %}</span>
-    <span class="who">
-      {{ request.user.get_username }} &middot;
-      <a href="{% url 'logout' %}">sign out</a>
-    </span>
-  </header>
-  <main>{% block content %}{% endblock %}</main>
+  <div class="layout">
+    <aside class="rail">
+      <a class="mark" href="{% url 'review:screenshots' %}">
+        <span class="aperture" aria-hidden="true"></span>
+        Oversee
+      </a>
+
+      <nav>
+        <a class="here" href="{% url 'review:screenshots' %}">Screenshots</a>
+      </nav>
+
+      <div class="whoami">
+        <span class="name">{{ request.user.get_username }}</span>
+        <a href="{% url 'logout' %}">Sign out</a>
+      </div>
+    </aside>
+
+    <div class="sheet">
+      {% block topbar %}{% endblock %}
+      <main>{% block content %}{% endblock %}</main>
+    </div>
+  </div>
 </body>
 </html>

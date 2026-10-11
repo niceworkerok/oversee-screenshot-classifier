@@ -20,7 +20,7 @@ urlpatterns = [
     # ships the login, so there was nothing to build but the route. The review
     # pages are the whole product as far as a supervisor is concerned, so the
     # root opens them rather than returning a 404.
-    path("", RedirectView.as_view(pattern_name="review:devices", permanent=False)),
+    path("", RedirectView.as_view(pattern_name="review:screenshots", permanent=False)),
     path("review/", include("apps.review.urls")),
     path(
         "login/",
