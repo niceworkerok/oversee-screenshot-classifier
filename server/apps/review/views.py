@@ -26,7 +26,7 @@ from apps.audit.models import AccessLog, ImageVariant
 from apps.captures.models import Screenshot
 from apps.common.blobstore import get_blob_store
 from apps.devices.models import Device, DeviceStatus
-from apps.review.contactsheet import SLOT_MINUTES, sheet_for
+from apps.review.contactsheet import sheet_for
 
 # Which stored rendering each page asks for. A thumbnail is a glance while
 # scrolling; the full image is a deliberate look at somebody's screen. The
@@ -77,7 +77,6 @@ def screenshots(request: HttpRequest) -> HttpResponse:
             # would be unreadable.
             "hours": [hour for hour in reversed(sheet.hours) if hour.has_anything],
             "hidden_hours": sum(1 for hour in sheet.hours if not hour.has_anything),
-            "slot_minutes": SLOT_MINUTES,
             "person": _name_of(chosen),
             "people": [{"device": device, "label": _name_of(device)} for device in devices],
             "previous_query": _query(chosen, day - timedelta(days=1)),
@@ -85,6 +84,9 @@ def screenshots(request: HttpRequest) -> HttpResponse:
             # rather than a link into a day that has not happened.
             "next_query": "" if day >= today else _query(chosen, day + timedelta(days=1)),
             "today_query": _query(chosen, today),
+            # Caps the date picker, so nobody can navigate into a day that
+            # has not happened.
+            "today": today,
         },
     )
 

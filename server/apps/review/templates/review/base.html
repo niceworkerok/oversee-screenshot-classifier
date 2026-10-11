@@ -159,15 +159,42 @@
       box-shadow: var(--glow);
     }
 
+    /* Who is signed in, said loudly enough to notice. This is the name that
+       goes in the access log beside every screenshot opened from here, so a
+       supervisor should never be in any doubt about whose account they are
+       looking through. */
     .whoami {
-      margin-top: auto;
-      padding: 18px 22px;
-      border-top: 1px solid var(--edge);
-      font-size: 13px;
-      color: var(--faint);
+      padding: 16px 18px;
+      margin: auto 12px 14px;
+      border: 1px solid var(--edge);
+      border-radius: 10px;
+      background: var(--raise);
+      display: flex;
+      align-items: center;
+      gap: 11px;
     }
-    .whoami .name { color: var(--text); display: block; font-weight: 500; }
-    .whoami a { color: var(--dim); }
+    .whoami .badge {
+      width: 34px; height: 34px; flex: none;
+      border-radius: 50%;
+      display: grid; place-items: center;
+      background: var(--cyan);
+      color: var(--void);
+      font-weight: 700;
+      font-size: 15px;
+      text-transform: uppercase;
+      box-shadow: var(--glow);
+    }
+    .whoami .who { min-width: 0; }
+    .whoami .name {
+      display: block;
+      color: var(--text);
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: -0.01em;
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .whoami a { color: var(--dim); font-size: 12px; }
+    .whoami a:hover { color: var(--cyan); }
 
     /* ---- the sheet --------------------------------------------------- */
 
@@ -210,14 +237,6 @@
       color: var(--faint);
       pointer-events: none;
       opacity: .45;
-    }
-
-    .today {
-      font-family: var(--mono);
-      font-size: 16px;
-      font-weight: 500;
-      letter-spacing: -0.01em;
-      padding-right: 4px;
     }
 
     .picker { margin-left: auto; display: flex; align-items: center; gap: 9px; }
@@ -274,12 +293,7 @@
       }
       .mark { padding: 14px 16px; }
       .rail nav { flex-direction: row; padding: 0; }
-      .whoami {
-        margin: 0 0 0 auto;
-        padding: 0 4px 0 14px;
-        border-top: 0;
-        text-align: right;
-      }
+      .whoami { margin: 0 0 0 auto; padding: 8px 12px; }
       .topbar { top: 61px; padding: 12px 16px; }
       main { padding: 18px 16px 0; }
     }
@@ -287,7 +301,6 @@
     @media (max-width: 640px) {
       .picker { margin-left: 0; width: 100%; }
       .picker select { flex: 1; min-width: 0; }
-      .today { font-size: 15px; }
       .whoami .name { display: inline; }
     }
 
@@ -311,8 +324,11 @@
       </nav>
 
       <div class="whoami">
-        <span class="name">{{ request.user.get_username }}</span>
-        <a href="{% url 'logout' %}">Sign out</a>
+        <span class="badge" aria-hidden="true">{{ request.user.get_username|slice:":1" }}</span>
+        <span class="who">
+          <span class="name">{{ request.user.get_username }}</span>
+          <a href="{% url 'logout' %}">Sign out</a>
+        </span>
       </div>
     </aside>
 

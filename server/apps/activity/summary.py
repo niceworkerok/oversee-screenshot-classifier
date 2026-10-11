@@ -136,22 +136,37 @@ def rules_for(device: Device) -> list[CategoryRule]:
     )
 
 
-def categorise(
-    interval: ActivityInterval, rules: list[CategoryRule]
+def categorise_window(
+    process: str, title: str, rules: list[CategoryRule]
 ) -> tuple[Category | None, CategoryRule | None]:
-    """The first rule that matches, and the category it belongs to.
+    """The first rule that claims this window, and its category.
 
     First match wins, and the order is the administrator's: category position,
     then rule position. Deliberately not "best match" or "most specific" —
-    those need a definition of specific that nobody writing a rule would guess,
-    and the point of this feature is that the answer is predictable.
+    those need a definition of specific that nobody writing a rule would
+    guess, and the point of this feature is that the answer is predictable.
+
+    Takes a process and a title rather than a row, so a screenshot and a
+    stretch of time are categorised by exactly the same pass.
+    """
+    for rule in rules:
+        if rule.matches(process, title):
+            return rule.category, rule
+    return None, None
+
+
+def categorise(
+    interval: ActivityInterval, rules: list[CategoryRule]
+) -> tuple[Category | None, CategoryRule | None]:
+    """The category for one interval.
+
+    Only foreground intervals are categorised. Idle, locked and unobservable
+    time is an observation about a person, not an activity, and putting it in
+    a bucket with a name would make it a verdict.
     """
     if not interval.is_working_time:
         return None, None
-    for rule in rules:
-        if rule.matches(interval):
-            return rule.category, rule
-    return None, None
+    return categorise_window(interval.foreground_process, interval.foreground_title, rules)
 
 
 def summarise_day(device: Device, *, since: datetime, until: datetime) -> DaySummary:

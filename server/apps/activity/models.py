@@ -248,12 +248,15 @@ class CategoryRule(models.Model):
         noun = "application" if self.field == MatchField.PROCESS else "window title"
         return f"{noun} matches {self.pattern}"
 
-    def matches(self, interval: ActivityInterval) -> bool:
-        subject = (
-            interval.foreground_process
-            if self.field == MatchField.PROCESS
-            else interval.foreground_title
-        )
+    def matches(self, process: str, title: str) -> bool:
+        """Whether this rule claims a window.
+
+        Takes the two strings rather than an interval, so the same rules
+        decide what a screenshot was as well as what a stretch of time was.
+        They are the same question asked of the same two fields, and two
+        matchers would eventually disagree.
+        """
+        subject = process if self.field == MatchField.PROCESS else title
         if not subject:
             return False
         return fnmatch(subject.casefold(), self.pattern.casefold())
