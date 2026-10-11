@@ -1,6 +1,7 @@
 """The pages a supervisor reads.
 
-Three of them: the machines, one machine's day, and one image.
+Five of them: the machines, one machine's day, one image, the live wall,
+and one live frame.
 
 The ordering inside `screenshot_image` is the only subtle thing here and it is
 not negotiable. The access-log row is written *before* the bytes are sent, so
@@ -19,17 +20,22 @@ from django.db.models import Count, F, Max, Sum
 from django.http import FileResponse, Http404, HttpRequest, HttpResponse
 from django.shortcuts import render
 from django.utils import timezone
+from django.utils.timesince import timesince
 
 from apps.accounts.services import profile_of
 from apps.activity.models import ActivityInterval, IntervalKind
 from apps.audit.models import AccessLog, ImageVariant
 from apps.captures.models import CaptureGroup, Screenshot
 from apps.common.blobstore import get_blob_store
-from apps.devices.models import Device
+from apps.devices.models import Device, DeviceStatus
 
 # Which stored rendering each page asks for. A thumbnail is a glance while
 # scrolling; the full image is a deliberate look at somebody's screen. The
 # access log keeps them apart for that reason.
+# How often the wall asks each tile for a newer picture. The agent sends a
+# live frame every fifteen seconds, so asking faster only costs requests.
+REFRESH_SECONDS = 15
+
 VARIANT_FOR = {
     ImageVariant.THUMB: "thumb",
     ImageVariant.FULL: "original",
@@ -121,6 +127,63 @@ def device_day(request: HttpRequest, device_id: str, day: str | None = None) -> 
 
 
 @login_required
+def live_wall(request: HttpRequest) -> HttpResponse:
+    """Every machine's screen as it is now, not as it was.
+
+    A tile whose frame has gone stale shows that it has gone stale. It never
+    keeps displaying the last picture it had, because a frozen screen presented
+    as live is how a reviewer ends up drawing conclusions about a machine that
+    stopped reporting an hour ago.
+    """
+    devices = _visible_devices(request).select_related("live_frame").order_by("hostname")
+
+    tiles = [
+        {
+            "device": device,
+            "frame": frame if frame is not None and not frame.is_stale() else None,
+            # Why there is no picture, in words. "Quiet" and "never enrolled"
+            # and "paused" all look identical as an empty rectangle.
+            "quiet": _why_quiet(device, frame),
+        }
+        for device in devices
+        for frame in [getattr(device, "live_frame", None)]
+    ]
+
+    return render(
+        request,
+        "review/wall.html",
+        {"tiles": tiles, "refresh_seconds": REFRESH_SECONDS},
+    )
+
+
+@login_required
+def live_frame_image(request: HttpRequest, device_id: str) -> FileResponse:
+    """Serve one device's current frame, and record that it was watched.
+
+    A stale frame is a 404 rather than a picture. There is then exactly one
+    answer in the product to "is this current", and a reviewer who types the
+    URL directly cannot get a stale screen with no context around it.
+    """
+    device = _visible_devices(request).select_related("live_frame").filter(pk=device_id).first()
+    if device is None:
+        raise Http404("No such device.")
+
+    frame = getattr(device, "live_frame", None)
+    if frame is None or frame.is_stale():
+        raise Http404("No current picture for that machine.")
+
+    store = get_blob_store()
+    path = store.live_frame_path(device.pk)
+    if not path.exists():
+        raise Http404("No current picture for that machine.")
+
+    # Before the bytes, like every other image route.
+    AccessLog.objects.record_live_view(device=device, captured_at=frame.captured_at)
+
+    return FileResponse(path.open("rb"), content_type="image/webp")
+
+
+@login_required
 def screenshot_image(request: HttpRequest, screenshot_id: str, variant: str) -> FileResponse:
     """Serve one screenshot, and record that it was served.
 
@@ -156,6 +219,24 @@ def screenshot_image(request: HttpRequest, screenshot_id: str, variant: str) -> 
     return FileResponse(
         store.open(screenshot.asset.sha256, stored_variant),
         content_type="image/webp",
+    )
+
+
+def _why_quiet(device: Device, frame: Any) -> str:
+    """The sentence under a tile with no picture.
+
+    Each of these means something different to whoever reads the wall, and an
+    empty rectangle means all of them at once.
+    """
+    if device.status == DeviceStatus.PENDING_CONSENT:
+        return "Waiting for the person at this machine to accept the monitoring notice."
+    if device.status != DeviceStatus.ACTIVE:
+        return f"{device.get_status_display()}. This machine is not being monitored."
+    if frame is None:
+        return "No preview has arrived from this machine yet."
+    return (
+        "Not reporting. The last preview arrived "
+        f"{timesince(frame.received_at)} ago, so this is not what is on the screen now."
     )
 
 

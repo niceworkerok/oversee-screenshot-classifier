@@ -91,11 +91,32 @@
     .app .fill { background: #1a4f8a; height: 100%; border-radius: 3px; min-width: 2px; }
     .app .mins { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
     .note { font-size: 12px; margin: 14px 0 0; }
+
+    /* The live wall. Tiles are a fixed aspect so the grid does not jump every
+       time a machine starts or stops reporting. */
+    .wall { display: flex; flex-wrap: wrap; gap: 16px; }
+    .tile { width: 340px; }
+    .tile .shown { display: block; aspect-ratio: 16 / 9; background: #11161c;
+                   border: 1px solid var(--line); overflow: hidden; }
+    .tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .tile .dark { width: 100%; height: 100%; display: flex; align-items: center;
+                  justify-content: center; padding: 18px; text-align: center; }
+    .tile .dark span { color: #b6c2cf; font-size: 13px; line-height: 1.45; }
+    .tile .caption { display: flex; gap: 10px; align-items: baseline; padding: 7px 2px; }
+    .tile .who { font-weight: 600; }
+    .tile .when { margin-left: auto; font-size: 12px; }
+
+    header nav { display: flex; gap: 14px; }
+    header nav a.here { font-weight: 600; }
   </style>
 </head>
 <body>
   <header>
     <a class="brand" href="{% url 'review:devices' %}">Oversee</a>
+    <nav>
+      <a href="{% url 'review:devices' %}">machines</a>
+      <a href="{% url 'review:wall' %}">live wall</a>
+    </nav>
     <span class="quiet">{% block where %}{% endblock %}</span>
     <span class="who">
       {{ request.user.get_username }} &middot;

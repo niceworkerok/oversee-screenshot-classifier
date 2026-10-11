@@ -38,8 +38,8 @@
     </table>
   {% else %}
     <p class="empty">
-      No machines are enrolled yet. Issue a code with
-      <code>manage.py issue_code</code> and set one up.
+      No machines are enrolled yet. Run <code>manage.py setup</code> and put the
+      key it prints into the agent's <code>oversee.config.json</code>.
     </p>
   {% endif %}
 {% endblock %}

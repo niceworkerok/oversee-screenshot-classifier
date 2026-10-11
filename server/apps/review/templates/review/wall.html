@@ -1,0 +1,100 @@
+{% extends "review/base.html" %}
+
+{% block title %}Live wall — Oversee{% endblock %}
+{% block where %}live wall{% endblock %}
+
+{% block content %}
+  <h1>What is on screen now</h1>
+  <p class="sub">
+    {{ tiles|length }} machine{{ tiles|length|pluralize }} &middot;
+    each picture is replaced every {{ refresh_seconds }} seconds.
+    These previews are not kept; the screenshots on a device's own page are.
+  </p>
+
+  {% if tiles %}
+    <div class="wall">
+      {% for tile in tiles %}
+        <div class="tile" id="tile-{{ tile.device.id }}">
+          <a class="shown" href="{% url 'review:device-day' tile.device.id %}">
+            {# No <img> at all when the frame is stale. A dimmed or captioned
+               old picture is still a picture of a screen, and somebody
+               glancing at a wall reads pictures, not captions. #}
+            {% if tile.frame %}
+              <img src="{% url 'review:live-frame' tile.device.id %}"
+                   data-live="{% url 'review:live-frame' tile.device.id %}"
+                   alt="Screen of {{ tile.device.hostname }} a moment ago">
+            {% else %}
+              <div class="dark" data-live="{% url 'review:live-frame' tile.device.id %}">
+                <span>{{ tile.quiet }}</span>
+              </div>
+            {% endif %}
+          </a>
+          <div class="caption">
+            <span class="who">{{ tile.device.hostname }}</span>
+            <span class="when quiet">{% if tile.frame %}live{% else %}not reporting{% endif %}</span>
+          </div>
+        </div>
+      {% endfor %}
+    </div>
+
+    <p class="quiet note">
+      Every machine here can see that it is being monitored, and every minute
+      you spend watching one is recorded against your name.
+    </p>
+
+    {# About twenty lines, and no library. Each tile asks for a newer picture
+       on a timer; a tile whose frame has gone stale answers 404, and that is
+       the signal to blank it rather than leave the last picture up. #}
+    <script>
+      (function () {
+        var every = {{ refresh_seconds }} * 1000;
+
+        function refresh(tile) {
+          var slot = tile.querySelector("[data-live]");
+          var url = slot.getAttribute("data-live") + "?t=" + Date.now();
+          var probe = new Image();
+
+          probe.onload = function () {
+            if (slot.tagName !== "IMG") {
+              var img = document.createElement("img");
+              img.alt = "Screen of " + tile.dataset.hostname + " a moment ago";
+              img.setAttribute("data-live", slot.getAttribute("data-live"));
+              slot.replaceWith(img);
+              slot = img;
+            }
+            slot.src = probe.src;
+            tile.querySelector(".when").textContent = "live";
+          };
+
+          // A 404 means the server will not call this current, so neither
+          // will the wall. The last picture goes rather than staying up.
+          probe.onerror = function () {
+            if (slot.tagName === "IMG") {
+              var dark = document.createElement("div");
+              dark.className = "dark";
+              dark.setAttribute("data-live", slot.getAttribute("data-live"));
+              dark.innerHTML = "<span>Not reporting. This is not what is on the screen now.</span>";
+              slot.replaceWith(dark);
+            }
+            tile.querySelector(".when").textContent = "not reporting";
+          };
+
+          probe.src = url;
+        }
+
+        var tiles = document.querySelectorAll(".tile");
+        tiles.forEach(function (tile) {
+          tile.dataset.hostname = tile.querySelector(".who").textContent.trim();
+        });
+        setInterval(function () {
+          tiles.forEach(refresh);
+        }, every);
+      })();
+    </script>
+  {% else %}
+    <p class="empty">
+      No machines are enrolled yet. Run <code>manage.py setup</code> and put the
+      key it prints into the agent's <code>oversee.config.json</code>.
+    </p>
+  {% endif %}
+{% endblock %}
