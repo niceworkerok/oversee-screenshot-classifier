@@ -306,7 +306,7 @@
         </div>
 
         <div class="strip">
-          {% for frame in hour.frames %}
+          {% for frame in hour.newest_first %}
             <div class="frame">
               {% if frame.screenshot %}
                 <a class="plate" href="{% url 'review:screenshot' frame.screenshot.id 'full' %}">

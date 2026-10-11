@@ -79,6 +79,18 @@ class Frame:
         """Nothing at all was recorded: no picture, no suppression, no time."""
         return self.screenshot is None and not self.suppressed and self.observed_seconds <= 0
 
+    @property
+    def is_future(self) -> bool:
+        """This slot has not happened yet.
+
+        Worth its own answer because the page reads newest-first, so the
+        current hour leads with slots that are still to come. Drawing those as
+        "nothing recorded" would say the agent saw nothing when the truth is
+        that the time has not arrived — exactly the conflation this product
+        avoids everywhere else (`specs/constitution.md` P3).
+        """
+        return self.starts_at > timezone.now()
+
 
 @dataclass
 class Hour:
@@ -98,6 +110,20 @@ class Hour:
     @property
     def worked(self) -> str:
         return format_span(self.active_seconds)
+
+    @property
+    def newest_first(self) -> list[Frame]:
+        """The hour's slots with the most recent one first.
+
+        The page is read newest-first, so the latest frame is the first thing
+        on it rather than something to scroll to. `frames` stays in clock
+        order because the band at the top of the page is a clock and must not
+        run backwards.
+
+        Slots that have not happened yet are left out rather than drawn
+        empty.
+        """
+        return [frame for frame in reversed(self.frames) if not frame.is_future]
 
     @property
     def has_anything(self) -> bool:

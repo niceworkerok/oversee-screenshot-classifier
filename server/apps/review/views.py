@@ -70,7 +70,12 @@ def screenshots(request: HttpRequest) -> HttpResponse:
         "review/screenshots.html",
         {
             "sheet": sheet,
-            "hours": [hour for hour in sheet.hours if hour.has_anything],
+            # Newest hour first. The question a supervisor opens this page
+            # with is "what is happening now", so the latest frame should be
+            # the first thing on the page rather than the last. The band at
+            # the top keeps clock order, because a clock that ran backwards
+            # would be unreadable.
+            "hours": [hour for hour in reversed(sheet.hours) if hour.has_anything],
             "hidden_hours": sum(1 for hour in sheet.hours if not hour.has_anything),
             "slot_minutes": SLOT_MINUTES,
             "person": _name_of(chosen),
