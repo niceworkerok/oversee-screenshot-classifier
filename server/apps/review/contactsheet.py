@@ -124,26 +124,37 @@ class Sheet:
 
     @property
     def ribbon(self) -> list[dict[str, object]]:
-        """The whole day as one band, a cell per slot.
+        """The whole day as one band, a column per hour.
 
         The hero of the page: the shape of a day before any of its detail.
-        Four states only — worked, present but not working, a rule applied,
-        nothing recorded — because a band with more than four readings is a
-        band nobody reads.
+        An hour rather than a ten-minute slot, because a hundred and
+        forty-four marks across a page is six pixels each — true, and far too
+        fine for the one thing on the page that has to be readable at a
+        glance. The ten-minute detail is in the frames below.
+
+        Each column fills from the bottom: worked time first, then time at
+        the machine that was not working, so the two stack to the share of
+        the hour the agent saw anything at all. Whatever is left unfilled is
+        time nothing was recorded.
         """
         marks: list[dict[str, object]] = []
         for hour in self.hours:
-            for frame in hour.frames:
-                if frame.suppressed:
-                    state = "suppressed"
-                elif frame.active_seconds > 0:
-                    state = "active"
-                elif frame.observed_seconds > 0:
-                    state = "present"
-                else:
-                    state = "empty"
-                marks.append({"state": state, "label": frame.label})
+            worked = hour.active_seconds
+            observed = sum(frame.observed_seconds for frame in hour.frames)
+            marks.append(
+                {
+                    "label": hour.label,
+                    "worked": _share_of_hour(worked),
+                    "present": _share_of_hour(max(0.0, observed - worked)),
+                    "held": any(frame.suppressed for frame in hour.frames),
+                    "minutes": round(worked / 60),
+                }
+            )
         return marks
+
+
+def _share_of_hour(seconds: float) -> float:
+    return round(min(100.0, seconds * 100 / 3600), 2)
 
 
 def format_span(seconds: float) -> str:

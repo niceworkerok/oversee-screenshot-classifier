@@ -6,99 +6,164 @@
     /* ---- the day, in one band --------------------------------------- */
 
     .day {
-      background: var(--paper);
-      border: 1px solid var(--rule);
-      padding: 20px 22px 18px;
-      margin-bottom: 26px;
+      background: var(--panel);
+      border: 1px solid var(--edge);
+      border-radius: 14px;
+      padding: 24px 26px 20px;
+      margin-bottom: 28px;
+      position: relative;
+      overflow: hidden;
+    }
+    /* A hairline of light along the top edge, so the panel reads as lit
+       rather than merely dark. */
+    .day::before {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(53, 230, 255, .55), transparent);
     }
 
-    .figures { display: flex; align-items: baseline; gap: 28px; flex-wrap: wrap; }
+    .figures { display: flex; align-items: flex-end; gap: 28px; flex-wrap: wrap; }
+
     .figures .big {
-      font-size: 34px;
-      font-weight: 700;
-      letter-spacing: -0.03em;
+      font-family: var(--mono);
+      font-size: 46px;
+      font-weight: 500;
       line-height: 1;
+      letter-spacing: -0.03em;
+      color: var(--cyan);
+      text-shadow: 0 0 28px rgba(53, 230, 255, .4);
     }
-    .figures .caption { color: var(--muted); }
-    .figures .aside { margin-left: auto; color: var(--muted); text-align: right; }
+    .figures .caption { color: var(--dim); margin-top: 7px; }
+    .figures .aside { margin-left: auto; color: var(--dim); text-align: right; line-height: 1.7; }
+    .figures .aside b { color: var(--text); font-family: var(--mono); font-weight: 500; }
 
-    .ribbon { display: flex; gap: 1px; height: 38px; margin: 18px 0 6px; }
-    /* Nothing-recorded sits a shade off the paper, so the ink is the figure
-       and the empty hours are the ground. A band where both read equally
-       loudly is a band that says nothing at a glance. */
-    .ribbon span { flex: 1; background: #f2f4f7; }
-    /* A wider gap every sixth cell, so the band reads as twenty-four hours
-       rather than as one long bar. The tick is the information. */
-    .ribbon span:nth-child(6n + 1) { margin-left: 4px; }
-    .ribbon span:first-child { margin-left: 0; }
-    /* Ink for worked time, a paler ink for present-but-not-working, a hatch
-       for a rule that applied, and the field colour for nothing at all. No
-       green: this band is a measurement, not a verdict. */
-    .ribbon span.active    { background: var(--ink); }
-    .ribbon span.present   { background: #aeb7c2; }
-    .ribbon span.suppressed {
-      background: repeating-linear-gradient(
-        45deg, var(--warn-field), var(--warn-field) 3px, #e4d8b4 3px, #e4d8b4 6px);
+    /* The hero. One column an hour, filling from the bottom with the share
+       of that hour the agent saw. One bold thing on the page; everything
+       else stays quiet. */
+    .ribbon {
+      display: flex;
+      gap: 4px;
+      height: 76px;
+      margin: 22px 0 7px;
+      padding: 4px;
+      background: #04060d;
+      border: 1px solid var(--edge);
+      border-radius: 9px;
+    }
+    .ribbon .col {
+      flex: 1;
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      justify-content: flex-end;
+      background: #0b0f1d;
+      border-radius: 3px;
+      overflow: hidden;
+    }
+    .ribbon .worked {
+      background: var(--cyan);
+      box-shadow: 0 0 14px rgba(53, 230, 255, .6);
+    }
+    .ribbon .present { background: var(--violet); opacity: .8; }
+    /* A magenta cap on an hour where a rule held a picture back. On the cap
+       rather than in the stack, because it is a different kind of fact: not
+       time spent, but a picture that exists and was withheld. */
+    .ribbon .col.held::after {
+      content: "";
+      position: absolute;
+      inset: 0 0 auto 0;
+      height: 3px;
+      background: var(--magenta);
+      box-shadow: 0 0 9px rgba(255, 79, 178, .7);
     }
 
     .clock {
       display: flex;
       justify-content: space-between;
-      color: var(--quiet);
+      font-family: var(--mono);
       font-size: 11px;
+      color: var(--faint);
     }
 
-    .key { display: flex; gap: 18px; flex-wrap: wrap; margin-top: 14px; color: var(--muted);
-           font-size: 12px; }
-    .key i { display: inline-block; width: 10px; height: 10px; margin-right: 6px;
-             vertical-align: -1px; background: #f2f4f7; border: 1px solid var(--rule);
-             font-style: normal; }
-    .key i.active { background: var(--ink); }
-    .key i.present { background: #aeb7c2; }
-    .key i.suppressed { background: #e4d8b4; }
+    .key { display: flex; gap: 20px; flex-wrap: wrap; margin-top: 16px;
+           color: var(--dim); font-size: 12px; }
+    .key span { display: inline-flex; align-items: center; gap: 7px; }
+    .key i { width: 9px; height: 9px; border-radius: 2px; background: #10142a; }
+    .key i.active    { background: var(--cyan);    box-shadow: 0 0 9px rgba(53, 230, 255, .6); }
+    .key i.present   { background: var(--violet);  box-shadow: 0 0 9px rgba(139, 123, 255, .5); }
+    .key i.suppressed{ background: var(--magenta); box-shadow: 0 0 9px rgba(255, 79, 178, .5); }
 
     /* ---- the sheet of frames ---------------------------------------- */
 
     .hour {
       display: grid;
-      grid-template-columns: 92px 1fr;
-      gap: 0 20px;
-      padding: 18px 0;
-      border-top: 1px solid var(--rule);
+      grid-template-columns: 104px 1fr;
+      gap: 0 22px;
+      padding: 22px 0;
+      border-top: 1px solid var(--edge);
     }
-    .hour:last-child { border-bottom: 1px solid var(--rule); }
+    .hour:last-of-type { border-bottom: 1px solid var(--edge); }
 
-    .hour .when { font-weight: 600; font-size: 15px; letter-spacing: -0.01em; }
-    .hour .worked { color: var(--muted); font-size: 12px; }
+    .hour .when {
+      font-family: var(--mono);
+      font-size: 17px;
+      font-weight: 500;
+      letter-spacing: -0.01em;
+    }
+    .hour .worked { color: var(--dim); font-size: 12px; margin-top: 2px; }
 
+    /* Six across, because an hour is six ten-minute slots and an hour that
+       wrapped onto a second line would stop reading as one hour. Below the
+       width where six still fit, it falls back to as many as will. */
     .strip {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
-      gap: 18px;
+      grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
+      gap: 20px;
+    }
+    @media (min-width: 1100px) {
+      .strip { grid-template-columns: repeat(6, minmax(0, 1fr)); }
     }
 
     .frame { min-width: 0; }
 
-    /* The picture sits in a plain rebate, not a card. A contact sheet has
-       frames and edges, not panels with shadows. */
+    /* A lit plate, not a card with a shadow. The pictures are the only
+       photographic thing on the page, so they get the light. */
     .frame .plate {
       display: block;
       aspect-ratio: 16 / 10;
-      background: var(--field);
-      border: 1px solid var(--rule);
+      background: #0a0d1a;
+      border: 1px solid var(--edge);
+      border-radius: 9px;
       overflow: hidden;
       position: relative;
+      transition: border-color .15s, box-shadow .15s, transform .15s;
     }
-    .frame a.plate:hover { border-color: var(--ink); }
-    .frame .plate img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .frame .plate img {
+      width: 100%; height: 100%;
+      object-fit: cover;
+      display: block;
+      opacity: .82;
+      transition: opacity .15s;
+    }
+    .frame a.plate:hover {
+      border-color: var(--cyan);
+      box-shadow: var(--glow-strong);
+      transform: translateY(-2px);
+    }
+    .frame a.plate:hover img { opacity: 1; }
 
     .screens {
       position: absolute;
-      right: 0; bottom: 0;
-      background: var(--ink);
-      color: #fff;
-      font-size: 11px;
-      padding: 1px 6px;
+      right: 7px; bottom: 7px;
+      font-family: var(--mono);
+      font-size: 10px;
+      background: rgba(7, 9, 18, .85);
+      border: 1px solid var(--edge-2);
+      color: var(--text);
+      padding: 2px 7px;
+      border-radius: 20px;
     }
 
     .frame .plate.blank,
@@ -107,35 +172,66 @@
       align-items: center;
       justify-content: center;
       text-align: center;
-      padding: 10px;
-      color: var(--quiet);
+      padding: 12px;
       font-size: 12px;
     }
+    .frame .plate.blank {
+      color: var(--faint);
+      border-style: dashed;
+    }
     .frame .plate.held {
-      background: var(--warn-field);
-      border-color: #e4d8b4;
-      color: var(--warn);
+      color: var(--magenta);
+      border-color: rgba(255, 79, 178, .45);
+      background:
+        repeating-linear-gradient(45deg,
+          rgba(255, 79, 178, .06) 0 6px, transparent 6px 12px), #0a0d1a;
     }
 
-    /* The activity rule: a hairline under the frame, filled to the share of
-       the slot spent in a foreground application. */
-    .rule-track { height: 3px; background: var(--rule); margin-top: 8px; }
-    .rule-track .fill { height: 100%; background: var(--ink); }
+    /* The activity rule: a lit hairline under the frame, filled to the share
+       of the slot spent in a foreground application. */
+    .rule-track {
+      height: 3px;
+      background: #171c33;
+      border-radius: 3px;
+      margin-top: 10px;
+      overflow: hidden;
+    }
+    .rule-track .fill {
+      height: 100%;
+      background: var(--cyan);
+      box-shadow: 0 0 10px rgba(53, 230, 255, .6);
+    }
 
     .edge {
       display: flex;
       justify-content: space-between;
       gap: 8px;
-      margin-top: 6px;
+      margin-top: 8px;
+      font-family: var(--mono);
       font-size: 12px;
     }
-    .edge .time { font-weight: 500; }
-    .edge .mins { color: var(--muted); }
+    .edge .time { color: var(--text); }
+    .edge .mins { color: var(--faint); }
 
-    .seen { margin-top: 3px; font-size: 12px; color: var(--muted);
-            overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .seen {
+      margin-top: 4px;
+      font-size: 12px;
+      color: var(--dim);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
 
-    .quiet-hours { padding: 18px 0; color: var(--muted); border-top: 1px solid var(--rule); }
+    .quiet-hours { padding: 22px 0 0; color: var(--faint); }
+
+    @media (max-width: 760px) {
+      .hour { grid-template-columns: 1fr; gap: 14px; }
+      .hour .when { font-size: 15px; }
+      .strip { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 14px; }
+      .figures .big { font-size: 38px; }
+      .figures .aside { margin-left: 0; text-align: left; }
+      .ribbon { height: 38px; }
+    }
 {% endblock %}
 
 {% block topbar %}
@@ -173,15 +269,21 @@
         <div class="caption">in a foreground application</div>
       </div>
       <div class="aside">
-        {{ sheet.captures }} screenshot{{ sheet.captures|pluralize }}
+        <b>{{ sheet.captures }}</b> screenshot{{ sheet.captures|pluralize }}
         {% if sheet.suppressed %}
-          <br>{{ sheet.suppressed }} moment{{ sheet.suppressed|pluralize }} held back by a rule
+          <br><b>{{ sheet.suppressed }}</b> moment{{ sheet.suppressed|pluralize }} held back by a rule
         {% endif %}
       </div>
     </div>
 
     <div class="ribbon" aria-hidden="true">
-      {% for mark in sheet.ribbon %}<span class="{{ mark.state }}" title="{{ mark.label }}"></span>{% endfor %}
+      {% for mark in sheet.ribbon %}
+        <div class="col{% if mark.held %} held{% endif %}"
+             title="{{ mark.label }} — {{ mark.minutes }} min worked">
+          <div class="present" style="height: {{ mark.present }}%"></div>
+          <div class="worked" style="height: {{ mark.worked }}%"></div>
+        </div>
+      {% endfor %}
     </div>
     <div class="clock">
       <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span>
@@ -224,13 +326,14 @@
                 <div class="plate blank">Nothing recorded</div>
               {% endif %}
 
-              <div class="rule-track" title="{{ frame.active_minutes }} of {{ slot_minutes }} minutes in a foreground application">
+              <div class="rule-track"
+                   title="{{ frame.active_minutes }} of {{ slot_minutes }} minutes in a foreground application">
                 <div class="fill" style="width: {{ frame.active_share }}%"></div>
               </div>
 
               <div class="edge">
                 <span class="time">{{ frame.label }}</span>
-                <span class="mins">{{ frame.active_minutes }}/{{ slot_minutes }} min</span>
+                <span class="mins">{{ frame.active_minutes }}/{{ slot_minutes }}m</span>
               </div>
 
               {% if frame.screenshot and frame.screenshot.group.foreground_process %}
@@ -255,7 +358,7 @@
       <h2>Nothing recorded on this day</h2>
       <p>
         Either the agent was not running on {{ person }}&rsquo;s machine, or it had not been
-        set up yet. Check another day, or the machine itself.
+        set up yet. Try another day, or check the machine.
       </p>
     </div>
   {% endif %}

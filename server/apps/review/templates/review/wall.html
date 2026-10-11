@@ -3,30 +3,45 @@
 {% block title %}Live wall — Oversee{% endblock %}
 
 {% block style %}
-    h1 { font-size: 22px; letter-spacing: -0.02em; margin: 0 0 4px; }
-    .sub { color: var(--muted); margin: 0 0 22px; max-width: 70ch; }
-    .quiet { color: var(--muted); }
-    .note { font-size: 12px; margin-top: 18px; max-width: 70ch; }
+    h1 { font-size: 24px; letter-spacing: -0.02em; margin: 0 0 6px; }
+    .sub { color: var(--dim); margin: 0 0 24px; max-width: 70ch; }
+    .quiet { color: var(--faint); }
+    .note { font-size: 12px; margin-top: 22px; max-width: 70ch; color: var(--faint); }
 
-    .wall { display: flex; flex-wrap: wrap; gap: 18px; }
-    .tile { width: 340px; }
+    .wall { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 20px; }
     .tile .shown {
       display: block;
       aspect-ratio: 16 / 9;
-      background: var(--shell);
-      border: 1px solid var(--rule);
+      background: #0a0d1a;
+      border: 1px solid var(--edge);
+      border-radius: 11px;
       overflow: hidden;
+      transition: border-color .15s, box-shadow .15s;
     }
+    .tile .shown:hover { border-color: var(--cyan); box-shadow: var(--glow-strong); }
     .tile img { width: 100%; height: 100%; object-fit: cover; display: block; }
     .tile .dark {
       width: 100%; height: 100%;
       display: flex; align-items: center; justify-content: center;
-      padding: 18px; text-align: center;
+      padding: 20px; text-align: center;
+      border-radius: 11px;
+      background:
+        repeating-linear-gradient(45deg,
+          rgba(139, 123, 255, .05) 0 7px, transparent 7px 14px), #0a0d1a;
     }
-    .tile .dark span { color: #aeb7c2; font-size: 13px; line-height: 1.45; }
-    .tile .caption { display: flex; gap: 10px; align-items: baseline; padding: 8px 2px; }
-    .tile .who { font-weight: 600; }
-    .tile .when { margin-left: auto; font-size: 12px; }
+    .tile .dark span { color: var(--faint); font-size: 13px; line-height: 1.5; }
+    .tile .caption { display: flex; gap: 10px; align-items: baseline; padding: 10px 2px 0; }
+    .tile .who { font-weight: 500; }
+    .tile .when {
+      margin-left: auto;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--cyan);
+    }
+
+    @media (max-width: 640px) {
+      .wall { grid-template-columns: 1fr; }
+    }
 {% endblock %}
 
 {% block content %}

@@ -4,31 +4,104 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Sign in — Oversee</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;700&display=swap">
   <style>
-    body {
-      margin: 0; min-height: 100vh; display: grid; place-items: center;
-      background: #f7f7f7; color: #1b1b1b;
-      font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+    :root {
+      color-scheme: dark;
+      --void: #070912;
+      --panel: #0e1120;
+      --raise: #141830;
+      --edge: #232943;
+      --text: #e8ecfb;
+      --dim: #8c93b5;
+      --cyan: #35e6ff;
+      --magenta: #ff4fb2;
+      --ui: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
     }
-    form { background: #fff; border: 1px solid #e3e3e3; padding: 28px; width: 320px; }
-    h1 { font-size: 18px; margin: 0 0 4px; }
-    p.sub { color: #666; margin: 0 0 20px; font-size: 13px; }
-    label { display: block; font-size: 13px; margin: 12px 0 4px; }
-    input[type=text], input[type=password] { width: 100%; padding: 8px; border: 1px solid #ccc; }
-    button { margin-top: 18px; width: 100%; padding: 9px; cursor: pointer; }
-    .problem { background: #fdf1f1; border: 1px solid #e8c4c4; color: #8c2f2f;
-               padding: 10px; font-size: 13px; margin-bottom: 14px; }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh;
+      display: grid; place-items: center; padding: 24px;
+      background: var(--void); color: var(--text);
+      font-family: var(--ui); font-size: 15px; line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+    body::before {
+      content: ""; position: fixed; inset: 0; pointer-events: none;
+      background:
+        radial-gradient(900px 520px at 70% -10%, rgba(53, 230, 255, .10), transparent 60%),
+        radial-gradient(700px 460px at 10% 110%, rgba(139, 123, 255, .08), transparent 60%);
+    }
+    form {
+      position: relative;
+      background: var(--panel);
+      border: 1px solid var(--edge);
+      border-radius: 14px;
+      padding: 32px 30px;
+      width: 100%; max-width: 368px;
+      overflow: hidden;
+    }
+    form::before {
+      content: ""; position: absolute; inset: 0 0 auto 0; height: 1px;
+      background: linear-gradient(90deg, transparent, rgba(53, 230, 255, .6), transparent);
+    }
+    .mark { display: flex; align-items: center; gap: 11px; margin-bottom: 20px; }
+    .aperture {
+      width: 20px; height: 20px;
+      border: 2px solid var(--cyan); border-radius: 50%;
+      position: relative;
+      box-shadow: 0 0 16px rgba(53, 230, 255, .3), inset 0 0 8px rgba(53, 230, 255, .35);
+    }
+    .aperture::after {
+      content: ""; position: absolute; inset: 4px 4px auto auto;
+      width: 5px; height: 5px; background: var(--cyan); border-radius: 50%;
+    }
+    h1 { font-size: 18px; font-weight: 700; letter-spacing: -0.02em; margin: 0; }
+    p.sub { color: var(--dim); margin: 0 0 22px; font-size: 13px; }
+    label { display: block; font-size: 13px; color: var(--dim); margin: 14px 0 6px; }
+    input[type=text], input[type=password] {
+      width: 100%; min-height: 42px; padding: 0 13px;
+      font: inherit; color: var(--text);
+      background: var(--raise);
+      border: 1px solid var(--edge); border-radius: 8px;
+    }
+    input:focus-visible, button:focus-visible {
+      outline: 2px solid var(--cyan); outline-offset: 2px;
+    }
+    button {
+      margin-top: 22px; width: 100%; min-height: 44px;
+      font: inherit; font-weight: 500; cursor: pointer;
+      color: var(--void); background: var(--cyan);
+      border: 0; border-radius: 8px;
+      box-shadow: 0 0 20px rgba(53, 230, 255, .35);
+      transition: filter .15s;
+    }
+    button:hover { filter: brightness(1.12); }
+    .problem {
+      background: rgba(255, 79, 178, .09);
+      border: 1px solid rgba(255, 79, 178, .4);
+      color: var(--magenta);
+      padding: 11px 13px; font-size: 13px; border-radius: 8px; margin-bottom: 6px;
+    }
+    @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
   </style>
 </head>
 <body>
   <form method="post">
     {% csrf_token %}
-    <h1>Oversee</h1>
-    <p class="sub">Screenshots of other people's work are behind this.</p>
+    <div class="mark">
+      <span class="aperture" aria-hidden="true"></span>
+      <h1>Oversee</h1>
+    </div>
+    <p class="sub">Screenshots of other people&rsquo;s work are behind this.</p>
 
     {% if form.errors %}
-      {# One message for both a wrong name and a wrong password. Saying which
-         was wrong tells a stranger which usernames exist. #}
+      {% comment %}
+        One message for both a wrong name and a wrong password. Saying which
+        was wrong tells a stranger which usernames exist.
+      {% endcomment %}
       <p class="problem">That username and password do not match an account.</p>
     {% endif %}
 
