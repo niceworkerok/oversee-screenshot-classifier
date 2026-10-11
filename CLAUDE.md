@@ -83,10 +83,16 @@ report a step as finished on a check you did not actually run.
 
 ## A few things specific to this project
 
-The monitoring in this product is transparent by design, and that is a requirement rather than a
-preference. The agent shows a visible indicator and refuses to run without one, it records
-consent before its first capture, and every supervisor who views a screenshot has that view
-logged. If a change would weaken any of that, stop and raise it instead of implementing it.
+Two transparency guarantees are left, and they are requirements rather than preferences. The
+agent shows a visible indicator and refuses to run without one, and every supervisor who views a
+screenshot has that view logged. If a change would weaken either, stop and raise it instead of
+implementing it.
+
+There used to be more — a notice accepted before the first capture, a pause the person
+controlled, a screen telling them what was collected. All were removed during October 2026 at my
+instruction, and the constitution's amendment log records each one and what it cost. Do not
+quietly assume they still exist when reasoning about this code, and do not re-argue them; if a
+change would narrow what is left, that is the thing to raise.
 
 The proof-of-concept deliberately takes shortcuts: SQLite instead of PostgreSQL, the local
 filesystem instead of object storage, and no task broker. Each shortcut sits behind a named

@@ -156,14 +156,6 @@ internal sealed class UploadWorker(
                 Logger.LogWarning("This device has been withdrawn: {Refusal}", refusal);
                 break;
 
-            case RefusalResponse.ShowDisclosure:
-                // The capture is fine and will be accepted once the notice has
-                // been acknowledged, so it stays queued. Only the gate changes.
-                gate.ConsentWithdrawn(refusal.Message);
-                spool.MarkFailed(
-                    capture, refusal.Message, backoff.NextAttemptAt(clock.UtcNow, capture.Attempts + 1));
-                break;
-
             case RefusalResponse.AbandonItem:
                 // Keeping it would mean retrying forever and blocking
                 // everything queued behind it. The reason is kept.

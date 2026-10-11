@@ -41,9 +41,6 @@ CAPTURE_ERROR_CODES = {
 class CaptureUploadView(CapturingAgentAPIView):
     """Accept one display's screenshot, or one explained absence.
 
-    Requires consent, so nothing is stored about a person who has not been
-    shown what is collected (specs/constitution.md P1).
-
     A single request per image rather than resumable chunks. At roughly 250 KB
     on an office network, retrying a whole upload is cheaper to build and to
     reason about than resuming a partial one, and the client-chosen identifier
@@ -152,8 +149,6 @@ class LiveFrameView(CapturingAgentAPIView):
     construction, which is the behaviour an agent on a flaky network needs
     without any client-chosen identifier to arrange it.
 
-    Requires consent like any other monitoring data: a preview is still a
-    picture of somebody's screen (specs/constitution.md P1).
     """
 
     parser_classes = (MultiPartParser, FormParser)

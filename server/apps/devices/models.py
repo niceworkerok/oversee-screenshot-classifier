@@ -116,7 +116,10 @@ class Device(models.Model):
     status = models.CharField(
         max_length=20,
         choices=DeviceStatus.choices,
-        default=DeviceStatus.PENDING_CONSENT,
+        # Active on arrival since the monitoring notice was removed on
+        # 2026-10-11. PENDING_CONSENT remains a valid choice so rows written
+        # before that still read back as what they were.
+        default=DeviceStatus.ACTIVE,
     )
     enrolled_at = models.DateTimeField(default=timezone.now, editable=False)
     revoked_at = models.DateTimeField(null=True, blank=True)
@@ -268,15 +271,16 @@ class DeviceCredential(models.Model):
 class ConsentRecord(models.Model):
     """Evidence that a person was told what is collected before it was.
 
-    Capture is refused until one of these exists for the policy version the
-    device is running, and a new version needs a new acknowledgement. That is
-    why the disclosure digest is stored rather than just the version number: it
-    proves which wording somebody actually read, and an administrator editing
-    the text produces a new version requiring fresh consent rather than
-    silently changing what was agreed to (specs/spec.md FR-C1).
+    **Historical as of 2026-10-11.** Nothing writes one any more: the
+    monitoring notice was removed from the agent and capture no longer waits
+    on an acknowledgement (`specs/plan.md` §2.7). The model and its rows stay
+    because they are the answer to "was this person told" for the period when
+    they were, and deleting the evidence of a promise that was kept is not
+    tidying up.
 
-    Append-only. A consent record is the answer to "was this person told", and
-    an answer that can be rewritten is not evidence.
+    The disclosure digest is stored rather than just the version number
+    because it proves which wording somebody actually read. Append-only, for
+    the same reason: an answer that can be rewritten is not evidence.
     """
 
     device = models.ForeignKey(

@@ -116,14 +116,14 @@ Recorded here rather than rewriting the design document, which stays the longer-
 These are cheap and they are the integrity of the product. None is deferred.
 
 Visible tray indicator whenever monitoring runs, and the agent exits rather than run without one.
-Consent recorded before the first capture is accepted. Every screenshot a reviewer opens writes an
-access-log row **before** the bytes are sent. Sensitive-application exclusions. ~~A user-initiated
-pause with a budget.~~ Automatic deletion after the retention period. No covert mode, no
-keylogging, no audio or webcam, no remote control.
+~~Consent recorded before the first capture is accepted.~~ Every screenshot a reviewer opens
+writes an access-log row **before** the bytes are sent. Sensitive-application exclusions. ~~A
+user-initiated pause with a budget.~~ Automatic deletion after the retention period. No covert
+mode, no keylogging, no audio or webcam, no remote control.
 
-The pause is struck as of 2026-10-11 — see §2.5 and the constitution's amendment log. It is left
-visible rather than deleted because this list is what the product promises, and a promise that
-was withdrawn should be readable as withdrawn.
+Consent is struck as of 2026-10-11 (§2.7) and the pause as of the same day (§2.5); both are in
+the constitution's amendment log. They are left visible rather than deleted because this list is
+what the product promises, and a promise that was withdrawn should be readable as withdrawn.
 
 ---
 
@@ -157,12 +157,69 @@ and the matching suppression reason stay in the server's enums so rows already w
 back as what they were — deleting a choice that existing data uses makes old data unreadable, not
 clean.
 
-**One typed thing, and it is a name.** The tray menu is down to "What is monitored?". The first
-run shows one window asking who is using the computer, prefilled with the Windows account; the
-name travels with enrolment into `Device.registered_username` and appears beside the hostname on
-the review pages. It is deliberately not a sign-in — no password, checked against nothing — and
-both the window and the review pages say so, because a name presented as verified when it is not
-would be worse than no name beside somebody's screenshots.
+**One typed thing, and it is a name.** The tray menu is down to "What is monitored?" and "Change
+my name…". The first run offers one window asking who is using the computer, prefilled with the
+Windows account; the name travels with enrolment into `Device.registered_username` and appears
+beside the hostname on the review pages. It is deliberately not a sign-in — no password, checked
+against nothing — and both the window and the review pages say so, because a name presented as
+verified when it is not would be worse than no name beside somebody's screenshots.
+
+---
+
+### 2.6 Open enrolment, 2026-10-11
+
+**The enrolment key is removed.** `Organization.enrollment_key_hash`, `set_enrollment_key`,
+`hash_enrollment_key`, the `enrollment_key` field on the enrol request, the `enrolmentKey` entry
+in `oversee.config.json` and the `ENROLLMENT_KEY_INVALID` error are all gone. Any machine that
+can reach the server enrols into its single organization; a server with none, or with more than
+one, refuses with `ENROLLMENT_UNAVAILABLE` because there would be nothing left to decide between
+them with. Overrides `spec.md` FR-A1 and `design.md` §8's enrolment control.
+
+This is the third time the same control has been loosened — single-use code, then shared key,
+now nothing — each time because the owner wanted installing the agent to be copying a folder and
+running it, and the immediate cause this time was an agent that would not start because its
+configuration file had an empty key. What is now gone is the whole answer to "is this machine
+allowed here". On loopback or a trusted LAN of ten known workstations that is a reasonable
+trade. On anything routable it is not: a stranger who can reach the server can enrol, accept the
+notice on their own behalf, and fill the review pages with a screen nobody asked for, and there
+is no longer a test or a key standing in the way. Put it back before this is deployed.
+
+**The name can be changed at any time.** `POST /api/v1/agent/identity` updates
+`Device.registered_username` for the calling device and writes a `device.identity_changed` audit
+event. The agent reaches it from "Change my name…" in the tray, and the first-run window is now
+dismissible — the agent starts whether or not anybody answers, and an unanswered machine reads
+as "not given" rather than inventing a name. Null and empty are kept apart in the client: "Not
+now" leaves whatever the server has, an empty box clears it, and collapsing the two would make
+dismissing the window quietly erase a name somebody set last week.
+
+---
+
+### 2.7 The notice is removed, 2026-10-11
+
+**The agent runs and captures immediately, and shows one window.** `DisclosureWindow`,
+`WhatIsMonitoredWindow` and `WhatIsMonitored` are deleted, with the `AwaitingConsent` verdict
+and indicator state, `ConsentRecorded`/`ConsentGiven`/`ConsentWithdrawn` on the gate, the
+`consent_required` policy flag, `AcceptDisclosureAsync` and the `ShowDisclosure` refusal. The
+tray menu is one item, "Register username…", and double-clicking the icon does the same thing.
+
+**The server's gate goes with it**, because otherwise the agent would capture and every upload
+would come back 451 for ever. `DeviceMayCapture`, `ConsentView`, `record_consent`,
+`consent_is_current`, `StaleDisclosureError`, the `consent_required` command and the
+`CONSENT_REQUIRED` error code are gone, and a device is `ACTIVE` the moment it enrols.
+`ConsentRecord` is kept and never written again: its rows are the answer to "was this person
+told" for the period when they were, and deleting the evidence of a promise that was kept is not
+tidying up.
+
+Overrides `constitution.md` P1, which is amended and narrowed — the indicator survives, so a
+person can still see *that* they are watched, but nothing now tells them what is taken, how
+often, how long it is kept, or who can see it, and they are never asked. That is the difference
+between monitoring somebody is aware of and monitoring they merely cannot hide from. Also
+overrides `spec.md` FR-C1 and the transparency half of the §2.3 list above.
+
+The constitution's amendment rules require a recorded legal review for any change touching P1.
+This change has none. Consent and prior notice are a legal requirement for workplace monitoring
+in several jurisdictions, so that review is the thing to get before this runs on a machine
+belonging to anybody but its owner.
 
 ---
 
@@ -784,4 +841,4 @@ gaps, and neither is a reason to run this on an untrusted network.
 | F2 | ◐ | The live wall: one tile per machine, refreshed every fifteen seconds by about twenty lines of vanilla JavaScript and no library. 801 server tests, ruff and mypy clean. A stale frame is refused by the image route as well as left off the page, so a reviewer cannot reach a frozen screen with nothing around it to say so. Watching is logged by the minute per watcher rather than by the frame — the amendment in F2 above says why, and what is and is not given up. The URL ordering was a real bug the tests caught: `live` was being swallowed by the day route, which matches any string on purpose so a mistyped date shows today, and so it quietly rendered the day page instead of the frame. **Driven end to end:** a real agent's 960x540 preview of this screen appeared on the wall, four fetches inside a minute wrote exactly one `live` access-log row, and when the agent was killed the route started answering 404 and the tile replaced the picture with "Not reporting. The last preview arrived 1 minute ago." |
 | F3 | ◐ | Categories and rules an administrator edits, the timeline strip, and a daily summary that accounts for every second. 818 server tests, ruff, mypy and format clean. `Category` and `CategoryRule` live in `apps/activity` because they are meaningless apart from the intervals they classify, and strictly downstream of them: changing a rule re-describes a day and never rewrites it, which has its own test. Rows are kept in four kinds — category, uncategorised, unattended, no data — and the arithmetic that they sum to the elapsed window is asserted directly rather than believed (FR-T1). The strip spans the whole clock face while the rows count only the hours that have happened, so today's hour marks stay true and the rest of the day reads as not yet rather than as missing. The per-application list from F1a is gone: two answers to one question, and this one can name its reasons. Found by the tests: the F1a chart helpers had been placing intervals at nine in the morning *today*, which is in the future when the suite runs at two, so the new clamp correctly ignored them — those tests now use a day that is over. Not yet driven end to end; the owner is testing this one by hand. |
 | F4 | ☐ | Retention and a setup guide. |
-| A1 | ◐ | Agent trimmed at the owner's instruction, 2026-10-11. All test code and caches removed; pause removed end to end; the tray menu reduced to one item; a first-run window that asks for a name and nothing else. Client builds clean with warnings as errors and `dotnet format` clean; server ruff, mypy, `manage.py check` and the migration check all clean, with three migrations added (`org.0005_drop_pause`, `devices.0006_drop_pause`, `devices.0007_registered_username`). §2.5 records what each removal overrides and what the test deletion costs. Constitution P4 struck and P7 rewritten, both logged. **Not yet run:** the owner is testing the new window and the trimmed tray by hand, so the UI changes are verified by the compiler and by reading, not by watching them. |
+| A1 | ◐ | Agent reduced to one window, at the owner's instruction over four rounds on 2026-10-11. All test code and caches removed (§2.5); pause removed end to end (§2.5); the enrolment key removed so an agent needs only an address (§2.6); the monitoring notice, the consent gate on both halves, and the "what is monitored" screen removed, so the agent captures the moment it starts (§2.7). What is left of the agent's interface is the tray icon, one menu item reading "Register username…", and the window it opens — offered once at first run, dismissible, and reachable afterwards through `/api/v1/agent/identity`. Client builds with 0 warnings and `dotnet format` clean; server ruff, mypy, `manage.py check` and the migration check all clean, with five migrations (`org.0005_drop_pause`, `org.0006_open_enrolment`, `devices.0006_drop_pause`, `devices.0007_registered_username`, `devices.0008_active_on_arrival`). Constitution P4 struck, P7 rewritten, P1 narrowed — all three logged, and the P1 row is the one entry without the legal review the constitution requires for a P1 change. **Not yet run:** the owner is testing by hand, so the window, the tray and capture-without-consent are verified by the compiler and the type checker, not by watching them. |

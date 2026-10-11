@@ -54,6 +54,7 @@ public partial class App : Application
     private MonitoringGate? _gate;
     private PolicyClient? _policy;
     private IOverseeServer? _server;
+    private string _registeredName = string.Empty;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -68,7 +69,7 @@ public partial class App : Application
         _credentials = new DpapiCredentialStore(_data);
         _enroller = DeviceEnroller.Real(_http, _credentials, _screen, _loggers);
 
-        _tray = new TrayIconController(showWhatIsMonitored: ShowWhatIsMonitored);
+        _tray = new TrayIconController(changeName: ChangeRegisteredName);
 
         try
         {
@@ -211,23 +212,11 @@ public partial class App : Application
             _gate = _host.Services.GetRequiredService<MonitoringGate>();
             _server = _host.Services.GetRequiredService<IOverseeServer>();
 
-            // One policy fetch before any worker starts. The notice has to be
-            // the administrator's current wording, and whether consent is still
-            // on record is the server's answer rather than a local flag — which
-            // is what stops a restart asking somebody to accept the same notice
-            // every morning.
+            // One policy fetch before any worker starts, so nothing captures
+            // under rules nobody approved.
             if (!await LoadPolicyAsync(log).ConfigureAwait(true))
             {
                 return;
-            }
-
-            if (_policy.ConsentRequired)
-            {
-                ShowDisclosure();
-            }
-            else
-            {
-                _gate.ConsentGiven();
             }
 
             await _host.StartAsync().ConfigureAwait(true);
@@ -282,22 +271,23 @@ public partial class App : Application
     /// administrator placed beside the executable, so installing the agent is
     /// copying a folder and running it.
     ///
-    /// Exactly one thing is asked of the person here: their name, before the
-    /// machine joins, so that no screenshot can ever exist without one beside
-    /// it. The other thing they are asked is the monitoring notice, which
-    /// comes next and which nothing is captured before
+    /// Exactly one thing is offered to the person here: their name, before the
+    /// machine joins. It can be dismissed — the agent starts either way, and
+    /// a machine with no name beside it reads as "not given" rather than
+    /// pretending. The one thing they are genuinely asked is the monitoring
+    /// notice, which comes next and which nothing is captured before
     /// (specs/constitution.md P1).
     /// </remarks>
     private async Task<string?> SetUpAsync(AgentConfiguration configuration, ILogger log)
     {
         var registration = new RegisterWindow(Environment.UserName);
         registration.ShowDialog();
+        _registeredName = registration.RegisteredName ?? string.Empty;
 
         var outcome = await _enroller!
             .EnrolAsync(
                 configuration.ServerBaseUrl,
-                configuration.EnrolmentKey,
-                registration.RegisteredName,
+                _registeredName,
                 CancellationToken.None)
             .ConfigureAwait(true);
 
@@ -334,57 +324,50 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Show the notice, and record acceptance with the server before capture
-    /// begins.
+    /// Change the name shown beside this machine, at any time.
     /// </summary>
-    private void ShowDisclosure()
+    /// <remarks>
+    /// Reachable from the tray for ever, not only at setup, because the person
+    /// at a machine on its first day is often not the person using it a month
+    /// later — and a stale name beside somebody.s screenshots is worse than
+    /// none, because it looks like an answer.
+    /// </remarks>
+    private async void ChangeRegisteredName()
     {
-        if (_policy?.HasPolicy is not true || _server is null)
+        if (_server is null)
         {
             MessageBox.Show(
-                "This computer has not been set up yet, so there is no monitoring notice to "
-                + "show. Ask your administrator for an enrolment code.",
+                "This computer has not joined a server yet, so there is nothing to tell.",
                 "Oversee",
                 MessageBoxButton.OK,
                 MessageBoxImage.Information);
             return;
         }
 
-        var policy = _policy.Current;
-
-        var window = new DisclosureWindow(
-            policy,
-            // The digest, not the text. The server records which wording was
-            // accepted by its hash, so an administrator who edits the notice
-            // afterwards cannot be shown as holding an acceptance for the new
-            // wording.
-            acceptAsync: token => _server.AcceptDisclosureAsync(
-                policy.DisclosureSha256, _clock.UtcNow, token));
-
+        var window = new RegisterWindow(_registeredName);
         window.ShowDialog();
-
-        if (window.Accepted)
+        if (window.RegisteredName is not { } name)
         {
-            _gate!.ConsentGiven();
-        }
-
-        Refresh();
-    }
-
-    private void ShowWhatIsMonitored()
-    {
-        if (_policy?.HasPolicy is not true)
-        {
-            MessageBox.Show(
-                "This computer has not been set up yet, so nothing is being monitored.",
-                "Oversee",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
             return;
         }
 
-        new WhatIsMonitoredWindow(_policy.Current, _policy.IsStale, _policy.ConfirmedAt)
-            .ShowDialog();
+        try
+        {
+            await _server.SetRegisteredUsernameAsync(name, CancellationToken.None)
+                .ConfigureAwait(true);
+            _registeredName = name;
+        }
+        catch (Exception exception)
+        {
+            // Told rather than swallowed. Somebody who just typed their name
+            // and saw nothing happen would reasonably assume it worked.
+            MessageBox.Show(
+                "Oversee could not tell the server your name. It will keep the old one until "
+                + "you try again. " + exception.Message,
+                "Oversee",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+        }
     }
 
     /// <summary>

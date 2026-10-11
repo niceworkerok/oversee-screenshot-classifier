@@ -26,11 +26,6 @@ public enum RefusalResponse
     /// its credentials are gone.
     /// </summary>
     StopAgent = 2,
-
-    /// <summary>
-    /// Show the monitoring notice again before anything else is sent.
-    /// </summary>
-    ShowDisclosure = 3,
 }
 
 /// <summary>
@@ -73,11 +68,6 @@ public static class Refusals
         // local data; retrying cannot change either.
         "device_revoked" => RefusalResponse.StopAgent,
         "refresh_reused" => RefusalResponse.StopAgent,
-
-        // The person must see the notice again. Not a failure of the item —
-        // the same capture will be accepted once consent is recorded, so it
-        // stays in the spool.
-        "consent_required" => RefusalResponse.ShowDisclosure,
 
         // The server did not accept this device's token. There is nothing to
         // refresh any more — the token does not expire — so this is either a

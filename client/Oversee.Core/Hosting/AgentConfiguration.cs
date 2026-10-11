@@ -16,7 +16,9 @@ namespace Oversee.Core.Hosting;
 ///
 /// Everything about *how* the agent behaves still comes from the policy the
 /// server serves. This file holds one value, and deliberately nothing else: a
-/// setting here is a setting nobody approved.
+/// setting here is a setting nobody approved. There is no enrolment key as of
+/// 2026-10-11 either — a machine that can reach the server may join it, which
+/// `specs/plan.md` §2.6 records along with what that costs.
 /// </remarks>
 public sealed record AgentConfiguration
 {
@@ -32,21 +34,6 @@ public sealed record AgentConfiguration
     /// </remarks>
     [JsonPropertyName("serverBaseUrl")]
     public string ServerBaseUrl { get; init; } = "";
-
-    /// <summary>The organisation key this machine enrols with.</summary>
-    /// <remarks>
-    /// Here rather than typed into a window, so installing the agent is
-    /// copying a folder and running it. The person at the machine sees the
-    /// monitoring notice and nothing else, which is the only thing they were
-    /// ever meant to be asked about.
-    ///
-    /// What is given up is per-machine authorisation: anything holding this
-    /// key may enrol until an administrator rotates it. For company-owned
-    /// machines on one network that is the right trade, and `specs/plan.md`
-    /// F1a records it.
-    /// </remarks>
-    [JsonPropertyName("enrolmentKey")]
-    public string EnrolmentKey { get; init; } = "";
 
     /// <summary>Where the agent looks for it.</summary>
     public static string DefaultPath => Path.Combine(AppContext.BaseDirectory, FileName);
@@ -94,14 +81,6 @@ public sealed record AgentConfiguration
                 $"{file} does not name a server. It should contain: {Example}");
         }
 
-        if (string.IsNullOrWhiteSpace(configuration.EnrolmentKey))
-        {
-            throw new AgentConfigurationException(
-                $"{file} has no enrolment key, so this computer cannot join. Ask your "
-                + $"administrator for one — they get it from `manage.py setup`. The file "
-                + $"should contain: {Example}");
-        }
-
         var trimmed = configuration.ServerBaseUrl.Trim().TrimEnd('/');
 
         // The same rule the rest of the agent applies, enforced at the point
@@ -119,8 +98,7 @@ public sealed record AgentConfiguration
         return configuration with { ServerBaseUrl = trimmed };
     }
 
-    private const string Example =
-        """{ "serverBaseUrl": "https://oversee.example.com", "enrolmentKey": "..." }""";
+    private const string Example = """{ "serverBaseUrl": "https://oversee.example.com" }""";
 }
 
 /// <summary>

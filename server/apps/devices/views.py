@@ -1,4 +1,4 @@
-"""Agent endpoints: enrolment, policy, consent and heartbeat."""
+"""Agent endpoints: enrolment, policy, identity and heartbeat."""
 
 from __future__ import annotations
 
@@ -15,7 +15,6 @@ from apps.common.errors import ErrorCode, OverseeAPIError
 from apps.devices.api import AgentAPIView
 from apps.devices.auth import issue_device_token
 from apps.devices.serializers import (
-    ConsentSerializer,
     EnrollSerializer,
     HeartbeatSerializer,
     IdentitySerializer,
@@ -24,28 +23,24 @@ from apps.devices.serializers import (
 )
 from apps.devices.services import (
     EnrollmentUnavailableError,
-    StaleDisclosureError,
-    consent_is_current,
     enrol_device,
     policy_etag,
-    record_consent,
     record_heartbeat,
     sync_device_policy,
 )
 
-# One failure, one code. A shared key is either right or wrong, and the four
-# codes this replaced existed to tell a typo from a lapsed code from one
-# already used — distinctions a key does not have.
+# One failure, and it is the server's rather than the machine's: enrolment is
+# open, so the only way it fails is that there is no single organization to
+# join.
 ENROLLMENT_ERROR_CODES = {EnrollmentUnavailableError: ErrorCode.ENROLLMENT_UNAVAILABLE}
 
 
 class EnrollmentThrottle(AnonRateThrottle):
     """Limit enrolment attempts per address.
 
-    The enrolment code is the whole credential at this point, so this is the
-    one endpoint where guessing is worth attempting. Roughly 100 bits of
-    entropy makes that hopeless anyway, but a limit turns a flood into a
-    handful of audit rows instead of a flood of them.
+    The only thing in front of this endpoint. There is no credential to guess
+    any more, so this is not slowing an attack down — it is stopping one
+    misbehaving machine, or one script, from filling the device table.
 
     Counted in the default local-memory cache, which is per process. With
     several workers the effective allowance multiplies, which is acceptable at
@@ -56,10 +51,11 @@ class EnrollmentThrottle(AnonRateThrottle):
 
 
 class EnrollView(APIView):
-    """Exchange an enrolment code for device credentials.
+    """Join a workstation to this server and issue its credentials.
 
     The only agent endpoint without a device token, because the device does not
-    exist until this succeeds.
+    exist until this succeeds — and since 2026-10-11 without any credential of
+    its own either (`specs/plan.md` §2.6).
     """
 
     authentication_classes = ()
@@ -108,11 +104,8 @@ class EnrollView(APIView):
 class PolicyView(AgentAPIView):
     """Serve the rules a device must run under.
 
-    Readable by a device still awaiting consent, because the disclosure it has
-    to show comes from here. Polling this is also how a rule change reaches a
-    fleet: the device is moved onto its organization's active version, and if
-    that version changed the wording, the agent is told it must show the notice
-    again before it may capture.
+    Polling this is how a rule change reaches a fleet: the device is moved onto
+    its organization's active version each time it asks.
     """
 
     serializer_class = PolicyDocumentSerializer
@@ -133,64 +126,12 @@ class PolicyView(AgentAPIView):
         response = Response(
             {
                 "policy": policy_document(policy),
-                "consent_required": not consent_is_current(device),
                 "device_status": device.status,
             },
             status=status.HTTP_200_OK,
         )
         response["ETag"] = etag
         return response
-
-
-class ConsentView(AgentAPIView):
-    """Record that the person at a workstation accepted the monitoring notice.
-
-    Reachable by a device still awaiting consent — it has to be, since this is
-    how a device stops awaiting it. The policy endpoint is the other one, which
-    is where the agent gets the wording to show.
-    """
-
-    parser_classes = (JSONParser,)
-    serializer_class = ConsentSerializer
-
-    def post(self, request: Request) -> Response:
-        device = request.device  # type: ignore[attr-defined]
-
-        serializer = ConsentSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        data = serializer.validated_data
-
-        try:
-            record = record_consent(
-                device,
-                disclosure_sha256=data["disclosure_sha256"],
-                acknowledged_at=data["acknowledged_at"],
-                os_username=data.get("os_username", ""),
-                agent_version=data.get("agent_version", ""),
-                source_ip=self._source_ip(request),
-            )
-        except StaleDisclosureError as exc:
-            # Reported as a validation failure rather than a consent refusal:
-            # the agent's job is to fetch the policy again and re-show the
-            # notice, not to stop and wait for a person.
-            raise OverseeAPIError(ErrorCode.VALIDATION_ERROR, detail=str(exc)) from exc
-
-        device.refresh_from_db()
-        return Response(
-            {
-                "device_status": device.status,
-                "policy_version": device.policy.version,
-                "acknowledged_at": record.acknowledged_at,
-                "may_capture": device.may_capture and consent_is_current(device),
-            },
-            status=status.HTTP_200_OK,
-        )
-
-    @staticmethod
-    def _source_ip(request: Request) -> str | None:
-        from apps.audit.middleware import client_ip
-
-        return client_ip(request)
 
 
 class IdentityView(AgentAPIView):
@@ -232,11 +173,6 @@ class IdentityView(AgentAPIView):
 
 class HeartbeatView(AgentAPIView):
     """Record that an agent is alive, and tell it what to do next.
-
-    Reachable by a device still awaiting consent, deliberately. A machine that
-    has been enrolled but whose user has not yet acknowledged the notice is a
-    state a supervisor needs to see, and refusing its heartbeat would make it
-    look identical to a machine that was switched off.
 
     A withdrawn device cannot reach this at all: the permission refuses it with
     device_revoked, which is already the instruction to stop and purge. That is

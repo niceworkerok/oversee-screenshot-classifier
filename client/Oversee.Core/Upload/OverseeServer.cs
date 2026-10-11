@@ -55,7 +55,6 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
     // ---- enrolment and consent -------------------------------------------
 
     public async Task<EnrolmentResult> EnrolAsync(
-        string enrollmentKey,
         DeviceDescription device,
         CancellationToken cancellationToken)
     {
@@ -66,7 +65,7 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
         var reply = await JsonAsync<AgentApi.EnrolReply>(
                 HttpMethod.Post,
                 "/api/v1/agent/enroll",
-                AgentApi.EnrolBody.Of(enrollmentKey, device),
+                AgentApi.EnrolBody.Of(device),
                 authenticated: false,
                 cancellationToken)
             .ConfigureAwait(false);
@@ -78,14 +77,13 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
             ToAgentPolicy(reply.Policy));
     }
 
-    public async Task AcceptDisclosureAsync(
-        string disclosureSha256,
-        DateTimeOffset acknowledgedAt,
+    public async Task SetRegisteredUsernameAsync(
+        string registeredUsername,
         CancellationToken cancellationToken) =>
         await JsonAsync<JsonElement>(
                 HttpMethod.Post,
-                "/api/v1/agent/consent",
-                new AgentApi.ConsentBody(disclosureSha256, acknowledgedAt),
+                "/api/v1/agent/identity",
+                new AgentApi.IdentityBody(registeredUsername),
                 authenticated: true,
                 cancellationToken)
             .ConfigureAwait(false);
@@ -94,8 +92,7 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
     {
         try
         {
-            // The generated client has no way to send If-None-Match, so the
-            // conditional request is made by hand. Worth it: without it a
+            // The conditional request is made by hand. Worth it: without it a
             // fleet polling every few minutes re-downloads the same document
             // all day.
             using var request = new HttpRequestMessage(
@@ -130,8 +127,7 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
 
             return new PolicyFetch(
                 ToAgentPolicy(root.GetProperty("policy")),
-                response.Headers.ETag?.Tag,
-                root.GetProperty("consent_required").GetBoolean());
+                response.Headers.ETag?.Tag);
         }
         catch (Exception exception) when (exception is HttpRequestException
                                               or TaskCanceledException

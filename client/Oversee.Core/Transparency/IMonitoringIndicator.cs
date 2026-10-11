@@ -6,9 +6,6 @@ public enum IndicatorState
     /// <summary>Not yet shown.</summary>
     Hidden = 0,
 
-    /// <summary>Enrolled but waiting for the notice to be acknowledged.</summary>
-    AwaitingConsent = 1,
-
     /// <summary>Monitoring. The state the person must always be able to see.</summary>
     Recording = 2,
 

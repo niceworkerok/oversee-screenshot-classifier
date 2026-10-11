@@ -48,7 +48,6 @@ internal static class StateIcons
     public static string TooltipFor(IndicatorState state) => state switch
     {
         IndicatorState.Recording => "Oversee: monitoring is on",
-        IndicatorState.AwaitingConsent => "Oversee: waiting for you to read the notice",
         IndicatorState.Stopped => "Oversee: not monitoring",
         _ => "Oversee",
     };

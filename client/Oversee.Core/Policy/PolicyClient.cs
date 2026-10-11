@@ -28,12 +28,7 @@ public interface IPolicySource
 /// <summary>What a successful poll returned.</summary>
 /// <param name="Policy">The rules now in force.</param>
 /// <param name="ETag">To offer back next time.</param>
-/// <param name="ConsentRequired">
-/// Whether the person must be shown the notice again before capture may
-/// resume. Saves the agent from having to attempt an upload and be refused in
-/// order to discover it.
-/// </param>
-public sealed record PolicyFetch(AgentPolicy Policy, string? ETag, bool ConsentRequired);
+public sealed record PolicyFetch(AgentPolicy Policy, string? ETag);
 
 /// <summary>The server could not provide a policy.</summary>
 public sealed class PolicyUnavailableException : Exception
@@ -110,17 +105,6 @@ public sealed class PolicyClient
     /// </summary>
     public bool IsStale { get; private set; }
 
-    /// <summary>
-    /// Whether the person must acknowledge the notice before capture resumes.
-    /// </summary>
-    /// <remarks>
-    /// Defaults to true, and that direction is deliberate. Until the server has
-    /// said otherwise the agent assumes consent is needed, so a fault that
-    /// loses this answer stops capture rather than permitting it
-    /// (specs/constitution.md P1).
-    /// </remarks>
-    public bool ConsentRequired { get; private set; } = true;
-
     /// <summary>When the server last confirmed these rules.</summary>
     public DateTimeOffset? ConfirmedAt => Loaded()?.FetchedAt;
 
@@ -195,14 +179,10 @@ public sealed class PolicyClient
 
         Store(new CachedPolicy(fetched.Policy, fetched.ETag, _clock.UtcNow));
         IsStale = false;
-        ConsentRequired = fetched.ConsentRequired;
 
         if (changed)
         {
-            _logger.LogInformation(
-                "Applied {Policy}{Consent}",
-                fetched.Policy,
-                fetched.ConsentRequired ? "; the notice must be shown again" : string.Empty);
+            _logger.LogInformation("Applied {Policy}", fetched.Policy);
         }
 
         return changed;
@@ -221,7 +201,6 @@ public sealed class PolicyClient
         _current = null;
         _loaded = true;
         IsStale = false;
-        ConsentRequired = true;
     }
 
     private CachedPolicy? Loaded()

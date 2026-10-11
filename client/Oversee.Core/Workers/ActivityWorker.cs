@@ -89,11 +89,10 @@ internal sealed class ActivityWorker(
 
         var decision = gate.MayCapture();
 
-        // Consent gates observation as well as capture: what a person had open
-        // is information about them even without a picture of it. The other
-        // refusals do not stop the clock, because idle and locked time
-        // still has to add up.
-        if (decision.Verdict is CaptureVerdict.AwaitingConsent or CaptureVerdict.Withdrawn)
+        // A withdrawn device stops observing as well as capturing. The other
+        // refusals do not stop the clock, because idle and locked time still
+        // has to add up.
+        if (decision.Verdict is CaptureVerdict.Withdrawn)
         {
             Flush();
             return;

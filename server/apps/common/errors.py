@@ -56,7 +56,6 @@ class ErrorCode(StrEnum):
     PERMISSION_DENIED = "permission_denied"
     DEVICE_REVOKED = "device_revoked"
     CROSS_DEVICE_WRITE = "cross_device_write"
-    CONSENT_REQUIRED = "consent_required"
 
     # Enrolment. One code, and it is about the server rather than the
     # machine: enrolment is open, so the only way it fails is that the server
@@ -122,14 +121,6 @@ ERROR_SPECS: dict[ErrorCode, ErrorSpec] = {
     ErrorCode.CROSS_DEVICE_WRITE: ErrorSpec(
         http.HTTP_403_FORBIDDEN,
         "A device may only write its own data.",
-        terminal=True,
-    ),
-    ErrorCode.CONSENT_REQUIRED: ErrorSpec(
-        # 451 is the closest standard status: the server refuses on legal
-        # grounds, because capturing before the monitored person has
-        # acknowledged the disclosure is not permitted (constitution P1).
-        451,
-        "Monitoring disclosure has not been acknowledged.",
         terminal=True,
     ),
     ErrorCode.ENROLLMENT_UNAVAILABLE: ErrorSpec(

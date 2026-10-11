@@ -79,13 +79,12 @@ public sealed class DeviceEnroller
     /// </returns>
     public async Task<EnrolmentOutcome> EnrolAsync(
         string serverBaseUrl,
-        string enrolmentKey,
         string registeredUsername,
         CancellationToken cancellationToken)
     {
-        // Refused before the code is spent. A code works once, so sending it
-        // over plain HTTP and only then objecting would cost the person a trip
-        // back to their administrator.
+        // Refused before anything leaves the machine. Plain HTTP to a real
+        // host would put a screenshot and a bearer token on the network in
+        // the clear, and no later check can take that back.
         if (!AgentOptions.IsAcceptableTransport(serverBaseUrl))
         {
             _logger.LogWarning(
@@ -100,10 +99,7 @@ public sealed class DeviceEnroller
         try
         {
             result = await _serverFor(address)
-                .EnrolAsync(
-                    enrolmentKey,
-                    MachineDescription.Of(_screen, registeredUsername),
-                    cancellationToken)
+                .EnrolAsync(MachineDescription.Of(_screen, registeredUsername), cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (ServerRefusedException refusal)

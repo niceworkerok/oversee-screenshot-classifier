@@ -143,15 +143,16 @@ To actually run it, rather than test it:
 
 ```bash
 cd server
-uv run python manage.py setup --username admin --password admin   # once; prints the enrolment key
+uv run python manage.py setup --username admin --password admin   # once per database
 uv run python manage.py runserver 127.0.0.1:8000                  # one terminal
 uv run python manage.py watch_captures                            # prints captures as they arrive
 ```
 
-Put the printed key into `oversee.config.json` beside the agent's executable, then start
-`client/Oversee.Agent/bin/Release/net10.0-windows/Oversee.Agent.exe`. It enrols itself with
-nothing typed at it and then shows the notice. Nothing is captured until the notice is accepted
-— that is the point of it. The full walkthrough is in [`README.md`](./README.md#running-it).
+Put the server's address in `oversee.config.json` beside the agent's executable, then start
+`client/Oversee.Agent/bin/Release/net10.0-windows/Oversee.Agent.exe`. There is no enrolment key:
+any machine that can reach the server joins it. The agent offers a name window, which can be
+dismissed, and then shows the notice — nothing is captured until that is accepted. The full
+walkthrough is in [`README.md`](./README.md#running-it).
 
 ### Agent skills
 

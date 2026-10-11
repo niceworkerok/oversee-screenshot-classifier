@@ -1,14 +1,13 @@
 """What an authenticated device is allowed to do.
 
 Authentication established which device is calling. These decide whether it may
-act, and they are deliberately separate: a device awaiting consent must still be
-able to fetch its policy and post its acknowledgement, and a revoked one must be
-told it is revoked rather than merely refused.
+act, and there is one condition left: a withdrawn device is told it is
+withdrawn rather than merely refused.
 
 Each refusal raises with its own error code rather than returning False. A
 generic 403 would be useless to the agent, which has to tell "stop capturing
-permanently" from "wait for the user to acknowledge the notice" without parsing
-English (specs/design.md §4.5).
+permanently" from a transient failure without parsing English
+(specs/design.md §4.5).
 """
 
 from __future__ import annotations
@@ -23,7 +22,6 @@ from rest_framework.views import APIView
 from apps.audit.models import AuditEvent
 from apps.common.errors import ErrorCode, OverseeAPIError
 from apps.devices.models import Device, DeviceStatus
-from apps.devices.services import consent_is_current
 
 logger = structlog.get_logger("oversee.devices.permissions")
 
@@ -48,9 +46,12 @@ def _device_of(request: Request) -> Device:
 class IsEnrolledDevice(BasePermission):
     """The caller is a device that has not been withdrawn.
 
-    Allows `pending_consent` as well as `active`, because a device that has not
-    yet shown its disclosure still needs to read policy and record the
-    acknowledgement.
+    The only condition left. Capture also used to require a recorded
+    acknowledgement of the monitoring notice, checked here so that "nothing is
+    stored about a person who has not been told" was true on the server rather
+    than a promise the agent made about itself. The notice was removed from
+    the product on 2026-10-11 at the owner's instruction; `specs/plan.md` §2.7
+    and the constitution's amendment log record it and what it costs.
     """
 
     def has_permission(self, request: Request, view: APIView) -> bool:  # noqa: ARG002
@@ -65,41 +66,6 @@ class IsEnrolledDevice(BasePermission):
             raise OverseeAPIError(
                 ErrorCode.DEVICE_REVOKED,
                 detail="This device has been withdrawn. Stop capturing and remove local data.",
-            )
-
-        return True
-
-
-class DeviceMayCapture(IsEnrolledDevice):
-    """The caller is a device that may send captures.
-
-    The extra condition is consent, and it is checked against the wording the
-    device is currently running under rather than against a status flag alone.
-    A device that consented to version 3 and has since been moved to version 4
-    is active but has not been shown the current notice, so it is refused until
-    it has.
-
-    Refusing here is what makes "no capture before the monitored person has been
-    told" true on the server, rather than a promise the agent makes about itself
-    (specs/constitution.md P1).
-    """
-
-    def has_permission(self, request: Request, view: APIView) -> bool:
-        super().has_permission(request, view)
-        device = _device_of(request)
-
-        if not device.may_capture or not consent_is_current(device):
-            logger.info(
-                "device_capture_refused_pending_consent",
-                device_id=str(device.pk),
-                status=str(device.status),
-            )
-            raise OverseeAPIError(
-                ErrorCode.CONSENT_REQUIRED,
-                detail=(
-                    "This device has not recorded acknowledgement of the monitoring "
-                    "notice. Show the disclosure and record consent first."
-                ),
             )
 
         return True

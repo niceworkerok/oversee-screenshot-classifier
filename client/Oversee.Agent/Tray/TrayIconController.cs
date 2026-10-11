@@ -33,14 +33,14 @@ namespace Oversee.Agent.Tray;
 internal sealed class TrayIconController : IMonitoringIndicator, IDisposable
 {
     private readonly NotifyIcon _icon;
-    private readonly Action _showWhatIsMonitored;
+    private readonly Action _changeName;
 
     private Icon? _current;
     private bool _disposed;
 
-    public TrayIconController(Action showWhatIsMonitored)
+    public TrayIconController(Action changeName)
     {
-        _showWhatIsMonitored = showWhatIsMonitored;
+        _changeName = changeName;
 
         _icon = new NotifyIcon
         {
@@ -48,10 +48,9 @@ internal sealed class TrayIconController : IMonitoringIndicator, IDisposable
             ContextMenuStrip = BuildMenu(),
         };
 
-        // Double-clicking the icon opens the explanation rather than a settings
-        // window, because the question a monitored person has is "what is this
-        // doing?" and they should not have to find a menu to ask it.
-        _icon.DoubleClick += (_, _) => _showWhatIsMonitored();
+        // Double-clicking does the same as the one menu item, so the icon is
+        // never a dead end.
+        _icon.DoubleClick += (_, _) => _changeName();
     }
 
     public bool IsVisible => !_disposed && _icon.Visible;
@@ -115,9 +114,12 @@ internal sealed class TrayIconController : IMonitoringIndicator, IDisposable
     {
         var menu = new ContextMenuStrip();
 
-        // One item, and it is the one that matters: the person can find out
-        // what is happening to them without asking anybody.
-        menu.Items.Add("What is monitored?", null, (_, _) => _showWhatIsMonitored());
+        // One item. The agent used to also offer "What is monitored?", which
+        // told the person what was being collected about them; that was
+        // removed on 2026-10-11 along with the monitoring notice
+        // (`specs/plan.md` §2.7). What is left of the product's visibility to
+        // the person it watches is this icon and the fact that it is here.
+        menu.Items.Add("Register username…", null, (_, _) => _changeName());
 
         // Deliberately no "Exit". A monitored person closing the agent would
         // defeat the point, and an exit item would imply they may. Stopping it

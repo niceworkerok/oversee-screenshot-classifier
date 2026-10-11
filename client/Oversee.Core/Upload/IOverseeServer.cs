@@ -47,17 +47,11 @@ public sealed record HeartbeatResult(
 /// </remarks>
 public interface IOverseeServer
 {
-    /// <summary>Enrol with the organisation key. The only unauthenticated call.</summary>
-    Task<EnrolmentResult> EnrolAsync(
-        string enrollmentKey,
-        DeviceDescription device,
-        CancellationToken cancellationToken);
+    /// <summary>Join the server. The only unauthenticated call.</summary>
+    Task<EnrolmentResult> EnrolAsync(DeviceDescription device, CancellationToken cancellationToken);
 
-    /// <summary>Record that the person accepted the notice.</summary>
-    Task AcceptDisclosureAsync(
-        string disclosureSha256,
-        DateTimeOffset acknowledgedAt,
-        CancellationToken cancellationToken);
+    /// <summary>Change who the person at this machine says they are.</summary>
+    Task SetRegisteredUsernameAsync(string registeredUsername, CancellationToken cancellationToken);
 
     /// <summary>Send one display's screenshot, or one explained absence.</summary>
     Task UploadCaptureAsync(

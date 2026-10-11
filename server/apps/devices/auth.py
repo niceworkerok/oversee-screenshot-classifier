@@ -118,10 +118,8 @@ class DeviceTokenAuthentication(BaseAuthentication):
     """Authenticate an agent from its bearer token.
 
     A device whose status forbids capture still authenticates successfully. It
-    has to: a device awaiting consent must be able to fetch policy and post its
-    acknowledgement, and a revoked one must be told it is revoked rather than
-    merely refused. Deciding what the device may do is the permission class's
-    job.
+    has to: a revoked one must be told it is revoked rather than merely
+    refused. Deciding what the device may do is the permission class's job.
     """
 
     def authenticate(self, request: Request) -> tuple[DeviceActor, DeviceCredential] | None:

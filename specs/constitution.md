@@ -19,14 +19,18 @@ closing a ticket at the time.
 
 ## P1 — Transparency is a product invariant, not a feature
 
-The monitored person can always tell that monitoring is running, what is captured, how often,
-how long it is kept, and who can see it.
+**Amended 2026-10-11, and substantially narrowed.** What survives is the indicator: the
+monitored person can always tell that monitoring is *running*. What they can no longer learn
+from the agent is what is captured, how often, how long it is kept, or who can see it — the
+notice and the "what is monitored" screen that answered those are gone.
 
 - No covert mode, hidden build, silent flag, or "demo" configuration that suppresses the
   indicator. The agent **terminates** rather than running without a visible indicator
-  ([`spec.md` FR-C2](./spec.md#51-transparency-and-consent--fr-c)).
-- No capture before a recorded acknowledgement of the current disclosure
-  ([FR-C1](./spec.md#51-transparency-and-consent--fr-c)).
+  ([`spec.md` FR-C2](./spec.md#51-transparency-and-consent--fr-c)). This still holds.
+- ~~No capture before a recorded acknowledgement of the current disclosure
+  ([FR-C1](./spec.md#51-transparency-and-consent--fr-c)).~~ **Struck 2026-10-11.** Capture
+  begins as soon as the agent starts. Struck rather than deleted, because the thing this
+  product no longer promises should be as legible as the things it does.
 - The [non-goals](./spec.md#3-non-goals-explicitly-out-of-scope) — keylogging, audio, webcam,
   remote control, credential capture, covert operation — are not backlog items. Reopening any of
   them requires a documented legal review and an amendment to this file, recorded with a date and
@@ -141,3 +145,4 @@ rewritten in place.
 | 2026-10-07 | — | Initial version | engineering@tickerdb.com | — |
 | 2026-10-11 | P4 | Pausing removed from the product. The monitored person can no longer suspend capture; the control, its budget and the policy fields behind it are gone. **Reason:** the owner judged the agent's UI larger than the product needs and asked for it to be removed, having been shown this principle first. What is given up is the person's only lever over their own monitoring — they can now ask an administrator and nothing else. P1 is untouched: the agent is still visible, still refuses to run without an indicator, and still captures nothing before the notice is acknowledged. | engineering@tickerdb.com | Not a P1/P2 change, so no legal review. Worth one before deployment in a jurisdiction where a right to interrupt monitoring is expected. |
 | 2026-10-11 | P7 | Automated tests removed from the project; the principle rewritten around observable acceptance instead. **Reason:** the owner asked for all test code to be removed. The named security regressions are no longer verified by anything automatic, and the ImageSharp advisory suppressions in `Directory.Build.props` lose the IL test that was their justification. | engineering@tickerdb.com | — |
+| 2026-10-11 | P1 | The monitoring notice and the "what is monitored" screen are removed, and capture begins the moment the agent starts. The consent gate is gone from both halves: the agent no longer asks, and the server no longer refuses an unconsented device with a 451. `ConsentRecord` is kept but never written again. **Reason:** the owner asked for an agent that runs immediately and shows only a username window, and reaffirmed it after being shown this principle. **What is given up:** a monitored person is no longer told what is captured, how often, how long it is kept, or who can see it, and never agrees to any of it. The indicator survives, so they can see *that* they are watched, not *what* is taken. This is the difference between monitoring somebody is aware of and monitoring they merely cannot hide from. | engineering@tickerdb.com | **A P1 change, so this row requires a recorded legal review and does not have one.** Consent and prior notice are a legal requirement for workplace monitoring in a number of jurisdictions, the EU and UK among them. Obtain that review before this is deployed to any machine but the owner's own. |

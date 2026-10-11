@@ -9,9 +9,6 @@ public enum CaptureVerdict
     /// <summary>Everything required is in place.</summary>
     Allowed = 0,
 
-    /// <summary>The person has not acknowledged the current notice.</summary>
-    AwaitingConsent = 1,
-
     /// <summary>No rules have been approved, so there is nothing to run under.</summary>
     NoPolicy = 3,
 
@@ -48,7 +45,6 @@ public sealed record CaptureDecision(CaptureVerdict Verdict, string Reason)
     public IndicatorState Indicator => Verdict switch
     {
         CaptureVerdict.Allowed => IndicatorState.Recording,
-        CaptureVerdict.AwaitingConsent => IndicatorState.AwaitingConsent,
         _ => IndicatorState.Stopped,
     };
 
@@ -62,13 +58,12 @@ public sealed record CaptureDecision(CaptureVerdict Verdict, string Reason)
 /// Every capture path asks this first, and it exists so the answer is in one
 /// place rather than spread across the workers where one of them could forget.
 ///
-/// Two of its conditions are the product's integrity rather than features.
-///
-/// No capture before the monitored person has acknowledged the notice. The
-/// server enforces this too — it refuses uploads from an unconsented device —
-/// but enforcing it here as well is what stops a screenshot ever reaching the
-/// disk of a person who has not been told. A refusal at the server would come
-/// after the image already existed locally.
+/// One of its conditions is the product's integrity rather than a feature.
+/// There used to be two: capture was also refused until the monitored person
+/// acknowledged the notice, here as well as at the server, so that no
+/// screenshot ever reached the disk of somebody who had not been told. The
+/// notice was removed on 2026-10-11 (`specs/plan.md` §2.7) and that check
+/// went with it.
 ///
 /// No capture without a visible indicator, and a missing indicator stops the
 /// agent rather than merely skipping the capture. An agent that monitored
@@ -97,37 +92,8 @@ public sealed class MonitoringGate
         _logger = logger;
     }
 
-    /// <summary>
-    /// Whether the person has acknowledged the wording currently in force.
-    /// </summary>
-    /// <remarks>
-    /// Set from the server's answer, which is keyed on the disclosure digest
-    /// rather than the policy version — so changing what people are told
-    /// requires a fresh acknowledgement, while changing an interval does not.
-    /// </remarks>
-    public bool ConsentRecorded { get; private set; }
-
     /// <summary>Whether the server has withdrawn this device.</summary>
     public bool Withdrawn { get; private set; }
-
-    /// <summary>
-    /// Record that the person acknowledged the current notice.
-    /// </summary>
-    public void ConsentGiven()
-    {
-        ConsentRecorded = true;
-        _logger.LogInformation("The monitoring notice was acknowledged; capture may begin");
-    }
-
-    /// <summary>
-    /// Record that acknowledgement is needed again, because the wording
-    /// changed or the server said so.
-    /// </summary>
-    public void ConsentWithdrawn(string reason)
-    {
-        ConsentRecorded = false;
-        _logger.LogInformation("Capture suspended until the notice is acknowledged: {Reason}", reason);
-    }
 
     /// <summary>The server withdrew the device: stop and purge.</summary>
     public void DeviceWithdrawn(string reason)
@@ -144,8 +110,7 @@ public sealed class MonitoringGate
     /// what gets reported and shown. The indicator comes first: it is the only
     /// condition that stops the agent rather than skipping a capture, so it
     /// should not be masked by a refusal that merely means "not now".
-    /// Withdrawal comes next because it is terminal, then consent, which is
-    /// the condition that must never be skipped past, then the merely
+    /// Withdrawal comes next because it is terminal, then the merely
     /// temporary ones.
     /// </remarks>
     public CaptureDecision MayCapture()
@@ -188,13 +153,6 @@ public sealed class MonitoringGate
             return new CaptureDecision(
                 CaptureVerdict.NoPolicy,
                 "No capture policy has been approved for this device yet.");
-        }
-
-        if (!ConsentRecorded || _policy.ConsentRequired)
-        {
-            return new CaptureDecision(
-                CaptureVerdict.AwaitingConsent,
-                "The monitoring notice has not been acknowledged on this workstation.");
         }
 
         return new CaptureDecision(CaptureVerdict.Allowed, "Monitoring is running.");

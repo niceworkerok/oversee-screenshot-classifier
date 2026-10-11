@@ -4,12 +4,14 @@ A workforce screen-monitoring platform: a **.NET 10 Windows desktop agent** that
 screenshots from company-owned workstations, and a **Django backend** that ingests them and gives
 supervisors an audited review surface.
 
-Monitoring here is transparent by construction — the monitored person always knows it is running,
-can pause it within a budget, and every supervisor view of a screenshot is itself logged. See
-[`specs/constitution.md`](./specs/constitution.md) for the rules that are not negotiable.
+The monitored person can see that it is running — the agent shows a tray indicator and stops
+rather than run without one — and every supervisor view of a screenshot is itself logged. It
+used to go further, with a notice they had to accept and a pause they controlled; both were
+removed on 2026-10-11. `specs/constitution.md` holds the rules and, in its amendment log, every
+one that has been narrowed and what that cost.
 
 > **Status: both halves work end to end.** A workstation enrols from a configuration file with
-> nothing typed at it, shows its notice, records consent, and its screenshots arrive on the
+> nothing typed at it, starts capturing immediately, and its screenshots arrive on the
 > server. A supervisor signs in and gets the machines, one machine's day with its screenshots,
 > a live wall of what is on each screen now, and a summary of the day by rules an administrator
 > writes. One step is left — retention and a setup guide — and it is F4 in
@@ -32,9 +34,14 @@ uv run python manage.py migrate
 uv run python manage.py setup --username admin --password admin
 ```
 
-`setup` creates the organisation, the capture policy, your login, a starting set of
-categorisation rules, and one enrolment key. It prints the key once and stores only its digest,
-so copy it now. Running `setup` again replaces the key and leaves everything else alone.
+`setup` creates the organisation, the capture policy, your login and a starting set of
+categorisation rules. Run it once per database; running it again is harmless but does nothing
+new.
+
+There is no enrolment key. Any machine that can reach this server can join it, which is what
+makes the agent a folder you copy — and which is the control to put back before the server is
+reachable from anywhere but loopback or a network you trust. `specs/plan.md` §2.6 records the
+trade.
 
 Then, in a terminal you leave open:
 
@@ -43,12 +50,12 @@ cd server
 uv run python manage.py runserver 127.0.0.1:8000
 ```
 
-**The agent.** Put the key from `setup` into `client/Oversee.Agent/oversee.config.json` — copy
-`oversee.config.example.json` beside it if the file is not there, since the real one is
-gitignored and never holds a committed credential:
+**The agent.** It needs one line of configuration, the server's address, in
+`client/Oversee.Agent/oversee.config.json` — copy `oversee.config.example.json` beside it if the
+file is not there:
 
 ```json
-{ "serverBaseUrl": "http://127.0.0.1:8000", "enrolmentKey": "the-key-setup-printed" }
+{ "serverBaseUrl": "http://127.0.0.1:8000" }
 ```
 
 ```
@@ -57,9 +64,17 @@ dotnet build -c Release
 .\Oversee.Agent\bin\Release\net10.0-windows\Oversee.Agent.exe
 ```
 
-The agent enrols itself on first run with nothing to type. It then shows the monitoring notice
-and captures nothing at all until somebody accepts it — that refusal is the point of it, not a
-step to work around ([constitution P1](./specs/constitution.md)).
+The agent joins the server on its own and starts capturing straight away. On first run it offers
+one window asking who is using the computer, which can be dismissed and reopened later from
+"Register username…" in its tray menu; the name shows beside the machine on the review pages and
+is a claim, not an account. That window and the tray icon are the only interface it has.
+
+There is no monitoring notice and no acknowledgement. That was removed on 2026-10-11 and it
+narrowed what this product promises: a person can see from the tray icon *that* they are being
+watched, but the agent no longer tells them what is captured, how often, how long it is kept or
+who can see it, and never asks them. `constitution.md` P1 is amended accordingly, and that
+amendment is the one entry in the log without the legal review the constitution requires for a
+P1 change — get it before running this on anybody else's machine.
 
 **What to open**, signed in as the account `setup` made:
 
@@ -161,11 +176,12 @@ and a generated C# client; both were removed, and `specs/plan.md` C4 says why.
 This software records what people do at work. Three things are the deploying organization's
 responsibility, not the software's:
 
-1. **A lawful basis and jurisdiction-appropriate notice.** The product makes monitoring visible
-   and bounded; it does not make it lawful.
-2. **Writing the disclosure text** that the agent shows before its first capture. It is a field
-   on the capture policy, and the agent shows exactly what is in it, word for word.
-3. **Deciding who gets `supervisor` scope**, and accepting that their views are audited too.
+1. **A lawful basis and jurisdiction-appropriate notice.** As of 2026-10-11 the agent no longer
+   shows one and no longer records an acknowledgement, so telling people — and getting their
+   agreement where the law requires it — is now entirely outside this software.
+2. **Deciding who gets `supervisor` scope**, and accepting that their views are audited too.
+3. **Deciding whether open enrolment is acceptable on your network.** Any machine that can reach
+   the server can join it; there is no key.
 
 This is not production-ready and is not represented as such: at-rest encryption of screenshot
 blobs and signed audit entries are known, documented gaps

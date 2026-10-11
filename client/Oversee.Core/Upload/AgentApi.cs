@@ -75,7 +75,6 @@ internal static class AgentApi
     }
 
     public sealed record EnrolBody(
-        string EnrollmentKey,
         string Hostname,
         string MachineFingerprint,
         string OsVersion,
@@ -85,8 +84,7 @@ internal static class AgentApi
         string DeviceTimezone,
         IReadOnlyList<DisplayBody> DisplayTopology)
     {
-        public static EnrolBody Of(string key, DeviceDescription device) => new(
-            key,
+        public static EnrolBody Of(DeviceDescription device) => new(
             device.Hostname,
             device.MachineFingerprint,
             device.OsVersion,
@@ -107,9 +105,9 @@ internal static class AgentApi
         string DeviceToken,
         JsonElement Policy);
 
-    // ---- consent ---------------------------------------------------------
+    // ---- identity --------------------------------------------------------
 
-    public sealed record ConsentBody(string DisclosureSha256, DateTimeOffset AcknowledgedAt);
+    public sealed record IdentityBody(string RegisteredUsername);
 
     // ---- activity --------------------------------------------------------
 

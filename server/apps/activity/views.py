@@ -19,10 +19,6 @@ from apps.devices.api import CapturingAgentAPIView
 class ActivityBatchView(CapturingAgentAPIView):
     """Accept a batch of observed activity intervals.
 
-    Requires consent like any other monitoring data. What a person had open and
-    for how long is information about them even without a picture of it
-    (specs/constitution.md P1).
-
     Always 200, even when some intervals were refused. The batch itself was
     processed; the per-interval verdicts in the body are what the agent acts on.
     A 4xx would tell a retrying agent to send the whole backlog again, including

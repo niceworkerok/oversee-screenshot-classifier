@@ -14,15 +14,9 @@ namespace Oversee.Core.Workers;
 /// — so the interval is the worst-case delay before a machine stops capturing
 /// something it should not, which is why it is measured in minutes rather than
 /// hours.
-///
-/// A changed disclosure is the other reason this matters. The server answers
-/// with whether the notice must be acknowledged again, and this worker moves
-/// the gate accordingly, so capture stops within one poll of the wording
-/// changing rather than at the next failed upload.
 /// </remarks>
 internal sealed class PolicyWorker(
     PolicyClient policy,
-    MonitoringGate gate,
     IClock clock,
     ILogger<PolicyWorker> logger) : AgentWorker(logger)
 {
@@ -59,13 +53,6 @@ internal sealed class PolicyWorker(
             await policy.RefreshAsync(cancellationToken).ConfigureAwait(false);
             Polls++;
 
-            // Taken from the server's answer rather than remembered locally.
-            // Consent is keyed on the disclosure digest, so a reworded notice
-            // suspends capture here without anybody comparing text.
-            if (policy.ConsentRequired)
-            {
-                gate.ConsentWithdrawn("the notice in force has not been acknowledged");
-            }
         }
         catch (NoPolicyException)
         {

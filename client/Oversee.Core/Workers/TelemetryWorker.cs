@@ -24,7 +24,6 @@ namespace Oversee.Core.Workers;
 internal sealed class TelemetryWorker(
     SpoolStore spool,
     IOverseeServer server,
-    MonitoringGate gate,
     PolicyClient policy,
     IClock clock,
     ILogger<TelemetryWorker> logger) : AgentWorker(logger)
@@ -127,12 +126,6 @@ internal sealed class TelemetryWorker(
         {
             switch (command)
             {
-                case "consent_required":
-                    // Capture stops immediately. The shell shows the notice
-                    // again; until it is acknowledged the gate refuses.
-                    gate.ConsentWithdrawn("the server says the notice must be acknowledged again");
-                    break;
-
                 case "policy_changed":
                     // Fetched now rather than at the next poll, because the
                     // change may be the blocklist and an agent running old

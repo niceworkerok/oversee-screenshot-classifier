@@ -1,4 +1,4 @@
-"""Devices: joining, consenting, checking in, and being withdrawn.
+"""Devices: joining, checking in, and being withdrawn.
 
 Enrolment used to be the one moment where a workstation became trusted, and
 most of this module was built around proving a machine was allowed to join —
@@ -21,7 +21,6 @@ from apps.audit.models import AuditEvent
 from apps.captures.services import discard_live_frame
 from apps.devices.models import (
     SUSPICIOUS_CLOCK_OFFSET_MS,
-    ConsentRecord,
     Device,
     DeviceCredential,
     DeviceStatus,
@@ -121,10 +120,7 @@ def enrol_device(
             device.registered_username = registered_username
             device.display_topology = display_topology or []
             device.device_timezone = device_timezone
-            # Back to awaiting consent. A machine being set up again has to
-            # show its notice again — the person in front of it may not be the
-            # person who accepted last time (constitution P1).
-            device.status = DeviceStatus.PENDING_CONSENT
+            device.status = DeviceStatus.ACTIVE
             device.save()
         else:
             device = Device.objects.create(
@@ -139,9 +135,10 @@ def enrol_device(
                 registered_username=registered_username,
                 display_topology=display_topology or [],
                 device_timezone=device_timezone,
-                # Capture stays refused until the monitored person
-                # acknowledges the disclosure (constitution P1).
-                status=DeviceStatus.PENDING_CONSENT,
+                # Active immediately. Capture used to stay refused until the
+                # monitored person acknowledged the notice; the notice was
+                # removed on 2026-10-11 (`specs/plan.md` §2.7).
+                status=DeviceStatus.ACTIVE,
             )
 
         AuditEvent.objects.record(
@@ -253,111 +250,6 @@ def decommission_device(device: Device, *, reason: str = "") -> Device:
     return device
 
 
-class StaleDisclosureError(Exception):
-    """The agent acknowledged wording that is not the current policy's.
-
-    Refused rather than accepted. A consent record is the answer to "was this
-    person shown what we are collecting", and accepting a digest for text
-    nobody is serving any more would make that answer false.
-    """
-
-
-def consent_is_current(device: Device) -> bool:
-    """Whether this device has acknowledged the wording currently in force.
-
-    Keyed on the disclosure digest, not the policy version. That is the
-    distinction that matters: if an administrator changes what people are told,
-    the digest changes and a fresh acknowledgement is required. If they tighten
-    a capture interval without changing the notice, the person has already been
-    told what is being collected, and making them click again would be noise
-    that teaches people to dismiss the dialog (specs/spec.md FR-C1).
-    """
-    return ConsentRecord.objects.filter(
-        device=device,
-        disclosure_sha256=device.policy.disclosure_sha256,
-    ).exists()
-
-
-def record_consent(
-    device: Device,
-    *,
-    disclosure_sha256: str,
-    acknowledged_at: Any,
-    os_username: str = "",
-    agent_version: str = "",
-    source_ip: str | None = None,
-) -> ConsentRecord:
-    """Record that the person at this workstation accepted the notice.
-
-    Idempotent on the device, policy and wording: an agent that retries because
-    the response was lost converges on the existing row rather than creating a
-    second acknowledgement of the same text.
-
-    The stale-wording check sits outside the transaction deliberately. Wrapping
-    the whole function would roll back the audit row for the refusal along with
-    everything else, and a refused acknowledgement that leaves no trace is the
-    opposite of what the record is for.
-    """
-    expected = device.policy.disclosure_sha256
-    if disclosure_sha256 != expected:
-        AuditEvent.objects.record(
-            "device.consent_rejected",
-            target=device,
-            detail={
-                "reason": "stale_disclosure",
-                "policy_version": device.policy.version,
-                "expected_sha256": expected,
-                "received_sha256": disclosure_sha256,
-            },
-        )
-        logger.warning(
-            "consent_rejected_stale_disclosure",
-            device_id=str(device.pk),
-            policy_version=device.policy.version,
-        )
-        raise StaleDisclosureError(
-            "That acknowledgement is for different wording than the current policy. "
-            "Fetch the policy again and show the current notice."
-        )
-
-    with transaction.atomic():
-        record, created = ConsentRecord.objects.get_or_create(
-            device=device,
-            policy=device.policy,
-            disclosure_sha256=disclosure_sha256,
-            defaults={
-                "acknowledged_at": acknowledged_at,
-                "os_username": os_username,
-                "agent_version": agent_version,
-                "source_ip": source_ip,
-            },
-        )
-
-        if device.status == DeviceStatus.PENDING_CONSENT:
-            device.status = DeviceStatus.ACTIVE
-            device.save(update_fields=["status"])
-
-        if created:
-            AuditEvent.objects.record(
-                "device.consent_recorded",
-                target=device,
-                detail={
-                    "hostname": device.hostname,
-                    "policy_version": device.policy.version,
-                    "disclosure_sha256": disclosure_sha256,
-                    "os_username": os_username,
-                    "acknowledged_at": record.acknowledged_at.isoformat(),
-                },
-            )
-            logger.info(
-                "consent_recorded",
-                device_id=str(device.pk),
-                policy_version=device.policy.version,
-            )
-
-    return record
-
-
 def policy_etag(policy: CapturePolicy) -> str:
     """A tag that changes whenever anything the agent must notice changes.
 
@@ -374,10 +266,7 @@ def sync_device_policy(device: Device) -> CapturePolicy:
     """Move a device onto its organization's active policy and record the poll.
 
     This is how a rule change reaches a fleet: an administrator activates a new
-    version, and each agent picks it up at its next poll. Moving the device is
-    what makes the consent check meaningful — if the new version changed the
-    disclosure, the device is immediately no longer consented and its captures
-    are refused until the person has seen the new notice.
+    version, and each agent picks it up at its next poll.
 
     When an organization has no active policy the device keeps the one it has
     rather than being stopped. An agent with no rules would have to either stop
@@ -435,24 +324,15 @@ class AgentCommand:
 
     # The active policy is newer than the one the agent applied. Fetch it.
     POLICY_CHANGED = "policy_changed"
-    # The disclosure wording in force has not been acknowledged on this
-    # machine. Show it and post consent; captures are being refused until then.
-    CONSENT_REQUIRED = "consent_required"
     # The workstation clock is far enough out that capture timestamps cannot be
     # trusted. The agent should resynchronise.
     CLOCK_SKEWED = "clock_skewed"
 
 
 def pending_commands_for(device: Device, *, clock_offset_ms: int) -> list[str]:
-    """What this device needs to do, in the order it should do it.
-
-    Consent first: a device that has not shown the current notice is having its
-    captures refused, so every other instruction is secondary to fixing that.
-    """
+    """What this device needs to do, in the order it should do it."""
     commands: list[str] = []
 
-    if not consent_is_current(device):
-        commands.append(AgentCommand.CONSENT_REQUIRED)
     if device.is_policy_stale:
         commands.append(AgentCommand.POLICY_CHANGED)
     if abs(clock_offset_ms) > SUSPICIOUS_CLOCK_OFFSET_MS:
