@@ -193,8 +193,19 @@
       letter-spacing: -0.01em;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
-    .whoami a { color: var(--dim); font-size: 12px; }
-    .whoami a:hover { color: var(--cyan); }
+    .whoami form { margin: 0; }
+    .signout {
+      border: 0;
+      padding: 0;
+      background: none;
+      font: inherit;
+      font-size: 12px;
+      color: var(--dim);
+      cursor: pointer;
+      text-decoration: underline;
+      text-underline-offset: 2px;
+    }
+    .signout:hover { color: var(--cyan); }
 
     /* ---- the sheet --------------------------------------------------- */
 
@@ -327,7 +338,15 @@
         <span class="badge" aria-hidden="true">{{ request.user.get_username|slice:":1" }}</span>
         <span class="who">
           <span class="name">{{ request.user.get_username }}</span>
-          <a href="{% url 'logout' %}">Sign out</a>
+          {% comment %}
+            A form, not a link. Django stopped accepting GET for logout in
+            5.0, so the anchor this replaced answered 405 and the person was
+            left on the page wondering why nothing happened.
+          {% endcomment %}
+          <form method="post" action="{% url 'logout' %}">
+            {% csrf_token %}
+            <button class="signout" type="submit">Sign out</button>
+          </form>
         </span>
       </div>
     </aside>

@@ -1,4 +1,6 @@
 using System.Windows;
+using System.Windows.Input;
+using System.Windows.Media;
 
 namespace Oversee.Agent.Views;
 
@@ -6,11 +8,14 @@ namespace Oversee.Agent.Views;
 /// Asks the person at the machine for their name, and lets them change it.
 /// </summary>
 /// <remarks>
-/// Offered once when the machine joins and reachable from the tray for ever
-/// after. Dismissible on purpose: the agent should start and keep working
-/// whether or not anybody answers, and a name nobody wanted to give is not
-/// worth blocking monitoring over. An unanswered machine shows "not given" on
-/// the review pages, which is at least honest.
+/// Offered once, when the machine joins. The name is write-once as of
+/// 2026-10-11, so this is the only time the person at the keyboard is asked;
+/// afterwards only an administrator can change it.
+///
+/// Dismissible on purpose: the agent should start and keep working whether or
+/// not anybody answers, and a name nobody wanted to give is not worth
+/// blocking monitoring over. An unanswered machine shows "not given" on the
+/// review pages, which is at least honest.
 ///
 /// Not a sign-in. There is no password and the name is checked against
 /// nothing, because the agent cannot verify who is at a keyboard, and a name
@@ -28,8 +33,21 @@ public partial class RegisterWindow : Window
         // supervisor would recognise.
         NameBox.Text = current ?? string.Empty;
         NameBox.SelectAll();
-        Loaded += (_, _) => NameBox.Focus();
+
+        Loaded += (_, _) =>
+        {
+            // The title bar follows the window, or the dark panel sits under
+            // a white strip and the whole thing looks half-finished.
+            WindowChrome.UseDarkTitleBar(this);
+            NameBox.Focus();
+        };
     }
+
+    private void OnFieldFocus(object sender, KeyboardFocusChangedEventArgs e) =>
+        FieldShell.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x35, 0xE6, 0xFF));
+
+    private void OnFieldBlur(object sender, KeyboardFocusChangedEventArgs e) =>
+        FieldShell.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x23, 0x29, 0x43));
 
     /// <summary>
     /// The name that was given, or null when the person chose not to answer.

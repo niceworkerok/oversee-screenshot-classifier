@@ -41,6 +41,39 @@ internal static class WindowChrome
         SetWindowLong(handle, GwlStyle, style & ~WsSysMenu);
     }
 
+    /// <summary>
+    /// Ask Windows to draw this window's title bar dark.
+    /// </summary>
+    /// <remarks>
+    /// WPF has no property for this either. Without it a dark window sits
+    /// under a white caption strip, which reads as unfinished rather than as
+    /// a choice.
+    ///
+    /// Best effort by design: the attribute is ignored on builds of Windows
+    /// 10 older than 1809, and a title bar that stays light is a cosmetic
+    /// disappointment rather than a reason to fail opening the window.
+    /// </remarks>
+    public static void UseDarkTitleBar(Window window)
+    {
+        ArgumentNullException.ThrowIfNull(window);
+
+        var handle = new WindowInteropHelper(window).Handle;
+        if (handle == IntPtr.Zero)
+        {
+            return;
+        }
+
+        var dark = 1;
+        _ = DwmSetWindowAttribute(handle, DwmUseImmersiveDarkMode, ref dark, sizeof(int));
+    }
+
+    private const int DwmUseImmersiveDarkMode = 20;
+
+    [DllImport("dwmapi.dll", SetLastError = true)]
+    [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+    private static extern int DwmSetWindowAttribute(
+        IntPtr window, int attribute, ref int value, int size);
+
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
     [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     private static extern int GetWindowLong(IntPtr window, int index);
