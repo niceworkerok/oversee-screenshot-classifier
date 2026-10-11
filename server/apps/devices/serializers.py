@@ -35,13 +35,14 @@ class EnrollSerializer(serializers.Serializer):
     """What a workstation sends to join.
 
     This is the one agent endpoint with no device token, because the device
-    does not exist yet. The enrolment code is the entire credential, which is
-    why it is single-use, short-lived and rate-limited.
+    does not exist yet. The enrolment key is the entire credential, which is
+    why the endpoint is rate-limited.
     """
 
-    enrollment_code = serializers.CharField(
-        max_length=64,
-        help_text="The code an administrator issued. Case and dashes are ignored.",
+    enrollment_key = serializers.CharField(
+        max_length=128,
+        trim_whitespace=False,
+        help_text="The organisation key from the agent's configuration file.",
     )
     hostname = serializers.CharField(max_length=200)
     machine_fingerprint = serializers.CharField(max_length=128)

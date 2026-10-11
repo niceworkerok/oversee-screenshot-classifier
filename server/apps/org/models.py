@@ -108,6 +108,15 @@ class Organization(models.Model):
     slug = models.SlugField(max_length=80, unique=True)
     created_at = models.DateTimeField(default=timezone.now, editable=False)
 
+    # The shared secret a workstation presents to join, stored as a digest.
+    #
+    # Replaced single-use enrolment codes on 2026-10-10 so that installing
+    # the agent needs no typing: an administrator puts this in the
+    # configuration file beside the executable once. What is given up is
+    # per-machine authorisation — any machine holding the key may join until
+    # it is rotated, which is why rotating it is one command.
+    enrollment_key_hash = models.CharField(max_length=64, blank=True, editable=False)
+
     class Meta:
         ordering: ClassVar[list[str]] = ["name"]
 

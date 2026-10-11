@@ -55,7 +55,7 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
     // ---- enrolment and consent -------------------------------------------
 
     public async Task<EnrolmentResult> EnrolAsync(
-        string enrollmentCode,
+        string enrollmentKey,
         DeviceDescription device,
         CancellationToken cancellationToken)
     {
@@ -66,7 +66,7 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
         var reply = await JsonAsync<AgentApi.EnrolReply>(
                 HttpMethod.Post,
                 "/api/v1/agent/enroll",
-                AgentApi.EnrolBody.Of(enrollmentCode, device),
+                AgentApi.EnrolBody.Of(enrollmentKey, device),
                 authenticated: false,
                 cancellationToken)
             .ConfigureAwait(false);
@@ -165,10 +165,11 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
     /// that accepted it would be guessing at month and day on the one field a
     /// dispute turns on.
     ///
-    /// The precedent is already here: the policy fetch is hand-built too,
-    /// because the generated client cannot send If-None-Match. The contract
-    /// still governs — the schema says multipart and names these fields, and
-    /// the server suite checks the schema still describes the running code.
+    /// The policy fetch is hand-built for the same sort of reason: it needs an
+    /// If-None-Match header. Since C4 there is no generated client and no
+    /// published schema, so nothing checks these field names against the
+    /// server's serializers automatically. `WireFormatTests` spells each one
+    /// out, and the end-to-end run is what actually proves them.
     /// </remarks>
     public async Task UploadCaptureAsync(
         SpooledCapture capture,

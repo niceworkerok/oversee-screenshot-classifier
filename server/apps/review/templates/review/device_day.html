@@ -13,6 +13,47 @@
     {% endif %}
   </p>
 
+  {% if hours or applications %}
+    <section class="charts">
+      <div class="chart">
+        <h2>Captures through the day</h2>
+        {# Twenty-four bars whatever happened. Showing only the hours with
+           data would make a machine that was off all morning look like one
+           that worked a short day. #}
+        <div class="hours">
+          {% for slot in hours %}
+            <div class="hour" title="{{ slot.hour }}:00 — {{ slot.count }} moment{{ slot.count|pluralize }}">
+              <div class="bar" style="height: {{ slot.height }}%"></div>
+              <div class="tick">{% if slot.hour|divisibleby:6 %}{{ slot.hour }}{% endif %}</div>
+            </div>
+          {% endfor %}
+        </div>
+      </div>
+
+      <div class="chart">
+        <h2>Time by application</h2>
+        {% if applications %}
+          <div class="apps">
+            {% for app in applications %}
+              <div class="app">
+                <div class="name">{{ app.label }}</div>
+                <div class="track"><div class="fill" style="width: {{ app.width }}%"></div></div>
+                <div class="mins">{{ app.minutes }}m</div>
+              </div>
+            {% endfor %}
+          </div>
+          {# Observation, not a verdict. These are the intervals the agent
+             reported; nothing here says what the time was worth. #}
+          <p class="quiet note">Reported by the agent. Idle, locked and paused time is
+            included and named, so the figures add up to the day rather than to a
+            flattering part of it.</p>
+        {% else %}
+          <p class="quiet">No activity reported for this day.</p>
+        {% endif %}
+      </div>
+    </section>
+  {% endif %}
+
   <nav class="daynav">
     <a href="{% url 'review:device-day-on' device.id previous_day|date:'Y-m-d' %}">&larr; previous day</a>
     {% if next_day %}

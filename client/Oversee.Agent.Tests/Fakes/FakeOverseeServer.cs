@@ -50,17 +50,17 @@ internal sealed class FakeOverseeServer : IOverseeServer
     public DeviceDescription? MachineDescribed { get; private set; }
 
     /// <summary>The code the agent offered.</summary>
-    public string? CodeOffered { get; private set; }
+    public string? KeyOffered { get; private set; }
 
     /// <summary>Acknowledgements the server recorded, by digest.</summary>
     public List<(string Sha256, DateTimeOffset At)> Consents { get; } = [];
 
     public Task<EnrolmentResult> EnrolAsync(
-        string enrollmentCode,
+        string enrollmentKey,
         DeviceDescription device,
         CancellationToken cancellationToken)
     {
-        CodeOffered = enrollmentCode;
+        KeyOffered = enrollmentKey;
         MachineDescribed = device;
 
         if (EnrolmentRefusal is not null)

@@ -79,7 +79,7 @@ public sealed class DeviceEnroller
     /// </returns>
     public async Task<EnrolmentOutcome> EnrolAsync(
         string serverBaseUrl,
-        string enrolmentCode,
+        string enrolmentKey,
         CancellationToken cancellationToken)
     {
         // Refused before the code is spent. A code works once, so sending it
@@ -99,7 +99,7 @@ public sealed class DeviceEnroller
         try
         {
             result = await _serverFor(address)
-                .EnrolAsync(enrolmentCode, MachineDescription.Of(_screen), cancellationToken)
+                .EnrolAsync(enrolmentKey, MachineDescription.Of(_screen), cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (ServerRefusedException refusal)

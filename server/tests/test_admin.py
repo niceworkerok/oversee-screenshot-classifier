@@ -8,8 +8,6 @@ must never become a second, unaudited way to look at a screenshot.
 
 from __future__ import annotations
 
-import re
-
 import pytest
 from django.contrib.auth.models import User
 from django.test import Client
@@ -18,8 +16,7 @@ from django.urls import reverse
 from apps.accounts.models import Role
 from apps.accounts.services import create_profile, is_admin
 from apps.audit.models import AuditEvent
-from apps.devices.models import Device, DeviceCredential, DeviceStatus, EnrollmentToken
-from apps.devices.services import hash_token, issue_enrollment_token
+from apps.devices.models import Device, DeviceCredential, DeviceStatus
 from apps.org.models import CapturePolicy, Organization
 from apps.org.services import create_policy
 
@@ -57,7 +54,6 @@ class TestAdministratorCanRunTheSystem:
             "admin:org_organization_changelist",
             "admin:org_capturepolicy_changelist",
             "admin:devices_device_changelist",
-            "admin:devices_enrollmenttoken_changelist",
             "admin:accounts_userprofile_changelist",
             "admin:audit_auditevent_changelist",
         ],
@@ -125,61 +121,6 @@ class TestAdministratorCanRunTheSystem:
         created = CapturePolicy.objects.filter(organization=organization).order_by("-version")
         assert created.first() is not None
         assert created.first().version >= 1  # type: ignore[union-attr]
-
-
-class TestEnrolmentCodeIsShownOnce:
-    def test_creating_a_token_shows_the_code_and_stores_only_a_digest(
-        self, admin_client_logged_in: Client, organization: Organization, policy: CapturePolicy
-    ) -> None:
-        response = admin_client_logged_in.post(
-            reverse("admin:devices_enrollmenttoken_add"),
-            {
-                "organization": organization.pk,
-                "policy": policy.pk,
-                "note": "Dana's laptop",
-                "lifetime_hours": 48,
-            },
-            follow=True,
-        )
-
-        body = response.content.decode()
-        match = re.search(r"Enrolment code: ([A-Z0-9-]{20,})", body)
-        assert match, f"no code in the response: {body[:400]}"
-
-        plaintext = match.group(1)
-        token = EnrollmentToken.objects.get(organization=organization)
-        assert token.token_hash == hash_token(plaintext)
-        assert plaintext not in str(token.__dict__)
-
-    def test_the_code_is_not_shown_again_on_the_change_page(
-        self, admin_client_logged_in: Client, organization: Organization, policy: CapturePolicy
-    ) -> None:
-        """Only a digest is kept, so there is nothing left to show."""
-        issued = issue_enrollment_token(organization, policy)
-
-        response = admin_client_logged_in.get(
-            reverse("admin:devices_enrollmenttoken_change", args=[issued.token.pk])
-        )
-
-        assert issued.plaintext not in response.content.decode()
-
-    def test_issuing_is_attributed_to_the_administrator(
-        self, admin_client_logged_in: Client, organization: Organization, policy: CapturePolicy
-    ) -> None:
-        admin_client_logged_in.post(
-            reverse("admin:devices_enrollmenttoken_add"),
-            {
-                "organization": organization.pk,
-                "policy": policy.pk,
-                "note": "",
-                "lifetime_hours": 24,
-            },
-            follow=True,
-        )
-
-        event = AuditEvent.objects.filter(action="enrollment_token.issued").first()
-        assert event is not None
-        assert "morgan" in event.actor_label
 
 
 class TestDeviceActions:

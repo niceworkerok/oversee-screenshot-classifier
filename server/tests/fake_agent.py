@@ -115,7 +115,7 @@ class FakeAgent:
     what the milestone acceptance test uses.
     """
 
-    enrollment_code: str
+    enrollment_key: str
     hostname: str = "WS-FAKE-01"
     agent_version: str = "0.1.0"
     device_timezone: str = "Europe/London"
@@ -164,7 +164,7 @@ class FakeAgent:
         response = self.transport.post(
             reverse("agent:enroll"),
             {
-                "enrollment_code": self.enrollment_code,
+                "enrollment_key": self.enrollment_key,
                 "hostname": self.hostname,
                 "machine_fingerprint": self.machine_fingerprint,
                 "os_version": "Windows 11 24H2",

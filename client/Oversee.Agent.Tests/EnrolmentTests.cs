@@ -10,14 +10,13 @@ using Oversee.Core.Upload;
 namespace Oversee.Agent.Tests;
 
 /// <summary>
-/// What happens when a workstation redeems an enrolment code.
+/// What happens when a workstation joins with the organisation's enrolment key.
 /// </summary>
 /// <remarks>
-/// The enrolment code is single-use, which is what makes these cases matter
-/// more than their size suggests. Every path that spends the code without
-/// leaving the machine able to connect costs somebody a trip back to their
-/// administrator, so each one has to end either enrolled or with a message
-/// saying which of those two things to do next.
+/// Nobody types the key: it comes from a configuration file beside the
+/// executable, so there is no "try again more carefully" ending any more. Each
+/// path has to finish either enrolled or with a sentence naming who can fix
+/// it, because the person sitting at the machine usually cannot.
 /// </remarks>
 public class EnrolmentTests
 {
@@ -57,7 +56,7 @@ public class EnrolmentTests
         server.EnrolmentReply = Issued(deviceId);
 
         var outcome = await enroller.EnrolAsync(
-            "https://oversee.example.com/", "ABCDE23456FGHJK789MNPQRST", CancellationToken.None);
+            "https://oversee.example.com/", "vRrWhchPO03tOzgpuORJqCh4gcvZSzkzubqfxWVd7zg", CancellationToken.None);
 
         Assert.True(outcome.Succeeded);
         Assert.Null(outcome.Code);
@@ -81,7 +80,7 @@ public class EnrolmentTests
         var (enroller, _, server, _) = Build();
         server.EnrolmentReply = Issued(Guid.NewGuid());
 
-        await enroller.EnrolAsync("https://oversee.example.com", "CODE", CancellationToken.None);
+        await enroller.EnrolAsync("https://oversee.example.com", "KEY", CancellationToken.None);
 
         var described = server.MachineDescribed;
         Assert.NotNull(described);
@@ -91,23 +90,23 @@ public class EnrolmentTests
         Assert.Equal(2, described.Displays.Count);
         Assert.NotEmpty(described.Hostname);
         Assert.NotEmpty(described.MachineFingerprint);
-        Assert.Equal("CODE", server.CodeOffered);
+        Assert.Equal("KEY", server.KeyOffered);
     }
 
     [Fact]
-    public async Task Refuses_plain_http_before_the_code_is_spent()
+    public async Task Refuses_plain_http_before_sending_the_key()
     {
         var (enroller, store, _, asked) = Build();
 
         var outcome = await enroller.EnrolAsync(
-            "http://oversee.example.com", "ABCDE23456FGHJK789MNPQRST", CancellationToken.None);
+            "http://oversee.example.com", "vRrWhchPO03tOzgpuORJqCh4gcvZSzkzubqfxWVd7zg", CancellationToken.None);
 
         Assert.False(outcome.Succeeded);
         Assert.Equal("tls_error", outcome.Code);
 
-        // The point of the check: no request was made at all, so the code is
-        // still good. Refusing after sending it would have cost the person
-        // their code as well as the attempt.
+        // The point of the check: no request was made at all, so the key was
+        // never put on the wire in clear. Refusing after sending it would have
+        // leaked the credential for every machine in the organisation.
         Assert.Empty(asked);
         Assert.Equal(0, store.SaveCount);
     }
@@ -119,18 +118,16 @@ public class EnrolmentTests
         server.EnrolmentReply = Issued(Guid.NewGuid());
 
         var outcome = await enroller.EnrolAsync(
-            "http://127.0.0.1:8000", "CODE", CancellationToken.None);
+            "http://127.0.0.1:8000", "KEY", CancellationToken.None);
 
         Assert.True(outcome.Succeeded);
         Assert.Equal("http://127.0.0.1:8000", store.Load()?.ServerBaseUrl);
     }
 
     [Theory]
-    [InlineData("enrollment_code_unknown")]
-    [InlineData("enrollment_code_expired")]
-    [InlineData("enrollment_code_used")]
-    [InlineData("device_already_enrolled")]
+    [InlineData("enrollment_key_invalid")]
     [InlineData("rate_limited")]
+    [InlineData("validation_error")]
     public async Task Passes_the_servers_reason_through_unchanged(string code)
     {
         var (enroller, store, server, _) = Build();
@@ -138,16 +135,16 @@ public class EnrolmentTests
             "refused", code, 400, RefusalResponse.AbandonItem);
 
         var outcome = await enroller.EnrolAsync(
-            "https://oversee.example.com", "CODE", CancellationToken.None);
+            "https://oversee.example.com", "KEY", CancellationToken.None);
 
         Assert.False(outcome.Succeeded);
         Assert.Equal(code, outcome.Code);
         Assert.Equal(0, store.SaveCount);
 
         // Each one reaches a different sentence. That is the whole reason the
-        // code is carried rather than collapsed into "enrolment failed": the
-        // difference between retyping the code and asking for a new one is the
-        // only thing the person can act on.
+        // code is carried rather than collapsed into "enrolment failed": "wait
+        // and it will retry" and "fetch your administrator" are different
+        // instructions, and only one of them is worth sitting through.
         Assert.NotEmpty(EnrolmentMessages.For(outcome.Code).Message);
     }
 
@@ -159,47 +156,20 @@ public class EnrolmentTests
         store.SaveFailure = new CredentialStoreException("the disk is full");
 
         var outcome = await enroller.EnrolAsync(
-            "https://oversee.example.com", "CODE", CancellationToken.None);
+            "https://oversee.example.com", "KEY", CancellationToken.None);
 
         Assert.False(outcome.Succeeded);
         Assert.Equal("local_storage_failed", outcome.Code);
 
         // The worst outcome of the lot, and the reason it gets its own code.
-        // The server has enrolled this machine and spent the code, so the
-        // obvious next action — retyping it — will be refused as already used.
-        // The person has to be told to go back to their administrator.
+        // The server has a device row for this machine but the machine cannot
+        // prove it owns it, and no amount of restarting will produce the token
+        // that was lost. The person has to be told to go back to their
+        // administrator.
         var message = EnrolmentMessages.For(outcome.Code);
         Assert.False(message.CanRetry);
-        Assert.Contains("new code", message.Message, StringComparison.Ordinal);
+        Assert.Contains("set it up again", message.Message, StringComparison.Ordinal);
     }
-
-    [Fact]
-    public void Tells_the_person_the_shape_of_code_the_server_actually_issues()
-    {
-        // This said "five groups of five" while the server issues four groups
-        // of five, found by reading a real code off a real enrolment screen.
-        // Harmless-looking, but it is the first sentence somebody reads on
-        // their first day, and it would have had them counting the wrong
-        // number of groups and wondering what they had lost.
-        var real = "5AS2M-NB75C-BVG2R-ENP57";
-
-        Assert.True(
-            EnrolmentMessages.LooksWellFormed(real),
-            "a code of the shape the server issues was rejected as malformed");
-
-        var groups = real.Split('-');
-        Assert.Contains(
-            $"{Spelled(groups.Length)} groups of {Spelled(groups[0].Length)}",
-            EnrolmentMessages.Instructions,
-            StringComparison.Ordinal);
-    }
-
-    private static string Spelled(int number) => number switch
-    {
-        4 => "four",
-        5 => "five",
-        _ => number.ToString(System.Globalization.CultureInfo.InvariantCulture),
-    };
 
     [Fact]
     public void Reports_no_server_before_the_first_enrolment()

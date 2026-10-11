@@ -8,18 +8,15 @@ first, and a model registered here would be a second, unaudited way to see one
 
 from __future__ import annotations
 
-from datetime import timedelta
 from typing import Any, ClassVar
 
-from django import forms
 from django.contrib import admin, messages
 from django.http import HttpRequest
 
 from apps.accounts.services import profile_of
-from apps.devices.models import Device, DeviceCredential, EnrollmentToken, Heartbeat
+from apps.devices.models import Device, DeviceCredential, Heartbeat
 from apps.devices.services import (
     decommission_device,
-    issue_enrollment_token,
     revoke_device,
 )
 
@@ -88,79 +85,6 @@ class DeviceAdmin(admin.ModelAdmin):
         self.message_user(
             request, f"Marked {queryset.count()} device(s) decommissioned.", messages.SUCCESS
         )
-
-
-class EnrollmentTokenForm(forms.ModelForm):
-    """Create a token by choosing who it is for and how long it lasts.
-
-    The code itself is not a field: it is generated on save and shown once.
-    """
-
-    lifetime_hours = forms.IntegerField(
-        min_value=1,
-        max_value=720,
-        initial=48,
-        help_text="How long the code stays usable. Shorter is safer.",
-    )
-
-    class Meta:
-        model = EnrollmentToken
-        fields: ClassVar[tuple[str, ...]] = ("organization", "policy", "note")
-
-
-@admin.register(EnrollmentToken)
-class EnrollmentTokenAdmin(admin.ModelAdmin):
-    list_display = ("organization", "policy", "state", "note", "created_at", "expires_at")
-    list_filter = ("organization",)
-    readonly_fields = (
-        "token_hash",
-        "created_at",
-        "created_by",
-        "expires_at",
-        "consumed_at",
-        "consumed_by_device",
-    )
-
-    def get_form(
-        self, request: HttpRequest, obj: Any = None, change: bool = False, **kwargs: Any
-    ) -> Any:
-        if obj is None:
-            kwargs["form"] = EnrollmentTokenForm
-        return super().get_form(request, obj, change=change, **kwargs)
-
-    def save_model(
-        self, request: HttpRequest, obj: EnrollmentToken, form: Any, change: bool
-    ) -> None:
-        if change:
-            super().save_model(request, obj, form, change)
-            return
-
-        # Created through the service so the code is generated, hashed and
-        # audited in one place rather than duplicated here.
-        issued = issue_enrollment_token(
-            obj.organization,
-            obj.policy,
-            created_by=profile_of(request.user),
-            note=obj.note,
-            lifetime=timedelta(hours=form.cleaned_data["lifetime_hours"]),
-        )
-        # Point the admin's redirect and change-log entry at the row the
-        # service created.
-        obj.pk = issued.token.pk
-        obj.token_hash = issued.token.token_hash
-        obj.expires_at = issued.token.expires_at
-        setattr(request, ISSUED_TOKEN_ATTR, issued.plaintext)
-
-    def response_add(self, request: HttpRequest, obj: Any, post_url_continue: Any = None) -> Any:
-        plaintext = getattr(request, ISSUED_TOKEN_ATTR, None)
-        if plaintext:
-            self.message_user(
-                request,
-                f"Enrolment code: {plaintext} — copy it now. "
-                "Only a digest is stored, so this cannot be shown again.",
-                messages.WARNING,
-            )
-        return super().response_add(request, obj, post_url_continue)
 
 
 @admin.register(DeviceCredential)

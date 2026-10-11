@@ -9,10 +9,7 @@ is recorded, because a run of failures is what a brute-force attempt looks like
 
 from __future__ import annotations
 
-import hashlib
-import secrets
-from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import datetime
 from typing import Any
 
 import structlog
@@ -22,17 +19,15 @@ from django.utils import timezone
 from apps.audit.models import AuditEvent
 from apps.captures.services import discard_live_frame
 from apps.devices.models import (
-    ENROLLMENT_TOKEN_LIFETIME,
     SUSPICIOUS_CLOCK_OFFSET_MS,
     ConsentRecord,
     Device,
     DeviceCredential,
     DeviceStatus,
-    EnrollmentToken,
     Heartbeat,
 )
 from apps.org.models import CapturePolicy, Organization
-from apps.org.services import NoActivePolicyError, active_policy_for
+from apps.org.services import NoActivePolicyError, active_policy_for, hash_enrollment_key
 
 logger = structlog.get_logger("oversee.devices")
 
@@ -49,132 +44,33 @@ TOKEN_SEPARATOR = "-"  # noqa: S105
 
 
 class EnrollmentError(Exception):
-    """Base class, so a caller can catch every enrolment refusal at once."""
+    """Base class for a refused enrolment."""
 
 
-class TokenNotFoundError(EnrollmentError):
-    """No token matches. Either mistyped, or never existed."""
+class EnrollmentKeyInvalidError(EnrollmentError):
+    """No organization holds that key.
 
-
-class TokenExpiredError(EnrollmentError):
-    """The token was real but has lapsed."""
-
-
-class TokenAlreadyUsedError(EnrollmentError):
-    """The token has already enrolled a device.
-
-    Distinct from "not found" on purpose: an administrator needs to know
-    whether a token was used, since a token used by someone else is a
-    different problem from a typo.
+    One reason, not four. The single-use codes this replaced could be unknown,
+    expired, already used, or for a machine already enrolled, and each needed
+    its own message because the person's next action differed. A shared key is
+    either right or wrong, and telling an unauthenticated caller which of
+    several ways it was wrong is an oracle for no benefit.
     """
-
-
-class DeviceAlreadyEnrolledError(EnrollmentError):
-    """This machine is already enrolled in this organization.
-
-    Re-enrolment is deliberately not implicit. Silently rebinding a known
-    machine to whatever policy a found token carries would be a way to change
-    monitoring rules without an administrator doing it.
-    """
-
-
-@dataclass(frozen=True)
-class IssuedToken:
-    """A newly created token and its one and only plaintext.
-
-    The plaintext exists only in this object. It is never stored and cannot be
-    recovered, so a caller that loses it has to issue another token.
-    """
-
-    plaintext: str
-    token: EnrollmentToken
-
-
-def generate_token_plaintext() -> str:
-    """A grouped, unambiguous random code."""
-    groups = [
-        "".join(secrets.choice(TOKEN_ALPHABET) for _ in range(TOKEN_GROUP_LENGTH))
-        for _ in range(TOKEN_GROUPS)
-    ]
-    return TOKEN_SEPARATOR.join(groups)
-
-
-def normalize_token(plaintext: str) -> str:
-    """Reduce a typed code to its canonical form.
-
-    Separators and case are cosmetic, so someone may type the code without the
-    dashes or in lower case and still enrol.
-    """
-    return "".join(character for character in plaintext.upper() if character in TOKEN_ALPHABET)
-
-
-def hash_token(plaintext: str) -> str:
-    """The digest stored in place of a token.
-
-    A plain SHA-256 with no salt, which would be wrong for a password but is
-    right here: the token is nearly 100 bits of randomness, so there is no
-    dictionary to attack and nothing for a salt to defend against. Unsalted
-    also means the digest can be looked up directly, which is what makes
-    redemption a single indexed query.
-    """
-    return hashlib.sha256(normalize_token(plaintext).encode("utf-8")).hexdigest()
-
-
-@transaction.atomic
-def issue_enrollment_token(
-    organization: Organization,
-    policy: CapturePolicy,
-    *,
-    created_by: Any | None = None,
-    note: str = "",
-    lifetime: timedelta = ENROLLMENT_TOKEN_LIFETIME,
-) -> IssuedToken:
-    """Create a token and return its plaintext for display, once."""
-    plaintext = generate_token_plaintext()
-    token = EnrollmentToken.objects.create(
-        organization=organization,
-        policy=policy,
-        created_by=created_by,
-        note=note,
-        token_hash=hash_token(plaintext),
-        expires_at=timezone.now() + lifetime,
-    )
-
-    AuditEvent.objects.record(
-        "enrollment_token.issued",
-        target=token,
-        detail={
-            "organization": organization.slug,
-            "policy_version": policy.version,
-            "note": note,
-            "expires_at": token.expires_at.isoformat(),
-        },
-    )
-    logger.info(
-        "enrollment_token_issued",
-        organization=organization.slug,
-        policy_version=policy.version,
-    )
-    return IssuedToken(plaintext=plaintext, token=token)
 
 
 def _record_failure(reason: str, **detail: Any) -> None:
     """Log a refused enrolment.
 
-    Recorded even though no device exists yet: a sequence of these is what an
-    attempt to guess a token looks like, and without them it would leave no
-    trace at all.
+    Recorded even though no device exists to attach it to: a burst of refused
+    enrolments is the shape an attempt to guess the key would take, and it has
+    to be visible afterwards.
     """
-    AuditEvent.objects.record(
-        "enrollment.failed",
-        target_type=EnrollmentToken._meta.label,
-        detail={"reason": reason, **detail},
-    )
+    AuditEvent.objects.record("enrollment.failed", detail={"reason": reason, **detail})
     logger.warning("enrollment_failed", reason=reason, **detail)
 
 
-def consume_token(
-    plaintext: str,
+def enrol_device(
+    key: str,
     *,
     hostname: str,
     machine_fingerprint: str,
@@ -185,54 +81,57 @@ def consume_token(
     display_topology: list[dict[str, Any]] | None = None,
     device_timezone: str = "UTC",
 ) -> Device:
-    """Redeem a token and create the device it enrols.
+    """Enrol a workstation against an organization's shared key.
 
-    The device takes the policy the token carried, not whichever version is
-    active now. A token is a promise about the rules a machine will be
-    monitored under, and that promise should not change between an
-    administrator issuing it and someone typing it in.
+    The key replaced single-use codes on 2026-10-10 so that installing the
+    agent involves no typing: an administrator puts it in the configuration
+    file beside the executable once, and the person at the machine sees only
+    the monitoring notice. What is given up is per-machine authorisation — the
+    key admits any machine that holds it until it is rotated. `specs/plan.md`
+    F1a records the decision.
 
-    Only the device creation and the token claim are in a transaction, not the
-    checks above them. Wrapping the whole function would roll back the audit
-    row for a refused attempt along with everything else, and a failed
-    enrolment that leaves no trace is the opposite of what the record is for.
+    A machine that is already enrolled is re-enrolled rather than refused. Its
+    row, its history and its policy stay; it is issued a fresh token. The
+    alternative made the common case — an agent reinstalled, or its local
+    credentials cleared — need an administrator to delete the device first,
+    for no gain: the machine is the same machine, and its fingerprint says so.
     """
-    token = (
-        EnrollmentToken.objects.select_related("organization", "policy")
-        .filter(token_hash=hash_token(plaintext))
+    organization = (
+        Organization.objects.filter(enrollment_key_hash=hash_enrollment_key(key))
+        .exclude(enrollment_key_hash="")
         .first()
     )
-    if token is None:
-        _record_failure("token_not_found", fingerprint=machine_fingerprint)
-        raise TokenNotFoundError("That enrolment code is not recognised.")
+    if organization is None:
+        _record_failure("enrollment_key_invalid", fingerprint=machine_fingerprint)
+        raise EnrollmentKeyInvalidError(
+            "That enrolment key is not recognised. Check oversee.config.json."
+        )
 
-    if token.is_consumed:
-        _record_failure("token_already_used", token_id=token.pk)
-        raise TokenAlreadyUsedError("That enrolment code has already been used.")
+    policy = active_policy_for(organization)
 
-    if token.is_expired:
-        _record_failure("token_expired", token_id=token.pk)
-        raise TokenExpiredError("That enrolment code has expired. Ask for a new one.")
-
-    already_enrolled = Device.objects.filter(
-        organization=token.organization, machine_fingerprint=machine_fingerprint
+    existing = Device.objects.filter(
+        organization=organization, machine_fingerprint=machine_fingerprint
     ).first()
-    if already_enrolled is not None:
-        _record_failure(
-            "device_already_enrolled",
-            token_id=token.pk,
-            device_id=str(already_enrolled.pk),
-        )
-        raise DeviceAlreadyEnrolledError(
-            f"{already_enrolled.hostname} is already enrolled. Remove the existing "
-            "device first if this machine is being re-enrolled."
-        )
 
-    try:
-        with transaction.atomic():
+    with transaction.atomic():
+        if existing is not None:
+            device = existing
+            device.hostname = hostname
+            device.os_version = os_version
+            device.agent_version = agent_version
+            device.os_username = os_username
+            device.os_user_sid = os_user_sid
+            device.display_topology = display_topology or []
+            device.device_timezone = device_timezone
+            # Back to awaiting consent. A machine being set up again has to
+            # show its notice again — the person in front of it may not be the
+            # person who accepted last time (constitution P1).
+            device.status = DeviceStatus.PENDING_CONSENT
+            device.save()
+        else:
             device = Device.objects.create(
-                organization=token.organization,
-                policy=token.policy,
+                organization=organization,
+                policy=policy,
                 hostname=hostname,
                 machine_fingerprint=machine_fingerprint,
                 os_version=os_version,
@@ -246,41 +145,23 @@ def consume_token(
                 status=DeviceStatus.PENDING_CONSENT,
             )
 
-            # A conditional update rather than a row lock: SQLite does not take
-            # one, and this behaves the same on every backend. If another
-            # request redeemed the token first, nothing is updated and the
-            # device just created is rolled back with the block.
-            claimed = EnrollmentToken.objects.filter(pk=token.pk, consumed_at__isnull=True).update(
-                consumed_at=timezone.now(), consumed_by_device=device
-            )
-            if claimed == 0:
-                # Raised inside the block on purpose: that is what rolls the
-                # new device back. TRY301 would have it extracted, which would
-                # lose the rollback.
-                raise TokenAlreadyUsedError(  # noqa: TRY301
-                    "That enrolment code has already been used."
-                )
+        AuditEvent.objects.record(
+            "device.enrolled",
+            target=device,
+            detail={
+                "organization": organization.slug,
+                "hostname": hostname,
+                "policy_version": device.policy.version,
+                "agent_version": agent_version,
+                "re_enrolled": existing is not None,
+            },
+        )
 
-            AuditEvent.objects.record(
-                "device.enrolled",
-                target=device,
-                detail={
-                    "organization": token.organization.slug,
-                    "hostname": hostname,
-                    "policy_version": token.policy.version,
-                    "agent_version": agent_version,
-                    "note": token.note,
-                },
-            )
-    except TokenAlreadyUsedError:
-        # Recorded after the rollback, or the row would be discarded with it.
-        _record_failure("token_already_used", token_id=token.pk)
-        raise
     logger.info(
         "device_enrolled",
         device_id=str(device.pk),
-        organization=token.organization.slug,
-        policy_version=token.policy.version,
+        organization=organization.slug,
+        re_enrolled=existing is not None,
     )
     return device
 

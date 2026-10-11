@@ -219,10 +219,9 @@ public class TransparencyTextTests
     public class EnrolmentRefusals
     {
         [Theory]
-        [InlineData("enrollment_code_unknown", true)]
-        [InlineData("enrollment_code_expired", false)]
-        [InlineData("enrollment_code_used", false)]
-        [InlineData("device_already_enrolled", false)]
+        [InlineData("enrollment_key_invalid", false)]
+        [InlineData("validation_error", false)]
+        [InlineData("local_storage_failed", false)]
         [InlineData("rate_limited", true)]
         [InlineData("unreachable", true)]
         public void Each_refusal_says_whether_trying_again_could_help(string code, bool canRetry)
@@ -235,29 +234,15 @@ public class TransparencyTextTests
         }
 
         [Fact]
-        public void A_mistyped_code_suggests_the_characters_people_confuse()
+        public void A_bad_key_sends_them_to_their_administrator()
         {
-            var message = EnrolmentMessages.For("enrollment_code_unknown").Message;
-
-            Assert.Contains("typo", message, StringComparison.Ordinal);
-        }
-
-        [Fact]
-        public void An_expired_code_sends_them_to_their_administrator()
-        {
-            var message = EnrolmentMessages.For("enrollment_code_expired").Message;
+            // There is nothing the person at the machine can do about a key
+            // in a file somebody else wrote, and a message implying otherwise
+            // wastes their morning.
+            var message = EnrolmentMessages.For("enrollment_key_invalid").Message;
 
             Assert.Contains("administrator", message, StringComparison.Ordinal);
-        }
-
-        [Fact]
-        public void A_used_code_explains_that_codes_work_once()
-        {
-            // Otherwise somebody who shared a code with a colleague has no idea
-            // why theirs stopped working.
-            var message = EnrolmentMessages.For("enrollment_code_used").Message;
-
-            Assert.Contains("once", message, StringComparison.Ordinal);
+            Assert.False(EnrolmentMessages.For("enrollment_key_invalid").CanRetry);
         }
 
         [Fact]
@@ -279,7 +264,6 @@ public class TransparencyTextTests
             var refusal = EnrolmentMessages.For("something_invented_later");
 
             Assert.NotEmpty(refusal.Message);
-            Assert.True(refusal.CanRetry);
         }
 
         [Fact]
@@ -310,91 +294,6 @@ public class TransparencyTextTests
                 Assert.EndsWith(".", message.TrimEnd(), StringComparison.Ordinal);
             }
         }
-
-        [Fact]
-        public void The_instructions_say_monitoring_has_not_started()
-        {
-            // Somebody typing a code should know that accepting the notice is
-            // still ahead of them, not behind.
-            Assert.Contains(
-                "does not start",
-                EnrolmentMessages.Instructions,
-                StringComparison.Ordinal);
-        }
     }
 
-    public class CheckingACodeBeforeSendingIt
-    {
-        [Fact]
-        public void The_alphabet_matches_the_server()
-        {
-            // Pinned deliberately. The server generates codes from exactly this
-            // set, and a client set that disagreed would reject valid codes
-            // before they were ever sent. Changing either side has to be a
-            // visible edit in both.
-            Assert.Equal("ABCDEFGHJKMNPQRSTUVWXYZ23456789", EnrolmentMessages.Alphabet);
-        }
-
-        [Fact]
-        public void The_confusable_characters_are_excluded()
-        {
-            // A code read aloud across a desk is where I, L, O, 0 and 1 cause
-            // trouble.
-            foreach (var character in "ILO01")
-            {
-                Assert.DoesNotContain(character, EnrolmentMessages.Alphabet);
-            }
-        }
-
-        [Fact]
-        public void A_well_formed_code_is_accepted()
-        {
-            Assert.True(EnrolmentMessages.LooksWellFormed("TKGJB-AXHPZ-VZD4X-BSJM7"));
-        }
-
-        [Fact]
-        public void A_code_typed_without_dashes_is_accepted()
-        {
-            // Normalisation discards separators, exactly as the server's does,
-            // so checking the grouping would reject a valid way of typing it.
-            Assert.True(EnrolmentMessages.LooksWellFormed("TKGJBAXHPZVZD4XBSJM7"));
-        }
-
-        [Fact]
-        public void A_code_pasted_with_stray_spaces_is_accepted()
-        {
-            Assert.True(EnrolmentMessages.LooksWellFormed(" TKGJB AXHPZ VZD4X BSJM7 "));
-        }
-
-        [Fact]
-        public void Lower_case_is_accepted()
-        {
-            Assert.True(EnrolmentMessages.LooksWellFormed("tkgjb-axhpz-vzd4x-bsjm7"));
-        }
-
-        [Fact]
-        public void A_short_code_is_refused_without_a_round_trip()
-        {
-            // An instant answer instead of a request and a place in the
-            // rate-limit counter.
-            Assert.False(EnrolmentMessages.LooksWellFormed("TKGJB-AXHPZ"));
-        }
-
-        [Theory]
-        [InlineData(null)]
-        [InlineData("")]
-        [InlineData("   ")]
-        public void Nothing_is_not_a_code(string? code)
-        {
-            Assert.False(EnrolmentMessages.LooksWellFormed(code));
-        }
-
-        [Fact]
-        public void The_check_says_nothing_about_whether_the_code_is_real()
-        {
-            // Shape only. The server stays the only authority, and a
-            // well-formed invention must still be sent and refused there.
-            Assert.True(EnrolmentMessages.LooksWellFormed("AAAAA-BBBBB-CCCCC-DDDDD"));
-        }
-    }
 }

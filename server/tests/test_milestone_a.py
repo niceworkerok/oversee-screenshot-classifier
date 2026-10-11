@@ -27,9 +27,8 @@ from apps.activity.services import observed_duration, unobserved_duration
 from apps.captures.models import CaptureGroup, LiveFrame, Screenshot
 from apps.common.blobstore import get_blob_store
 from apps.devices.models import Device, DeviceStatus, Heartbeat
-from apps.devices.services import issue_enrollment_token
 from apps.org.models import Organization
-from apps.org.services import create_policy
+from apps.org.services import create_policy, set_enrollment_key
 
 DISCLOSURE = (
     "This workstation is monitored. Screenshots are captured periodically and "
@@ -50,16 +49,16 @@ def organization() -> Organization:
 
 
 @pytest.fixture
-def enrollment_code(organization: Organization) -> str:
-    policy = create_policy(
+def enrollment_key(organization: Organization) -> str:
+    create_policy(
         organization, disclosure_text=DISCLOSURE, capture_interval_seconds=60, activate=True
     )
-    return issue_enrollment_token(organization, policy, note="harness").plaintext
+    return set_enrollment_key(organization)
 
 
 @pytest.fixture
-def agent(enrollment_code: str) -> FakeAgent:
-    return FakeAgent(enrollment_code=enrollment_code, hostname="DEV-LAPTOP-01")
+def agent(enrollment_key: str) -> FakeAgent:
+    return FakeAgent(enrollment_key=enrollment_key, hostname="DEV-LAPTOP-01")
 
 
 class TestTheAcceptanceCriterion:
@@ -255,8 +254,8 @@ class TestTheHarnessItself:
             agent.enroll()
             agent.capture()
 
-    def test_accepting_a_disclosure_it_never_fetched_is_refused(self, enrollment_code: str) -> None:
-        fresh = FakeAgent(enrollment_code=enrollment_code)
+    def test_accepting_a_disclosure_it_never_fetched_is_refused(self, enrollment_key: str) -> None:
+        fresh = FakeAgent(enrollment_key=enrollment_key)
 
         with pytest.raises(AgentRefusedError, match="Fetch the policy"):
             fresh.accept_disclosure()
@@ -277,11 +276,13 @@ class TestTheHarnessItself:
     def test_two_harnesses_are_two_devices(self, organization: Organization) -> None:
         """Each derives its own machine fingerprint, so a test can run a small
         fleet."""
-        policy = create_policy(organization, disclosure_text=DISCLOSURE, activate=True)
+        create_policy(organization, disclosure_text=DISCLOSURE, activate=True)
+        key = set_enrollment_key(organization)
 
+        # One key, three machines. That is the point of a shared key: a fleet
+        # is the same folder copied, not three trips to an administrator.
         for index in range(3):
-            code = issue_enrollment_token(organization, policy).plaintext
-            FakeAgent(enrollment_code=code, hostname=f"WS-{index:04d}").run_full_cycle()
+            FakeAgent(enrollment_key=key, hostname=f"WS-{index:04d}").run_full_cycle()
 
         assert Device.objects.count() == 3
         assert Screenshot.objects.count() == 6
@@ -309,11 +310,11 @@ class TestTheHarnessItself:
         assert not [name for name in imported if name.startswith("apps.")]
 
     def test_the_harness_holds_no_privileged_knowledge(self) -> None:
-        """It is handed an enrolment code, exactly as a real agent is, and
+        """It is handed an enrolment key, exactly as a real agent is, and
         learns the rest from responses."""
         fields = set(FakeAgent.__dataclass_fields__)
 
-        assert "enrollment_code" in fields
+        assert "enrollment_key" in fields
         assert not {"organization", "policy_object", "device"} & fields
 
 
@@ -321,11 +322,11 @@ class TestAFleet:
     def test_several_agents_do_not_see_each_other(self, organization: Organization) -> None:
         """Each device's data is its own, and the device comes from the token
         rather than from anything in a request body (FR-S2)."""
-        policy = create_policy(organization, disclosure_text=DISCLOSURE, activate=True)
+        create_policy(organization, disclosure_text=DISCLOSURE, activate=True)
+        key = set_enrollment_key(organization)
         agents = []
         for index in range(3):
-            code = issue_enrollment_token(organization, policy).plaintext
-            harness = FakeAgent(enrollment_code=code, hostname=f"WS-{index:04d}")
+            harness = FakeAgent(enrollment_key=key, hostname=f"WS-{index:04d}")
             harness.run_full_cycle()
             agents.append(harness)
 
@@ -337,15 +338,10 @@ class TestAFleet:
     def test_one_agent_cannot_claim_another_s_capture_moment(
         self, organization: Organization
     ) -> None:
-        policy = create_policy(organization, disclosure_text=DISCLOSURE, activate=True)
-        first = FakeAgent(
-            enrollment_code=issue_enrollment_token(organization, policy).plaintext,
-            hostname="WS-0001",
-        )
-        second = FakeAgent(
-            enrollment_code=issue_enrollment_token(organization, policy).plaintext,
-            hostname="WS-0002",
-        )
+        create_policy(organization, disclosure_text=DISCLOSURE, activate=True)
+        key = set_enrollment_key(organization)
+        first = FakeAgent(enrollment_key=key, hostname="WS-0001")
+        second = FakeAgent(enrollment_key=key, hostname="WS-0002")
         first.run_full_cycle()
         second.enroll()
         second.fetch_policy()

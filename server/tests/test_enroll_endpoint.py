@@ -7,7 +7,6 @@ from a code that has lapsed from one somebody else already used.
 
 from __future__ import annotations
 
-from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -17,9 +16,8 @@ from rest_framework.test import APIClient
 
 from apps.common.errors import ErrorCode
 from apps.devices.models import Device, DeviceStatus
-from apps.devices.services import issue_enrollment_token
 from apps.org.models import CapturePolicy, Organization
-from apps.org.services import clone_to_new_version, create_policy
+from apps.org.services import clone_to_new_version, create_policy, set_enrollment_key
 
 DISCLOSURE = "This workstation is monitored. Screenshots are captured every few minutes."
 
@@ -49,7 +47,7 @@ def client() -> APIClient:
 
 def payload(code: str, **overrides: Any) -> dict[str, Any]:
     body: dict[str, Any] = {
-        "enrollment_code": code,
+        "enrollment_key": code,
         "hostname": "WS-0001",
         "machine_fingerprint": "fp-0001",
         "os_version": "Windows 11 24H2",
@@ -65,6 +63,18 @@ def payload(code: str, **overrides: Any) -> dict[str, Any]:
     return body
 
 
+class _Key:
+    """So the tests below still read `issued.plaintext`.
+
+    The shared key is a bare string where a single-use token was an object.
+    Wrapping it keeps thirty call sites unchanged and keeps the diff about
+    the behaviour rather than about punctuation.
+    """
+
+    def __init__(self, plaintext: str) -> None:
+        self.plaintext = plaintext
+
+
 def enrol(client: APIClient, code: str, **overrides: Any) -> Any:
     return client.post(reverse("agent:enroll"), payload(code, **overrides), format="json")
 
@@ -73,7 +83,7 @@ class TestSuccessfulEnrolment:
     def test_a_device_is_created(
         self, client: APIClient, organization: Organization, policy: CapturePolicy
     ) -> None:
-        issued = issue_enrollment_token(organization, policy)
+        issued = _Key(set_enrollment_key(organization))
 
         response = enrol(client, issued.plaintext)
 
@@ -83,7 +93,7 @@ class TestSuccessfulEnrolment:
     def test_the_device_token_is_returned(
         self, client: APIClient, organization: Organization, policy: CapturePolicy
     ) -> None:
-        issued = issue_enrollment_token(organization, policy)
+        issued = _Key(set_enrollment_key(organization))
 
         body = enrol(client, issued.plaintext).json()
 
@@ -97,7 +107,7 @@ class TestSuccessfulEnrolment:
         self, client: APIClient, organization: Organization, policy: CapturePolicy
     ) -> None:
         """Enrolling does not begin monitoring (specs/constitution.md P1)."""
-        issued = issue_enrollment_token(organization, policy)
+        issued = _Key(set_enrollment_key(organization))
 
         body = enrol(client, issued.plaintext).json()
 
@@ -107,7 +117,7 @@ class TestSuccessfulEnrolment:
         self, client: APIClient, organization: Organization, policy: CapturePolicy
     ) -> None:
         """The agent cannot show a notice it has not been given."""
-        issued = issue_enrollment_token(organization, policy)
+        issued = _Key(set_enrollment_key(organization))
 
         document = enrol(client, issued.plaintext).json()["policy"]
 
@@ -120,7 +130,7 @@ class TestSuccessfulEnrolment:
     ) -> None:
         """An agent holds no defaults of its own: one that invented a capture
         interval would be monitoring on terms nobody approved (FR-L1)."""
-        issued = issue_enrollment_token(organization, policy)
+        issued = _Key(set_enrollment_key(organization))
 
         document = enrol(client, issued.plaintext).json()["policy"]
 
@@ -132,7 +142,7 @@ class TestSuccessfulEnrolment:
     def test_the_reported_displays_are_stored(
         self, client: APIClient, organization: Organization, policy: CapturePolicy
     ) -> None:
-        issued = issue_enrollment_token(organization, policy)
+        issued = _Key(set_enrollment_key(organization))
 
         enrol(client, issued.plaintext)
 
@@ -140,73 +150,107 @@ class TestSuccessfulEnrolment:
         assert len(device.display_topology) == 2
         assert device.display_topology[0]["width"] == 2560
 
-    def test_the_device_takes_the_code_s_policy_not_the_newest(
+    def test_the_device_takes_whichever_policy_is_active(
         self, client: APIClient, organization: Organization, policy: CapturePolicy
     ) -> None:
-        """A code is a promise about the rules a machine will run under."""
-        issued = issue_enrollment_token(organization, policy)
-        clone_to_new_version(policy, capture_interval_seconds=30, activate=True)
+        """A single-use code carried a policy, so it was a promise about the
+        rules that machine would run under. A standing key carries nothing, so
+        a machine joins on whatever is in force when it joins — which is also
+        what happens to every device at the next policy poll anyway.
+        """
+        key = set_enrollment_key(organization)
+        newer = clone_to_new_version(policy, capture_interval_seconds=30, activate=True)
 
-        document = enrol(client, issued.plaintext).json()["policy"]
+        document = enrol(client, key).json()["policy"]
 
-        assert document["policy_version"] == policy.version
-
-    def test_the_code_works_without_dashes_or_capitals(
-        self, client: APIClient, organization: Organization, policy: CapturePolicy
-    ) -> None:
-        issued = issue_enrollment_token(organization, policy)
-
-        response = enrol(client, issued.plaintext.lower().replace("-", ""))
-
-        assert response.status_code == 200
+        assert document["policy_version"] == newer.version
 
 
-class TestEachRefusalIsDistinguishable:
-    def test_an_unknown_code(self, client: APIClient) -> None:
-        response = enrol(client, "ABCDE-FGHJK-MNPQR-STUVW")
+class TestRefusals:
+    """One refusal where there were four.
+
+    Single-use codes could be unknown, expired, already used, or for a machine
+    already enrolled, and each needed its own code because the person's next
+    action differed. A shared key is either right or wrong, and the only
+    action is for an administrator to fix a configuration file.
+    """
+
+    def test_an_unknown_key(self, client: APIClient) -> None:
+        response = enrol(client, "not-a-real-key")
 
         assert response.status_code == 400
-        assert response.json()["code"] == ErrorCode.ENROLLMENT_CODE_UNKNOWN.value
+        assert response.json()["code"] == ErrorCode.ENROLLMENT_KEY_INVALID.value
 
-    def test_an_expired_code(
+    def test_an_organization_with_no_key_set_admits_nobody(
         self, client: APIClient, organization: Organization, policy: CapturePolicy
     ) -> None:
-        issued = issue_enrollment_token(organization, policy, lifetime=timedelta(seconds=-1))
+        """The blank default must not match a blank key.
 
-        response = enrol(client, issued.plaintext)
+        An empty string hashed is still a hash, so a lookup that did not
+        exclude unset keys would let an agent sending nothing enrol.
+        """
+        response = enrol(client, "")
 
         assert response.status_code == 400
-        assert response.json()["code"] == ErrorCode.ENROLLMENT_CODE_EXPIRED.value
+        assert Device.objects.count() == 0
 
-    def test_a_code_already_used(
+    def test_a_rotated_key_stops_admitting_the_old_one(
         self, client: APIClient, organization: Organization, policy: CapturePolicy
     ) -> None:
-        issued = issue_enrollment_token(organization, policy)
-        enrol(client, issued.plaintext)
+        """Rotation is the only way to withdraw a key, so it has to work."""
+        old = set_enrollment_key(organization)
+        set_enrollment_key(organization)
 
-        response = enrol(client, issued.plaintext, machine_fingerprint="fp-0002")
+        response = enrol(client, old)
 
         assert response.status_code == 400
-        assert response.json()["code"] == ErrorCode.ENROLLMENT_CODE_USED.value
+        assert response.json()["code"] == ErrorCode.ENROLLMENT_KEY_INVALID.value
 
-    def test_a_machine_already_enrolled(
+
+class TestTheSameMachineTwice:
+    def test_a_known_machine_is_re_enrolled_rather_than_refused(
         self, client: APIClient, organization: Organization, policy: CapturePolicy
     ) -> None:
-        """A conflict with existing state rather than a bad request: the code
-        was fine, the machine is already known."""
-        first = issue_enrollment_token(organization, policy)
-        enrol(client, first.plaintext)
-        second = issue_enrollment_token(organization, policy)
+        """An agent reinstalled, or its local credentials cleared.
 
-        response = enrol(client, second.plaintext)
+        Refusing meant an administrator had to delete the device first, for no
+        gain: the fingerprint says it is the same machine, and its history
+        belongs to it.
+        """
+        key = set_enrollment_key(organization)
+        first = enrol(client, key).json()
 
-        assert response.status_code == 409
-        assert response.json()["code"] == ErrorCode.DEVICE_ALREADY_ENROLLED.value
+        second = enrol(client, key).json()
 
-    def test_the_four_codes_are_actually_different(self) -> None:
-        from apps.devices.views import ENROLLMENT_ERROR_CODES
+        assert second["device_id"] == first["device_id"]
+        assert Device.objects.count() == 1
 
-        assert len(set(ENROLLMENT_ERROR_CODES.values())) == 4
+    def test_re_enrolling_issues_a_new_token_and_kills_the_old_one(
+        self, client: APIClient, organization: Organization, policy: CapturePolicy
+    ) -> None:
+        key = set_enrollment_key(organization)
+        first = enrol(client, key).json()["device_token"]
+
+        second = enrol(client, key).json()["device_token"]
+
+        assert first != second
+
+        device = Device.objects.get()
+        live = device.credentials.filter(revoked_at__isnull=True)
+        assert live.count() == 1
+
+    def test_re_enrolling_asks_for_consent_again(
+        self, client: APIClient, organization: Organization, policy: CapturePolicy
+    ) -> None:
+        """The person in front of the machine may not be the person who
+        accepted last time (specs/constitution.md P1)."""
+        key = set_enrollment_key(organization)
+        enrol(client, key)
+        Device.objects.update(status=DeviceStatus.ACTIVE)
+
+        body = enrol(client, key).json()
+
+        assert body["device_status"] == DeviceStatus.PENDING_CONSENT
 
 
 class TestRequestValidation:
@@ -227,23 +271,12 @@ class TestRequestValidation:
         policy: CapturePolicy,
         bad: dict[str, Any],
     ) -> None:
-        issued = issue_enrollment_token(organization, policy)
+        issued = _Key(set_enrollment_key(organization))
 
         response = enrol(client, issued.plaintext, **bad)
 
         assert response.status_code == 400
         assert response.json()["code"] == ErrorCode.VALIDATION_ERROR.value
-
-    def test_a_malformed_request_does_not_consume_the_code(
-        self, client: APIClient, organization: Organization, policy: CapturePolicy
-    ) -> None:
-        """Otherwise a typo in the hostname would waste the code."""
-        issued = issue_enrollment_token(organization, policy)
-
-        enrol(client, issued.plaintext, hostname="")
-
-        issued.token.refresh_from_db()
-        assert issued.token.is_usable is True
 
     def test_the_missing_fields_are_named(
         self, client: APIClient, organization: Organization, policy: CapturePolicy
@@ -251,7 +284,7 @@ class TestRequestValidation:
         response = client.post(reverse("agent:enroll"), {}, format="json")
 
         fields = {entry["field"] for entry in response.json()["errors"]}
-        assert {"enrollment_code", "hostname", "machine_fingerprint"} <= fields
+        assert {"enrollment_key", "hostname", "machine_fingerprint"} <= fields
 
 
 class TestNoCredentialNeeded:
@@ -265,7 +298,7 @@ class TestNoCredentialNeeded:
         assert tuple(EnrollView.authentication_classes) == ()
         assert tuple(EnrollView.permission_classes) == ()
 
-        issued = issue_enrollment_token(organization, policy)
+        issued = _Key(set_enrollment_key(organization))
         assert enrol(client, issued.plaintext).status_code == 200
 
     def test_attempts_are_rate_limited(

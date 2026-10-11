@@ -8,7 +8,17 @@
     <!-- The server address, read from beside the executable at startup. Copied
          rather than compiled in, so an administrator can point a machine at a
          different server without a rebuild. -->
-    <None Update="oversee.config.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The real file is not in version control: it holds the enrolment key.
+         A fresh checkout gets the example under the name the agent looks for,
+         so the build works and the agent refuses to start with a clear
+         sentence about what to put in it rather than a missing-file error. -->
+    <None Include="oversee.config.json"
+          Condition="Exists('oversee.config.json')"
+          CopyToOutputDirectory="PreserveNewest" />
+    <None Include="oversee.config.example.json"
+          Condition="!Exists('oversee.config.json')"
+          Link="oversee.config.json"
+          CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
   <PropertyGroup>

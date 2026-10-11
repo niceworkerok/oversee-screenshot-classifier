@@ -591,6 +591,45 @@ full size, and find that view in the access log with your name and the time on i
 
 ---
 
+#### F1a · Install and run, nothing typed — and charts per device
+**Objective** Two things the owner asked for after using F1: the agent should need nothing typed
+at it, and a device's page should show shape as well as pictures.
+**Files** `server/apps/org/{models,services}.py` and its migration, `server/apps/devices/
+{models,services,admin}.py` and its migration, `server/apps/org/management/commands/setup.py`
+(new), `server/apps/review/{views.py,templates}`, `server/oversee/urls.py`,
+`client/Oversee.Core/Hosting/AgentConfiguration.cs`, `client/Oversee.Agent/App.xaml.cs`.
+**Depends on** F1.
+**Implementation** The per-device enrolment code is replaced by one shared key per organization,
+stored as a SHA-256 digest and printed once by `manage.py setup`. The key goes in
+`oversee.config.json` beside the agent's executable, so the agent enrols itself on first run and
+`EnrollmentWindow` is deleted. A machine whose fingerprint is already known is re-enrolled rather
+than refused, keeping its history and its policy, because reinstalling the agent on the same
+workstation is an ordinary event and not a security decision.
+
+`manage.py setup` makes the organization, an active policy, the login and — the step that is easy
+to miss through the admin and silently leaves you looking at an empty list — the Oversee profile
+for that account. It takes the administrator role deliberately: the role drives `is_staff`, so a
+supervisor profile on your only account would close `/admin/` behind you.
+
+The charts are two summaries of rows the agent already sends, drawn with plain elements and no
+charting library. Captures per hour has twenty-four bars whatever happened, and time by
+application sums the intervals longest first. Idle, locked and paused time is named rather than
+dropped, so the figures add up to the day rather than to a flattering part of it. Nothing here
+scores anybody; categories and the rules behind them are F3.
+
+The server root redirects to the review pages, since those are the product as far as a supervisor
+is concerned.
+
+**Tests** The key is stored only as a digest and is not recoverable from the row. Running `setup`
+twice rotates the key and duplicates nothing. A known fingerprint keeps its device row and its
+history. Every hour has a bar on a day with one capture. Idle and locked time appears by name.
+Yesterday's intervals do not count towards today.
+**Acceptance** A fresh checkout: `manage.py setup`, paste two lines into `oversee.config.json`,
+start the agent, and screenshots and both charts appear on that device's page with nothing typed
+into the agent.
+
+---
+
 #### F2 · The live wall
 **Objective** See what is on each screen now, rather than what was on it earlier.
 **Depends on** F1.
@@ -663,6 +702,7 @@ gaps, and neither is a reason to run this on an untrusted network.
 | C3 | ☑ | Made the suites fast rather than small, after measuring. Server 50s → 20s by running 862 tests across eight workers; client 48s → 25s by giving the spool a durability setting so the tests that are not about surviving lost power stop paying for an fsync on every commit — 400 of the client suite's 480 processor-seconds were those. Only 12 tests deleted, all of them live-frame model tests that `test_live_frame.py` already covers through the real endpoint. The planned third was not cut: reading the suite before deleting it showed the cases are load-bearing, and the measurement showed test count was not the cost. 850 server tests, 365 client tests, all green. |
 | C4 | ◐ | Deleted the generated API client and what surrounded it: the `Oversee.Api` project, the pinned NSwag generator and its three build-time fallbacks, `drf-spectacular`, the committed schema, the served schema and docs routes, the authentication extension, seven schema-only response serializers, and 36 contract tests. The agent's four JSON calls are now about 190 lines in `AgentApi.cs` and one `JsonAsync` helper; the three that carry an image or a conditional header were always hand-written because the generator could not express them, and those failures were three of the six faults the first end-to-end run found. Also removed four policy settings the agent was required to parse and never read (`keyframe_interval_seconds`, `phash_dedup_distance`, `max_upload_kbps`, `defer_on_metered`), the unused auditor role, and the empty `web/` and `docs/` directories. 809 server tests, 352 client tests, ruff, mypy and `dotnet format` clean. |
 | F1 | ◐ | The review pages: `apps/review` with a device list, one device's day, and the image itself, behind Django's own login — a route and a decorator, not a sign-in system. 825 server tests, ruff, mypy and format clean. **Verified against a real agent**, not only by the tests: a workstation enrolled, consented, uploaded, and the served page returned a 1920x1080 WebP of that screen with two rows in the access log naming the supervisor and telling the thumbnail apart from the full view. Two faults found by running it, both in my own check script rather than the code: `-match` against an array never sets ``, and the access-log field is `accessed_at` — the second made the log look empty when it was not, which is exactly the wrong thing to be casual about. |
+| F1a | ◐ | Shared enrolment key stored as a digest, `manage.py setup`, a silent first run, and the two charts. 784 server tests, 336 client tests, ruff, mypy and `dotnet format` clean. **Driven end to end on a fresh database:** `manage.py setup` printed the key, it went into `oversee.config.json`, and the agent enrolled itself, fetched its policy, recorded consent and began heartbeating with nothing typed at it. The run found one real bug no unit test could: the agent still sent `enrollment_code` while the server had been changed to read `enrollment_key`, and the wire test asserted the client's own spelling so it passed — a 400 on the first real enrolment. C4 removed the generated client and the published schema, so nothing checks these names automatically any more; the name is now spelled out in `WireFormatTests` with a note saying why. The first run happened on a locked desktop, which proved the suppression path by accident: `GetForegroundWindow` returned 0, the agent refused to photograph the lock screen, and the page showed two amber "No picture — windows secure desktop" cards rather than a gap. Rerun once the desktop was unlocked, the same device page then showed two 1920x1080 WebP screenshots of this screen (65 KB each, 45,112 distinct colours, so a real desktop and not a blank frame), thumbnails at 320x180, both charts filled — four moments in the hour bar, `Code.exe` and `explorer.exe` in the application bars — and the summary line counting the suppressed moments alongside the pictures. Two access-log rows named `sam (admin)`, the thumbnail and the full view, and the source address. One fault again in my own check rather than the code: I queried `viewed_by`, which is called `actor`, and grepped the output, so the exception vanished and the log looked empty when it had two rows — the same mistake as F1 and the one worth being least casual about. |
 | F2 | ☐ | The live wall. |
 | F3 | ☐ | Activity timeline, categories, the daily summary. |
 | F4 | ☐ | Retention and a setup guide. |

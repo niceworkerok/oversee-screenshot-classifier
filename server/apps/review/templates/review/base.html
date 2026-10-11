@@ -67,6 +67,30 @@
     .shot.suppressed { background: var(--warn-bg); border-color: #efdfc0; }
     .shot.suppressed .what { color: var(--warn); }
     .daynav { display: flex; gap: 14px; align-items: baseline; margin-bottom: 18px; }
+
+    /* Charts drawn with plain elements. No charting library: two shapes do
+       not justify 300KB of JavaScript, and a bar whose height is an inline
+       percentage is legible in View Source. */
+    .charts { display: flex; flex-wrap: wrap; gap: 18px; margin-bottom: 22px; }
+    .chart {
+      background: var(--surface); border: 1px solid var(--line);
+      padding: 16px; flex: 1 1 380px; min-width: 320px;
+    }
+    .chart h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em;
+                color: var(--muted); margin: 0 0 14px; }
+    .hours { display: flex; align-items: flex-end; gap: 3px; height: 110px; }
+    .hour { flex: 1; display: flex; flex-direction: column; justify-content: flex-end;
+            height: 100%; }
+    .hour .bar { background: #1a4f8a; min-height: 1px; border-radius: 2px 2px 0 0; }
+    .hour .tick { font-size: 10px; color: var(--muted); text-align: center; height: 12px; }
+    .apps { display: flex; flex-direction: column; gap: 7px; }
+    .app { display: grid; grid-template-columns: 150px 1fr 48px; gap: 10px;
+           align-items: center; font-size: 13px; }
+    .app .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .app .track { background: #eef1f4; height: 14px; border-radius: 3px; }
+    .app .fill { background: #1a4f8a; height: 100%; border-radius: 3px; min-width: 2px; }
+    .app .mins { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); }
+    .note { font-size: 12px; margin: 14px 0 0; }
   </style>
 </head>
 <body>

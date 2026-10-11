@@ -183,7 +183,7 @@ public partial class App : Application
                 return;
             }
 
-            server ??= await SetUpAsync(configuration.ServerBaseUrl).ConfigureAwait(true);
+            server ??= await SetUpAsync(configuration, log).ConfigureAwait(true);
 
             if (server is null)
             {
@@ -284,29 +284,32 @@ public partial class App : Application
     /// Ask for an enrolment code, and return the server it enrolled against.
     /// </summary>
     /// <remarks>
-    /// The code is the only thing asked for. The server address is the
-    /// administrator's decision and the same for everyone, so it comes from
-    /// the configuration file — asking the monitored person for it invited a
-    /// typo on their first day and made a consent screen look like a settings
-    /// screen.
+    /// No window, and nothing asked of the person at the machine. Both values
+    /// come from the configuration file an administrator placed beside the
+    /// executable, so installing the agent is copying a folder and running it.
+    ///
+    /// The one thing they are still asked is the one thing that was always
+    /// theirs to answer: the monitoring notice, which comes next and which
+    /// nothing is captured before (specs/constitution.md P1).
     /// </remarks>
-    private async Task<string?> SetUpAsync(string serverBaseUrl)
+    private async Task<string?> SetUpAsync(AgentConfiguration configuration, ILogger log)
     {
-        var window = new EnrollmentWindow(
-            enrolAsync: (code, token) => _enroller!.EnrolAsync(serverBaseUrl, code, token));
+        var outcome = await _enroller!
+            .EnrolAsync(configuration.ServerBaseUrl, configuration.EnrolmentKey, CancellationToken.None)
+            .ConfigureAwait(true);
 
-        window.ShowDialog();
-
-        if (!window.Enrolled)
+        if (outcome.Succeeded)
         {
-            return null;
+            log.LogInformation("Enrolled against {Server}", configuration.ServerBaseUrl);
+            return _enroller.EnrolledServer();
         }
 
-        // Yield so the dialog has actually gone before the host starts behind
-        // it; the first capture otherwise photographs the setup window.
-        await Task.Yield();
-
-        return _enroller!.EnrolledServer();
+        // Shown rather than only logged. Nobody is watching a log file on a
+        // workstation, and an agent that silently fails to enrol looks exactly
+        // like one that is working.
+        log.LogError("Enrolment refused: {Code}", outcome.Code);
+        StopVisibly(EnrolmentMessages.For(outcome.Code).Message);
+        return null;
     }
 
     private async Task<bool> LoadPolicyAsync(ILogger log)

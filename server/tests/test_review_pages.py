@@ -20,6 +20,7 @@ from django.utils import timezone
 
 from apps.accounts.models import Role
 from apps.accounts.services import create_profile
+from apps.activity.models import ActivityInterval, IntervalKind
 from apps.audit.models import AccessLog, ImageVariant
 from apps.captures.models import CaptureReason, SuppressionReason
 from apps.captures.services import record_suppressed_capture, store_capture
@@ -252,6 +253,16 @@ class TestScopeIsEnforced:
         assert device.hostname not in response.content.decode()
 
 
+class TestTheRoot:
+    def test_it_opens_the_review_pages(self, signed_in: Client) -> None:
+        """The product, as far as a supervisor is concerned, is these pages.
+        A 404 at the root would be a bad first thing to see."""
+        response = signed_in.get("/")
+
+        assert response.status_code == 302
+        assert response.headers["Location"] == reverse("review:devices")
+
+
 class TestTheDeviceList:
     def test_it_names_the_machines(self, signed_in: Client, device: Device) -> None:
         body = signed_in.get(reverse("review:devices")).content.decode()
@@ -316,3 +327,122 @@ class TestADevicesDay:
         response = signed_in.get(reverse("review:device-day-on", args=[device.pk, "not-a-date"]))
 
         assert response.status_code == 200
+
+
+def an_interval(
+    device: Device,
+    *,
+    kind: str = IntervalKind.FOREGROUND,
+    process: str = "Code.exe",
+    minutes: int = 10,
+    at_hour: int = 9,
+) -> ActivityInterval:
+    import uuid
+
+    start = timezone.localtime(timezone.now()).replace(
+        hour=at_hour, minute=0, second=0, microsecond=0
+    )
+    return ActivityInterval.objects.create(
+        client_interval_id=uuid.uuid4(),
+        device=device,
+        kind=kind,
+        started_at=start,
+        ended_at=start + timedelta(minutes=minutes),
+        foreground_process=process,
+    )
+
+
+class TestTheCharts:
+    """Two shapes on a device's day: captures per hour, and time per
+    application. Both are summaries of rows the agent already sends, so the
+    risk here is not collection but misrepresentation — a chart that drops the
+    awkward parts of a day reads as a better day than happened."""
+
+    def test_the_day_always_has_twenty_four_bars(self, signed_in: Client, device: Device) -> None:
+        """Including the empty hours. Showing only the hours with data would
+        make a machine that was off all morning look like one that worked a
+        short day."""
+        a_screenshot(device)
+
+        body = signed_in.get(reverse("review:device-day", args=[device.pk])).content.decode()
+
+        assert body.count('class="hour"') == 24
+
+    def test_the_busiest_hour_is_the_tallest_bar(self, device: Device) -> None:
+        from apps.review.views import _captures_by_hour
+
+        now = timezone.localtime(timezone.now()).replace(hour=14, minute=0)
+        groups = [
+            type("G", (), {"captured_at": now})(),
+            type("G", (), {"captured_at": now})(),
+            type("G", (), {"captured_at": now.replace(hour=15)})(),
+        ]
+
+        bars = _captures_by_hour(groups)
+
+        assert bars[14] == {"hour": 14, "count": 2, "height": 100}
+        assert bars[15] == {"hour": 15, "count": 1, "height": 50}
+        assert bars[0] == {"hour": 0, "count": 0, "height": 0}
+
+    def test_time_is_summed_per_application_longest_first(
+        self, signed_in: Client, device: Device
+    ) -> None:
+        an_interval(device, process="Code.exe", minutes=20)
+        an_interval(device, process="Code.exe", minutes=10, at_hour=11)
+        an_interval(device, process="chrome.exe", minutes=5)
+
+        body = signed_in.get(reverse("review:device-day", args=[device.pk])).content.decode()
+
+        assert body.index("Code.exe") < body.index("chrome.exe")
+        assert "30m" in body
+        assert "5m" in body
+
+    def test_idle_and_locked_time_is_named_rather_than_dropped(
+        self, signed_in: Client, device: Device
+    ) -> None:
+        """A total that quietly excluded the time nobody was typing would be a
+        more flattering number and a less true one."""
+        an_interval(device, kind=IntervalKind.IDLE, process="", minutes=15)
+        an_interval(device, kind=IntervalKind.LOCKED, process="", minutes=25, at_hour=12)
+
+        body = signed_in.get(reverse("review:device-day", args=[device.pk])).content.decode()
+
+        assert "Present but no input" in body
+        assert "Session locked" in body
+
+    def test_an_unnamed_application_is_labelled_not_blank(self, device: Device) -> None:
+        """The agent reports a foreground interval with no process name when a
+        secure desktop was up. An empty row would look like a rendering bug."""
+        from apps.review.views import _time_by_application
+
+        an_interval(device, process="", minutes=7)
+
+        rows = _time_by_application(device, _midnight_today())
+
+        assert rows == [{"label": "unknown application", "minutes": 7, "width": 100}]
+
+    def test_yesterdays_intervals_do_not_count_towards_today(self, device: Device) -> None:
+        from apps.review.views import _time_by_application
+
+        interval = an_interval(device, minutes=30)
+        ActivityInterval.objects.filter(pk=interval.pk).update(
+            started_at=interval.started_at - timedelta(days=1),
+            ended_at=interval.ended_at - timedelta(days=1),
+        )
+
+        assert _time_by_application(device, _midnight_today()) == []
+
+    def test_a_day_with_nothing_reported_says_so(self, signed_in: Client, device: Device) -> None:
+        a_screenshot(device)
+
+        body = signed_in.get(reverse("review:device-day", args=[device.pk])).content.decode()
+
+        assert "No activity reported for this day" in body
+
+
+def _midnight_today() -> Any:
+    from datetime import datetime, time
+
+    return timezone.make_aware(
+        datetime.combine(timezone.localdate(), time.min), timezone.get_current_timezone()
+    )

@@ -21,28 +21,20 @@ from apps.devices.serializers import (
     policy_document,
 )
 from apps.devices.services import (
-    DeviceAlreadyEnrolledError,
+    EnrollmentKeyInvalidError,
     StaleDisclosureError,
-    TokenAlreadyUsedError,
-    TokenExpiredError,
-    TokenNotFoundError,
     consent_is_current,
-    consume_token,
+    enrol_device,
     policy_etag,
     record_consent,
     record_heartbeat,
     sync_device_policy,
 )
 
-# Each enrolment failure maps to its own code, so an administrator helping
-# somebody enrol can tell a typo from a lapsed code from one already used
-# (specs/spec.md FR-A1).
-ENROLLMENT_ERROR_CODES = {
-    TokenNotFoundError: ErrorCode.ENROLLMENT_CODE_UNKNOWN,
-    TokenExpiredError: ErrorCode.ENROLLMENT_CODE_EXPIRED,
-    TokenAlreadyUsedError: ErrorCode.ENROLLMENT_CODE_USED,
-    DeviceAlreadyEnrolledError: ErrorCode.DEVICE_ALREADY_ENROLLED,
-}
+# One failure, one code. A shared key is either right or wrong, and the four
+# codes this replaced existed to tell a typo from a lapsed code from one
+# already used — distinctions a key does not have.
+ENROLLMENT_ERROR_CODES = {EnrollmentKeyInvalidError: ErrorCode.ENROLLMENT_KEY_INVALID}
 
 
 class EnrollmentThrottle(AnonRateThrottle):
@@ -83,8 +75,8 @@ class EnrollView(APIView):
         data = serializer.validated_data
 
         try:
-            device = consume_token(
-                data["enrollment_code"],
+            device = enrol_device(
+                data["enrollment_key"],
                 hostname=data["hostname"],
                 machine_fingerprint=data["machine_fingerprint"],
                 os_version=data.get("os_version", ""),

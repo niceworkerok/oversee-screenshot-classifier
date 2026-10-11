@@ -24,8 +24,29 @@ public sealed record AgentConfiguration
     public const string FileName = "oversee.config.json";
 
     /// <summary>The Oversee server, with scheme and no trailing slash.</summary>
+    /// <remarks>
+    /// Not a required member, deliberately. C# required members make makes the
+    /// deserialiser throw before Load can look at the value, and the sentence
+    /// it throws is about JSON rather than about what belongs in this file.
+    /// The checks below own the message instead.
+    /// </remarks>
     [JsonPropertyName("serverBaseUrl")]
-    public required string ServerBaseUrl { get; init; }
+    public string ServerBaseUrl { get; init; } = "";
+
+    /// <summary>The organisation key this machine enrols with.</summary>
+    /// <remarks>
+    /// Here rather than typed into a window, so installing the agent is
+    /// copying a folder and running it. The person at the machine sees the
+    /// monitoring notice and nothing else, which is the only thing they were
+    /// ever meant to be asked about.
+    ///
+    /// What is given up is per-machine authorisation: anything holding this
+    /// key may enrol until an administrator rotates it. For company-owned
+    /// machines on one network that is the right trade, and `specs/plan.md`
+    /// F1a records it.
+    /// </remarks>
+    [JsonPropertyName("enrolmentKey")]
+    public string EnrolmentKey { get; init; } = "";
 
     /// <summary>Where the agent looks for it.</summary>
     public static string DefaultPath => Path.Combine(AppContext.BaseDirectory, FileName);
@@ -73,6 +94,14 @@ public sealed record AgentConfiguration
                 $"{file} does not name a server. It should contain: {Example}");
         }
 
+        if (string.IsNullOrWhiteSpace(configuration.EnrolmentKey))
+        {
+            throw new AgentConfigurationException(
+                $"{file} has no enrolment key, so this computer cannot join. Ask your "
+                + $"administrator for one — they get it from `manage.py setup`. The file "
+                + $"should contain: {Example}");
+        }
+
         var trimmed = configuration.ServerBaseUrl.Trim().TrimEnd('/');
 
         // The same rule the rest of the agent applies, enforced at the point
@@ -90,7 +119,8 @@ public sealed record AgentConfiguration
         return configuration with { ServerBaseUrl = trimmed };
     }
 
-    private const string Example = """{ "serverBaseUrl": "https://oversee.example.com" }""";
+    private const string Example =
+        """{ "serverBaseUrl": "https://oversee.example.com", "enrolmentKey": "..." }""";
 }
 
 /// <summary>

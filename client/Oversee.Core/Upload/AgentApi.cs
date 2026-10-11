@@ -75,7 +75,7 @@ internal static class AgentApi
     }
 
     public sealed record EnrolBody(
-        string EnrollmentCode,
+        string EnrollmentKey,
         string Hostname,
         string MachineFingerprint,
         string OsVersion,
@@ -84,8 +84,8 @@ internal static class AgentApi
         string DeviceTimezone,
         IReadOnlyList<DisplayBody> DisplayTopology)
     {
-        public static EnrolBody Of(string code, DeviceDescription device) => new(
-            code,
+        public static EnrolBody Of(string key, DeviceDescription device) => new(
+            key,
             device.Hostname,
             device.MachineFingerprint,
             device.OsVersion,

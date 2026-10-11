@@ -143,7 +143,13 @@ public class WireFormatTests
 
         var body = BodyOf(handler);
 
-        Assert.Equal("ABCDE23456FGHJK789MN", body.GetProperty("enrollment_code").GetString());
+        // The field name, spelled out. This test asserted "enrollment_code"
+        // and passed while the server had been changed to read
+        // "enrollment_key", because both halves of the assertion came from the
+        // client. Only the end-to-end run saw the 400. The name is here so a
+        // rename on either side has one place to fail.
+        Assert.Equal("ABCDE23456FGHJK789MN", body.GetProperty("enrollment_key").GetString());
+        Assert.False(body.TryGetProperty("enrollment_code", out _));
         Assert.NotEmpty(body.GetProperty("hostname").GetString()!);
         Assert.NotEmpty(body.GetProperty("machine_fingerprint").GetString()!);
 

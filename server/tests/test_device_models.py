@@ -19,7 +19,6 @@ from apps.devices.models import (
     Device,
     DeviceCredential,
     DeviceStatus,
-    EnrollmentToken,
 )
 from apps.org.models import CapturePolicy, Organization
 from apps.org.services import create_policy
@@ -49,17 +48,6 @@ def device(organization: Organization, policy: CapturePolicy) -> Device:
         os_version="Windows 11 24H2",
         agent_version="0.1.0",
     )
-
-
-def make_token(
-    organization: Organization, policy: CapturePolicy, **overrides: object
-) -> EnrollmentToken:
-    defaults: dict[str, object] = {
-        "token_hash": "a" * 64,
-        "expires_at": timezone.now() + timedelta(hours=48),
-    }
-    defaults.update(overrides)
-    return EnrollmentToken.objects.create(organization=organization, policy=policy, **defaults)
 
 
 class TestDeviceIdentity:
@@ -202,95 +190,6 @@ class TestPolicyBinding:
             device.full_clean()
 
         assert "device_timezone" in exc.value.message_dict
-
-
-class TestEnrollmentToken:
-    def test_only_a_digest_is_stored(
-        self, organization: Organization, policy: CapturePolicy
-    ) -> None:
-        """A copy of this table must not let anyone enrol a machine."""
-        token = make_token(organization, policy)
-
-        secret_fields = {
-            field.name for field in EnrollmentToken._meta.fields if "token" in field.name.lower()
-        }
-        assert secret_fields == {"token_hash"}
-        assert len(token.token_hash) == 64
-
-    def test_a_digest_is_unique(self, organization: Organization, policy: CapturePolicy) -> None:
-        make_token(organization, policy, token_hash="b" * 64)
-
-        with pytest.raises(IntegrityError):
-            make_token(organization, policy, token_hash="b" * 64)
-
-    def test_a_fresh_token_is_usable(
-        self, organization: Organization, policy: CapturePolicy
-    ) -> None:
-        token = make_token(organization, policy)
-
-        assert token.is_usable is True
-        assert token.state == "usable"
-
-    def test_an_expired_token_is_not_usable(
-        self, organization: Organization, policy: CapturePolicy
-    ) -> None:
-        token = make_token(organization, policy, expires_at=timezone.now() - timedelta(minutes=1))
-
-        assert token.is_expired is True
-        assert token.is_usable is False
-        assert token.state == "expired"
-
-    def test_a_consumed_token_is_not_usable(
-        self, organization: Organization, policy: CapturePolicy, device: Device
-    ) -> None:
-        token = make_token(
-            organization, policy, consumed_at=timezone.now(), consumed_by_device=device
-        )
-
-        assert token.is_consumed is True
-        assert token.is_usable is False
-        assert token.state == "consumed"
-
-    def test_consumed_takes_priority_over_expired_in_display(
-        self, organization: Organization, policy: CapturePolicy, device: Device
-    ) -> None:
-        """A token that was used and has since lapsed should read as used; that
-        is the more informative answer when an enrolment is queried."""
-        token = make_token(
-            organization,
-            policy,
-            consumed_at=timezone.now() - timedelta(days=3),
-            consumed_by_device=device,
-            expires_at=timezone.now() - timedelta(days=2),
-        )
-
-        assert token.state == "consumed"
-
-    def test_a_consumed_token_must_name_its_device(
-        self, organization: Organization, policy: CapturePolicy
-    ) -> None:
-        with pytest.raises(IntegrityError):
-            make_token(organization, policy, consumed_at=timezone.now())
-
-    def test_one_device_per_token(
-        self, organization: Organization, policy: CapturePolicy, device: Device
-    ) -> None:
-        make_token(
-            organization,
-            policy,
-            token_hash="c" * 64,
-            consumed_at=timezone.now(),
-            consumed_by_device=device,
-        )
-
-        with pytest.raises(IntegrityError):
-            make_token(
-                organization,
-                policy,
-                token_hash="d" * 64,
-                consumed_at=timezone.now(),
-                consumed_by_device=device,
-            )
 
 
 class TestDeviceCredential:

@@ -28,7 +28,7 @@ public class AgentConfigurationTests : IDisposable
     [Fact]
     public void Reads_the_server_address()
     {
-        var path = Write("""{ "serverBaseUrl": "https://oversee.example.com/" }""");
+        var path = Write("""{ "serverBaseUrl": "https://oversee.example.com/", "enrolmentKey": "k" }""");
 
         // Trailing slash gone, because every caller builds paths onto this and
         // a doubled slash is a 404 that looks like an outage.
@@ -38,7 +38,7 @@ public class AgentConfigurationTests : IDisposable
     [Fact]
     public void Allows_loopback_over_plain_http_for_development()
     {
-        var path = Write("""{ "serverBaseUrl": "http://127.0.0.1:8000" }""");
+        var path = Write("""{ "serverBaseUrl": "http://127.0.0.1:8000", "enrolmentKey": "k" }""");
 
         Assert.Equal("http://127.0.0.1:8000", AgentConfiguration.Load(path).ServerBaseUrl);
     }
@@ -49,10 +49,33 @@ public class AgentConfigurationTests : IDisposable
         // Not a preference. The agent sends screenshots and a bearer token,
         // and a configuration file must not be able to put those on a network
         // in the clear.
-        var path = Write("""{ "serverBaseUrl": "http://oversee.example.com" }""");
+        var path = Write("""{ "serverBaseUrl": "http://oversee.example.com", "enrolmentKey": "k" }""");
 
         var refused = Assert.Throws<AgentConfigurationException>(() => AgentConfiguration.Load(path));
         Assert.Contains("HTTPS", refused.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Reads_the_enrolment_key()
+    {
+        var path = Write(
+            """{ "serverBaseUrl": "https://oversee.example.com", "enrolmentKey": "s3cret" }""");
+
+        Assert.Equal("s3cret", AgentConfiguration.Load(path).EnrolmentKey);
+    }
+
+    [Fact]
+    public void Refuses_a_file_with_no_enrolment_key()
+    {
+        // The key is what lets this machine join without anybody typing
+        // anything. Starting without one would leave an agent that looks like
+        // it is working and silently never enrols.
+        var path = Write("""{ "serverBaseUrl": "https://oversee.example.com" }""");
+
+        var refused = Assert.Throws<AgentConfigurationException>(() => AgentConfiguration.Load(path));
+
+        Assert.Contains("enrolment key", refused.Message, StringComparison.Ordinal);
+        Assert.Contains("administrator", refused.Message, StringComparison.Ordinal);
     }
 
     [Fact]

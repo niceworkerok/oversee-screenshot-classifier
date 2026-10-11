@@ -6,9 +6,9 @@ when someone leaves. Captures belong to a device, not to a person, because the
 agent cannot vouch for who is sitting at the keyboard — it records the Windows
 account it saw and leaves the rest to the people who know.
 
-Nothing here is a secret in plain form. An enrolment token and a refresh
-credential are both stored only as SHA-256 digests, so a copy of this database
-does not let anyone enrol a machine or impersonate one (specs/spec.md FR-A1).
+Nothing here is a secret in plain form. A device credential is stored only as
+a SHA-256 digest, as is the organization's enrolment key, so a copy of this
+database does not let anyone enrol a machine or impersonate one.
 """
 
 from __future__ import annotations
@@ -23,10 +23,6 @@ from django.utils import timezone
 from apps.common.ids import uuid7
 from apps.common.validators import validate_timezone
 from apps.org.models import CapturePolicy, Organization
-
-# A token an administrator hands to someone should be usable today or tomorrow,
-# not months from now if the note gets forwarded on.
-ENROLLMENT_TOKEN_LIFETIME = timedelta(hours=48)
 
 # A device is shown as offline after this many missed heartbeats. Three rather
 # than one, so a single dropped request does not make a working machine look
@@ -206,86 +202,6 @@ class Device(models.Model):
             in_force = self.policy.version
 
         return self.policy_version_applied < in_force
-
-
-class EnrollmentToken(models.Model):
-    """A single-use code that lets one workstation enrol.
-
-    The code itself is never stored. An administrator sees it once, at
-    creation, and only its digest is kept — so this table cannot be read to
-    enrol a machine (FR-A1).
-    """
-
-    token_hash = models.CharField(max_length=64, unique=True, editable=False)
-
-    organization = models.ForeignKey(
-        Organization,
-        on_delete=models.CASCADE,
-        related_name="enrollment_tokens",
-    )
-    # PROTECT for the same reason as Device.policy: the version an enrolment
-    # promised must stay on record.
-    policy = models.ForeignKey(
-        CapturePolicy,
-        on_delete=models.PROTECT,
-        related_name="enrollment_tokens",
-    )
-    created_by = models.ForeignKey(
-        "accounts.UserProfile",
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="issued_enrollment_tokens",
-    )
-    note = models.CharField(
-        max_length=200,
-        blank=True,
-        help_text="Who or which machine this was issued for. Shown in the audit trail.",
-    )
-
-    created_at = models.DateTimeField(default=timezone.now, editable=False)
-    expires_at = models.DateTimeField()
-    consumed_at = models.DateTimeField(null=True, blank=True)
-    consumed_by_device = models.OneToOneField(
-        Device,
-        on_delete=models.SET_NULL,
-        null=True,
-        blank=True,
-        related_name="enrollment_token",
-    )
-
-    class Meta:
-        ordering: ClassVar[list[str]] = ["-created_at"]
-        constraints: ClassVar[list] = [
-            models.CheckConstraint(
-                condition=Q(consumed_at__isnull=True) | Q(consumed_by_device__isnull=False),
-                name="consumed_token_names_its_device",
-            ),
-        ]
-
-    def __str__(self) -> str:
-        return f"Enrolment token for {self.organization} ({self.state})"
-
-    @property
-    def is_expired(self) -> bool:
-        return timezone.now() >= self.expires_at
-
-    @property
-    def is_consumed(self) -> bool:
-        return self.consumed_at is not None
-
-    @property
-    def is_usable(self) -> bool:
-        return not self.is_consumed and not self.is_expired
-
-    @property
-    def state(self) -> str:
-        """A single word for display, since three booleans read poorly."""
-        if self.is_consumed:
-            return "consumed"
-        if self.is_expired:
-            return "expired"
-        return "usable"
 
 
 class DeviceCredential(models.Model):

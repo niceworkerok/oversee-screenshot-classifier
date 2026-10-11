@@ -9,6 +9,12 @@
 *.pfx
 credentials.dat
 
+# The agent's own configuration carries the organisation's enrolment key, which
+# is a working credential for every machine in it. The example beside it is
+# committed instead; the agent refuses to start with its blank key and says so.
+oversee.config.json
+!oversee.config.example.json
+
 # ---------------------------------------------------------------------------
 # Python / Django (server/)
 # ---------------------------------------------------------------------------

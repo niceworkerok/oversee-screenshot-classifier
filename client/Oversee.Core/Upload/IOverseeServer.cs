@@ -47,9 +47,9 @@ public sealed record HeartbeatResult(
 /// </remarks>
 public interface IOverseeServer
 {
-    /// <summary>Redeem an enrolment code. The only unauthenticated call.</summary>
+    /// <summary>Enrol with the organisation key. The only unauthenticated call.</summary>
     Task<EnrolmentResult> EnrolAsync(
-        string enrollmentCode,
+        string enrollmentKey,
         DeviceDescription device,
         CancellationToken cancellationToken);
 
