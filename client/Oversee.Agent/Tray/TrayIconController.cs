@@ -25,32 +25,24 @@ namespace Oversee.Agent.Tray;
 /// tray icon into the overflow flyout, and there is no supported way to detect
 /// that or prevent it. So "visible" here means registered with the shell and
 /// not hidden by the agent — not that the icon is in the person's line of
-/// sight. The other transparency surfaces exist partly because of that gap:
-/// the disclosure must be accepted before the first capture, the menu always
-/// offers "What is monitored?", and every view of a screenshot is logged
-/// server-side.
+/// sight. That gap used to be covered by the other transparency surfaces: a
+/// notice accepted before the first capture, and a menu that said what was
+/// collected. Both were removed during October 2026 (`specs/plan.md` §2.7),
+/// so this icon and the server-side access log are what is left.
 /// </remarks>
 internal sealed class TrayIconController : IMonitoringIndicator, IDisposable
 {
     private readonly NotifyIcon _icon;
-    private readonly Action _changeName;
 
     private Icon? _current;
     private bool _disposed;
 
-    public TrayIconController(Action changeName)
+    public TrayIconController()
     {
-        _changeName = changeName;
-
         _icon = new NotifyIcon
         {
             Text = StateIcons.TooltipFor(IndicatorState.Hidden),
-            ContextMenuStrip = BuildMenu(),
         };
-
-        // Double-clicking does the same as the one menu item, so the icon is
-        // never a dead end.
-        _icon.DoubleClick += (_, _) => _changeName();
     }
 
     public bool IsVisible => !_disposed && _icon.Visible;
@@ -110,22 +102,13 @@ internal sealed class TrayIconController : IMonitoringIndicator, IDisposable
         State = IndicatorState.Hidden;
     }
 
-    private ContextMenuStrip BuildMenu()
-    {
-        var menu = new ContextMenuStrip();
-
-        // One item. The agent used to also offer "What is monitored?", which
-        // told the person what was being collected about them; that was
-        // removed on 2026-10-11 along with the monitoring notice
-        // (`specs/plan.md` §2.7). What is left of the product's visibility to
-        // the person it watches is this icon and the fact that it is here.
-        menu.Items.Add("Register username…", null, (_, _) => _changeName());
-
-        // Deliberately no "Exit". A monitored person closing the agent would
-        // defeat the point, and an exit item would imply they may. Stopping it
-        // is an administrator's action, through revocation.
-        return menu;
-    }
+    // No menu. The agent had one item, "Register username…", and the name is
+    // write-once as of 2026-10-11 — a monitored person names the machine when
+    // it first joins and only an administrator can change it afterwards. A
+    // menu whose single entry cannot do anything is worse than no menu.
+    //
+    // Still deliberately no "Exit" either. Stopping monitoring is an
+    // administrator's action, through revocation.
 
     public void Dispose()
     {

@@ -135,16 +135,16 @@ class PolicyView(AgentAPIView):
 
 
 class IdentityView(AgentAPIView):
-    """Change who the person at this workstation says they are.
+    """Set who the person at this workstation is, once.
 
-    Separate from enrolment so the answer can be corrected. A machine passed
-    between two people, or set up by somebody other than the person who ends
-    up using it, would otherwise carry a wrong name beside its screenshots
-    for as long as it exists — which is worse than no name, because a wrong
-    one looks like an answer.
+    Write-once as of 2026-10-11. The agent names itself when it first joins
+    and can never rename itself afterwards; only an administrator can, in the
+    admin site. A name a monitored person could change at will is not an
+    identity — it is a field they can empty the moment a day looks bad.
 
-    Recorded as a change, since it alters what a supervisor reads about whose
-    screen they are looking at.
+    A repeat with the same name is accepted so a retried request converges. A
+    repeat with a different one is refused and audited, because an agent
+    trying to rename a machine is worth seeing.
     """
 
     parser_classes = (JSONParser,)
@@ -155,6 +155,21 @@ class IdentityView(AgentAPIView):
 
         serializer = IdentitySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
+        asked = serializer.validated_data["registered_username"]
+
+        if device.registered_username and device.registered_username != asked:
+            AuditEvent.objects.record(
+                "device.identity_change_refused",
+                target=device,
+                detail={"holds": device.registered_username, "asked": asked},
+            )
+            raise OverseeAPIError(
+                ErrorCode.PERMISSION_DENIED,
+                detail=(
+                    "This computer is already registered to "
+                    f"{device.registered_username}. Only an administrator can change that."
+                ),
+            )
 
         was = device.registered_username
         device.registered_username = serializer.validated_data["registered_username"]

@@ -69,7 +69,7 @@ public partial class App : Application
         _credentials = new DpapiCredentialStore(_data);
         _enroller = DeviceEnroller.Real(_http, _credentials, _screen, _loggers);
 
-        _tray = new TrayIconController(changeName: ChangeRegisteredName);
+        _tray = new TrayIconController();
 
         try
         {
@@ -376,53 +376,6 @@ public partial class App : Application
         await _host.StartAsync().ConfigureAwait(true);
         Refresh();
         return StartupResult.Running;
-    }
-
-    /// <summary>
-    /// Change the name shown beside this machine, at any time.
-    /// </summary>
-    /// <remarks>
-    /// Reachable from the tray for ever, not only at setup, because the person
-    /// at a machine on its first day is often not the person using it a month
-    /// later — and a stale name beside somebody.s screenshots is worse than
-    /// none, because it looks like an answer.
-    /// </remarks>
-    private async void ChangeRegisteredName()
-    {
-        if (_server is null)
-        {
-            MessageBox.Show(
-                "This computer has not joined a server yet, so there is nothing to tell.",
-                "Oversee",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
-            return;
-        }
-
-        var window = new RegisterWindow(_registeredName);
-        window.ShowDialog();
-        if (window.RegisteredName is not { } name)
-        {
-            return;
-        }
-
-        try
-        {
-            await _server.SetRegisteredUsernameAsync(name, CancellationToken.None)
-                .ConfigureAwait(true);
-            _registeredName = name;
-        }
-        catch (Exception exception)
-        {
-            // Told rather than swallowed. Somebody who just typed their name
-            // and saw nothing happen would reasonably assume it worked.
-            MessageBox.Show(
-                "Oversee could not tell the server your name. It will keep the old one until "
-                + "you try again. " + exception.Message,
-                "Oversee",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
-        }
     }
 
     /// <summary>

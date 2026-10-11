@@ -223,6 +223,46 @@ belonging to anybody but its owner.
 
 ---
 
+### 2.8 Four rules from the owner, 2026-10-11
+
+**Capture never skips.** The interval is a floor, not a target: every minute produces a
+record, a picture where there is one and a row naming the reason where there is not. An
+unreadable foreground no longer stops the capture — the agent attempts it and only records a
+reason if nothing usable comes back. Amends `spec.md` FR-P1, FR-P3 and FR-P5.
+
+Idle stops nothing. `idle_threshold_seconds` now only labels time, which is what the code
+already did: the capture path never consulted it, while the field's own help text claimed
+capture stopped. The written rule now matches the shipped behaviour.
+
+**A locked screen cannot be photographed, and that is an OS limit rather than a decision.** A
+process in the user's session cannot capture the Windows lock screen: when the workstation
+locks, the secure desktop becomes the input desktop, `GetForegroundWindow` returns 0 and
+`OpenInputDesktop` is refused — both observed on the owner's machine on 2026-10-11 — and a
+grab from the user session returns black. A locked machine therefore appears as an unbroken
+run of one-minute records reasoned `locked`, never as a gap. Producing actual pictures would
+need the agent to run as a SYSTEM service able to switch desktops, which is a different
+architecture and nobody has decided to build it.
+
+**Offline is not an interruption.** Already true and now written as a rule: an unreachable
+server never stops capture, the spool keeps everything, and the uploader drains it oldest
+first when the server returns. Only the spool quota may discard, and a discard reports a
+`CaptureGap` naming the window and the count.
+
+**The machine's name is write-once.** The agent asks once at first run and can never change
+it; a repeat of the same name converges, a different one is refused with `permission_denied`
+and audited. Only an administrator can change it, in the admin site. The tray menu is gone
+with it — its one item could no longer do anything, and a menu that cannot act is worse than
+none. The icon and its tooltip remain, which is all that is left of the agent's visibility to
+the person it watches.
+
+**Six categories.** Code, Job bidding, Learning, Chatting, Gaming, and Googling or AI, in
+that order, first match winning. Most match on window title because most of this happens in
+a browser, which means a title is as good as the answer gets. "Googling or AI" and "Learning"
+overlap by construction and the order decides between them; that split is a convention, not a
+measurement.
+
+---
+
 ### 2.4 Scope cut, 2026-10-10
 
 Three decisions, taken after the first end-to-end run, because the build had acquired machinery
@@ -841,4 +881,5 @@ gaps, and neither is a reason to run this on an untrusted network.
 | F2 | ◐ | The live wall: one tile per machine, refreshed every fifteen seconds by about twenty lines of vanilla JavaScript and no library. 801 server tests, ruff and mypy clean. A stale frame is refused by the image route as well as left off the page, so a reviewer cannot reach a frozen screen with nothing around it to say so. Watching is logged by the minute per watcher rather than by the frame — the amendment in F2 above says why, and what is and is not given up. The URL ordering was a real bug the tests caught: `live` was being swallowed by the day route, which matches any string on purpose so a mistyped date shows today, and so it quietly rendered the day page instead of the frame. **Driven end to end:** a real agent's 960x540 preview of this screen appeared on the wall, four fetches inside a minute wrote exactly one `live` access-log row, and when the agent was killed the route started answering 404 and the tile replaced the picture with "Not reporting. The last preview arrived 1 minute ago." |
 | F3 | ◐ | Categories and rules an administrator edits, the timeline strip, and a daily summary that accounts for every second. 818 server tests, ruff, mypy and format clean. `Category` and `CategoryRule` live in `apps/activity` because they are meaningless apart from the intervals they classify, and strictly downstream of them: changing a rule re-describes a day and never rewrites it, which has its own test. Rows are kept in four kinds — category, uncategorised, unattended, no data — and the arithmetic that they sum to the elapsed window is asserted directly rather than believed (FR-T1). The strip spans the whole clock face while the rows count only the hours that have happened, so today's hour marks stay true and the rest of the day reads as not yet rather than as missing. The per-application list from F1a is gone: two answers to one question, and this one can name its reasons. Found by the tests: the F1a chart helpers had been placing intervals at nine in the morning *today*, which is in the future when the suite runs at two, so the new clamp correctly ignored them — those tests now use a day that is over. Not yet driven end to end; the owner is testing this one by hand. |
 | F4 | ☐ | Retention and a setup guide. |
+| A2 | ◐ | The owner's four rules, 2026-10-11: capture never skips and the interval is back to 60s; offline spooling restated as a rule; the machine name made write-once with the tray menu removed; and the six categories installed. §2.8 records each, including the one that cannot be met in full — a user-session process cannot photograph the Windows lock screen, so "do not skip" is honoured as recording every interval rather than producing a picture of every interval. The review dashboard is untouched, as asked. |
 | A1 | ◐ | Agent reduced to one window, at the owner's instruction over four rounds on 2026-10-11. All test code and caches removed (§2.5); pause removed end to end (§2.5); the enrolment key removed so an agent needs only an address (§2.6); the monitoring notice, the consent gate on both halves, and the "what is monitored" screen removed, so the agent captures the moment it starts (§2.7). What is left of the agent's interface is the tray icon, one menu item reading "Register username…", and the window it opens — offered once at first run, dismissible, and reachable afterwards through `/api/v1/agent/identity`. Client builds with 0 warnings and `dotnet format` clean; server ruff, mypy, `manage.py check` and the migration check all clean, with five migrations (`org.0005_drop_pause`, `org.0006_open_enrolment`, `devices.0006_drop_pause`, `devices.0007_registered_username`, `devices.0008_active_on_arrival`). Constitution P4 struck, P7 rewritten, P1 narrowed — all three logged, and the P1 row is the one entry without the legal review the constitution requires for a P1 change. **Not yet run:** the owner is testing by hand, so the window, the tray and capture-without-consent are verified by the compiler and the type checker, not by watching them. |

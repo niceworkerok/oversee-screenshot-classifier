@@ -22,8 +22,9 @@ namespace Oversee.Core.Workers;
 /// withdrawn, and nothing is taken at all. A missing indicator stops the whole
 /// agent rather than skipping the capture.
 ///
-/// Then the blocklist. A blocked application in the foreground produces a row
-/// with no image, not a missing row — so the timeline shows "skipped because
+/// Then the blocklist — the only thing that now stops a capture being taken.
+/// A blocked application in the foreground produces a row with no image,
+/// not a missing row — so the timeline shows "skipped because
 /// of a privacy rule" rather than a hole a reviewer would read as absence
 /// (<c>specs/constitution.md</c> P3). The screenshot is never taken, rather
 /// than taken and discarded: the bytes of somebody's password manager should
@@ -166,12 +167,21 @@ internal sealed class CaptureWorker(
         if (stored == 0)
         {
             // Every display failed or came back blank. Recorded rather than
-            // passed over, so the gap has an explanation.
+            // passed over, so the minute is still on the record with a reason
+            // attached to it.
+            //
+            // "locked" when the agent could not read the foreground, which is
+            // what a locked workstation looks like from inside the user's
+            // session: the secure desktop is the input desktop, and a process
+            // here cannot photograph it. "secure_desktop" otherwise, meaning
+            // the screen was readable but every display came back empty.
+            var blind = window is null || !window.IsKnown;
+
             spool.AddSuppressed(
                 groupId,
                 clock.UtcNow,
                 reason: "interval",
-                suppressed: "secure_desktop",
+                suppressed: blind ? "locked" : "secure_desktop",
                 deviceTimezone: LocalTimezone.IanaName,
                 foregroundProcess: window?.ProcessName ?? string.Empty);
         }
@@ -184,25 +194,28 @@ internal sealed class CaptureWorker(
     /// Why this moment must not be photographed, or null to go ahead.
     /// </summary>
     /// <remarks>
-    /// An unreadable foreground still stops the capture: the agent cannot see
-    /// what is in front — a UAC prompt, the secure desktop, a session with
-    /// nothing focused — and photographing something it cannot identify is the
-    /// wrong way to resolve that doubt.
+    /// Only an administrator's blocklist stops a capture now. An unreadable
+    /// foreground used to stop one too, on the reasoning that photographing
+    /// something the agent cannot identify is the wrong way to resolve doubt.
+    /// The rule changed on 2026-10-11: every minute is attempted, and a
+    /// moment with no usable picture is recorded with the reason instead.
     ///
-    /// But it is recorded as the secure desktop rather than as the blocklist,
-    /// and the difference matters to whoever reads the timeline later. The
-    /// blocklist means a rule an administrator wrote matched a named
-    /// application. The secure desktop means the agent was blind. Reporting
-    /// the first when the second happened tells a reviewer a privacy rule
-    /// applied when nothing of the kind did — found when every moment of an
-    /// end-to-end run came back as "blocklist" on a machine with nothing in
-    /// focus.
+    /// The distinction in that reason matters to whoever reads the timeline.
+    /// The blocklist means a rule an administrator wrote matched a named
+    /// application. Locked means the agent was blind. Reporting the first
+    /// when the second happened tells a reviewer a privacy rule applied when
+    /// nothing of the kind did — found when every moment of an end-to-end run
+    /// came back as "blocklist" on a machine with nothing in focus.
     /// </remarks>
     private static string? SuppressionFor(AgentPolicy rules, ForegroundWindow? window)
     {
         if (window is null || !window.IsKnown)
         {
-            return "secure_desktop";
+            // Not a reason to skip any more. The agent used to refuse to
+            // photograph a moment it could not identify; the rule now is that
+            // every minute is attempted, so this falls through and the
+            // capture itself decides whether there was anything to see.
+            return null;
         }
 
         if (rules.IsBlocked(window.ProcessName))

@@ -140,9 +140,24 @@ code path may cause it to capture another machine's output.
 
 ### 5.2 Agent — enrollment and identity — `FR-A*`
 
-**FR-A1 — Token enrollment** · P0
-A device is enrolled by entering a single-use, time-limited enrollment token issued by an
-administrator. On success the agent receives and securely stores device credentials.
+**FR-A4 — Write-once machine identity** · P0
+**Added 2026-10-11.** When an agent first joins, the person at the machine is asked once for
+a name, which is stored on the device as `registered_username` and shown beside its
+screenshots. The agent can never change it afterwards: the endpoint accepts a repeat of the
+same name so a retried request converges, and refuses a different one with
+`permission_denied` and an audit row. Only an administrator can change it, in the admin site.
+
+A name the monitored person could rewrite is not an identity — it is a field they can empty
+the moment a day looks bad.
+
+**FR-A1 — ~~Token enrollment~~ Open enrollment** · P0
+**Amended 2026-10-10 and again 2026-10-11; see `plan.md` §2.6.** Enrolment now carries no
+credential at all: any machine that can reach the server joins the organization named by
+`OVERSEE_ENROLMENT_ORG`. The original requirement follows, struck, because what it protected
+against is now unprotected and that should be legible rather than deleted.
+
+> ~~A device is enrolled by entering a single-use, time-limited enrollment token issued by an
+> administrator. On success the agent receives and securely stores device credentials.~~
 
 - *Given* a valid unexpired token and a device not already enrolled
 - *When* the token is submitted
@@ -170,8 +185,12 @@ start.
 ### 5.3 Agent — capture — `FR-P*`
 
 **FR-P1 — Interval capture** · P0
-Capture all displays every `capture_interval_seconds` (policy; default 180, range 30–3600),
-with ±15% jitter to avoid lockstep load.
+**Amended 2026-10-11.** Capture all displays every `capture_interval_seconds` (policy;
+default **60**, range 30–3600), with ±`interval_jitter_pct` jitter to avoid lockstep load.
+
+The interval is now a floor the agent must meet rather than a target it may miss. Every
+interval produces a record: a picture when there is one to take, and a row naming the reason
+when there is not. There is no condition under which a minute passes unaccounted for.
 
 **FR-P2 — Activity-triggered capture** · P0
 Additionally capture when a *significant* activity change occurs, rate-limited to at most
@@ -183,10 +202,19 @@ one extra capture per `min_capture_gap_seconds` (default 30):
 - the session returns from idle (FR-P3), or
 - display topology changes (monitor attached/detached, resolution change).
 
-**FR-P3 — Idle suppression** · P0
-After `idle_threshold_seconds` (default 300) with no input (`GetLastInputInfo`), capture
-stops and an `IdleStarted` event is emitted. On next input, capture resumes with an immediate
-capture and an `IdleEnded` event carrying the idle duration.
+**FR-P3 — ~~Idle suppression~~ Idle labelling** · P0
+**Amended 2026-10-11. Idle no longer stops capture.** The owner's rule is that capture never
+skips, so `idle_threshold_seconds` (default 300) now only *labels* time: input quieter than
+the threshold is reported as an idle interval and shown as such on the review pages. The
+screenshots continue at the normal interval throughout.
+
+This was also the behaviour the code already had — the capture path never consulted the
+threshold — so the amendment makes the written rule match what shipped rather than changing
+it. What follows was the previous requirement, kept struck so the change is legible:
+
+> ~~After `idle_threshold_seconds` with no input (`GetLastInputInfo`), capture stops and an
+> `IdleStarted` event is emitted. On next input, capture resumes with an immediate capture
+> and an `IdleEnded` event carrying the idle duration.~~
 
 - *Given* idle threshold 300s and the user leaves at 10:00:00
 - *When* 10:05:00 passes with no input
@@ -201,10 +229,25 @@ One image per display per capture, grouped under a single `CaptureGroup` sharing
 timestamp. Each image records display index, bounds, scale factor, and whether it held the
 foreground window.
 
-**FR-P5 — Locked / RDP / secure-desktop handling** · P1
-When the session is locked, the Secure Desktop (UAC / Ctrl-Alt-Del) is active, or the session
-is disconnected, the agent must not attempt capture and emits a `SessionStateChanged` event
-instead. A failed capture must never produce a partial or black image upload.
+**FR-P5 — Locked / RDP / secure-desktop handling** · P0
+**Amended 2026-10-11.** The agent now *attempts* a capture every interval regardless of
+session state, instead of refusing when it cannot read the foreground. What it may not do is
+invent one: a frame that comes back blank is discarded and the moment is recorded with a
+reason.
+
+A locked workstation therefore appears as an unbroken run of one-minute records carrying the
+reason `locked`, never as a gap.
+
+**Known limit, stated because the requirement cannot be met in full.** A process inside the
+user's session cannot photograph the Windows lock screen. When the workstation locks, the
+secure desktop becomes the input desktop; `GetForegroundWindow` returns 0 and
+`OpenInputDesktop` is refused, both confirmed on the owner's machine on 2026-10-11, and a
+screen grab from the user session returns black. Photographing it would require the agent to
+run as a SYSTEM service able to switch desktops, which is a different architecture and is
+recorded as a decision nobody has taken. Until then "do not skip" is honoured as *record
+every interval*, not as *produce a picture of every interval*.
+
+A failed capture must never produce a partial or black image upload.
 
 **FR-P6 — Near-duplicate suppression** · P1
 If a capture's perceptual hash is within Hamming distance 3 of the previous capture for the
@@ -225,6 +268,13 @@ encoding.
 **FR-U1 — Durable local spool** · P0
 Every capture is written to a local SQLite spool + image file **before** any upload is
 attempted. No capture is lost across process kill, crash, or power loss.
+
+**Restated 2026-10-11 at the owner's request, as a rule rather than an implementation note.**
+An unreachable server never stops capture. The agent keeps taking screenshots on the normal
+interval and keeps them locally; when the server comes back it uploads everything it did not
+manage to send, oldest first. The only thing that may discard a capture is the spool quota
+(`max_spool_mb`, default 2048), and a discard is itself reported as a `CaptureGap` naming the
+window and the count, so a machine offline long enough to overflow still explains the hole.
 
 - *Given* 40 unsent captures in the spool
 - *When* the process is killed (`TerminateProcess`) and restarted
@@ -394,6 +444,29 @@ from image content.
 An administrator defines ordered rules mapping a process name or a window-title pattern to a
 category. The rules are the entire algorithm: there is no model, no weighting, and no training.
 Correcting a wrong answer means editing a rule.
+
+**FR-T4 — The starting categories** · P0
+**Added 2026-10-11.** A new organization starts with six categories, named by the owner,
+checked in this order because the first matching rule wins:
+
+| Order | Category | Mostly matched on |
+|---|---|---|
+| 10 | Code | Editors, IDEs, terminals, git |
+| 20 | Job bidding | Window titles naming Upwork, Freelancer, Fiverr, Toptal, job boards |
+| 30 | Learning | Titles naming documentation, Stack Overflow, course sites, tutorials |
+| 40 | Chatting | Slack, Teams, Discord, Telegram, WhatsApp |
+| 50 | Gaming | Steam, Epic, Twitch, game titles |
+| 90 | Googling or AI | Last: any remaining browser time, and titles naming a search or AI site |
+
+They are defaults, not fixtures: `setup` writes them only into an organization that has none,
+and never restores or overwrites one an administrator has edited.
+
+**Two limits on what these numbers mean.** Most of these happen in a browser, so most rules
+match the window title — and a title is whatever the site called itself, so a documentation
+tab left open counts as learning whether or not anybody is reading it. And "Googling or AI"
+and "Learning" overlap by construction: the same ChatGPT tab can be either, nothing
+observable separates them, and the order above decides it. That split is a convention, not a
+measurement, and should not be quoted as one.
 
 - *Given* a rule mapping `Code.exe` to "Coding"
 - *When* the day is summarised
