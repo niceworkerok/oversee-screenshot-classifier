@@ -27,16 +27,6 @@ public sealed record AgentPolicy
     /// <summary>Which version of the organization's rules this is.</summary>
     public required int PolicyVersion { get; init; }
 
-    /// <summary>What the monitored person is shown and must acknowledge.</summary>
-    public required string DisclosureText { get; init; }
-
-    /// <summary>
-    /// Digest of the wording. Consent is keyed on this rather than on the
-    /// version, so a change to the notice requires a fresh acknowledgement
-    /// while a change to an interval does not.
-    /// </summary>
-    public required string DisclosureSha256 { get; init; }
-
     public required int CaptureIntervalSeconds { get; init; }
 
     /// <summary>
@@ -45,7 +35,7 @@ public sealed record AgentPolicy
     /// </summary>
     public required int IntervalJitterPct { get; init; }
 
-    /// <summary>Floor on the gap between captures, whatever else triggers one.</summary>
+    /// <summary>Floor under the jittered interval, so it cannot collapse.</summary>
     public required int MinCaptureGapSeconds { get; init; }
 
     /// <summary>How long without input counts as idle.</summary>
@@ -59,12 +49,9 @@ public sealed record AgentPolicy
 
     public required int WebpQuality { get; init; }
 
-    public required int MaxImageBytes { get; init; }
-
     public required int MaxSpoolMb { get; init; }
 
-    public required int HeartbeatIntervalSeconds { get; init; }
-
+    /// <summary>How often the agent asks the server for its rules again.</summary>
     public required int PolicyPollIntervalSeconds { get; init; }
 
     /// <summary>
@@ -76,8 +63,6 @@ public sealed record AgentPolicy
 
     /// <summary>Window-title patterns never captured.</summary>
     public required IReadOnlyList<string> BlockedTitlePatterns { get; init; }
-
-    public required int RetentionDays { get; init; }
 
     // Every computed member below is excluded from serialisation, and
     // Fingerprint has to be: it is computed by serialising this record, so
@@ -93,13 +78,10 @@ public sealed record AgentPolicy
     public TimeSpan IdleThreshold => TimeSpan.FromSeconds(IdleThresholdSeconds);
 
     [JsonIgnore]
-    public TimeSpan HeartbeatInterval => TimeSpan.FromSeconds(HeartbeatIntervalSeconds);
+    public long MaxSpoolBytes => (long)MaxSpoolMb * 1024 * 1024;
 
     [JsonIgnore]
     public TimeSpan PolicyPollInterval => TimeSpan.FromSeconds(PolicyPollIntervalSeconds);
-
-    [JsonIgnore]
-    public long MaxSpoolBytes => (long)MaxSpoolMb * 1024 * 1024;
 
     /// <summary>
     /// Whether an application must never be captured under these rules.

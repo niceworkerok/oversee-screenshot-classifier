@@ -547,21 +547,16 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
     private static AgentPolicy ToAgentPolicy(JsonElement policy) => new()
     {
         PolicyVersion = policy.GetProperty("policy_version").GetInt32(),
-        DisclosureText = policy.GetProperty("disclosure_text").GetString() ?? string.Empty,
-        DisclosureSha256 = policy.GetProperty("disclosure_sha256").GetString() ?? string.Empty,
         CaptureIntervalSeconds = policy.GetProperty("capture_interval_seconds").GetInt32(),
         IntervalJitterPct = policy.GetProperty("interval_jitter_pct").GetInt32(),
         MinCaptureGapSeconds = policy.GetProperty("min_capture_gap_seconds").GetInt32(),
         IdleThresholdSeconds = policy.GetProperty("idle_threshold_seconds").GetInt32(),
         ImageLongEdgePx = policy.GetProperty("image_long_edge_px").GetInt32(),
         WebpQuality = policy.GetProperty("webp_quality").GetInt32(),
-        MaxImageBytes = policy.GetProperty("max_image_bytes").GetInt32(),
         MaxSpoolMb = policy.GetProperty("max_spool_mb").GetInt32(),
-        HeartbeatIntervalSeconds = policy.GetProperty("heartbeat_interval_seconds").GetInt32(),
         PolicyPollIntervalSeconds = policy.GetProperty("policy_poll_interval_seconds").GetInt32(),
         BlockedProcesses = Strings(policy, "blocked_processes"),
         BlockedTitlePatterns = Strings(policy, "blocked_title_patterns"),
-        RetentionDays = policy.GetProperty("retention_days").GetInt32(),
     };
 
     private static IReadOnlyList<string> Strings(JsonElement parent, string property) =>
