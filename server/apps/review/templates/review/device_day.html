@@ -13,7 +13,24 @@
     {% endif %}
   </p>
 
-  {% if hours or applications %}
+  {% if summary.segments %}
+    <section class="chart timeline">
+      <h2>The day, in order</h2>
+      <div class="strip">
+        {% for segment in summary.segments %}
+          <span class="seg"
+                style="left: {{ segment.left }}%; width: {{ segment.width }}%; background: {{ segment.colour }}"
+                title="{{ segment.starts_at|date:'H:i' }} &middot; {{ segment.label }} &middot; {{ segment.minutes }}m"></span>
+        {% endfor %}
+      </div>
+      <div class="ruler">
+        <span>00:00</span><span>04:00</span><span>08:00</span>
+        <span>12:00</span><span>16:00</span><span>20:00</span><span>24:00</span>
+      </div>
+    </section>
+  {% endif %}
+
+  {% if hours or summary.rows %}
     <section class="charts">
       <div class="chart">
         <h2>Captures through the day</h2>
@@ -31,22 +48,42 @@
       </div>
 
       <div class="chart">
-        <h2>Time by application</h2>
-        {% if applications %}
+        <h2>How the day was spent</h2>
+        {# Every second of the window is in exactly one row, and the rows add
+           up to the elapsed time. A summary that quietly dropped the awkward
+           parts would be a more flattering number and a less true one. #}
+        {% if summary.rows %}
           <div class="apps">
-            {% for app in applications %}
-              <div class="app">
-                <div class="name">{{ app.label }}</div>
-                <div class="track"><div class="fill" style="width: {{ app.width }}%"></div></div>
-                <div class="mins">{{ app.minutes }}m</div>
+            {% for row in summary.rows %}
+              <div class="app {{ row.kind }}">
+                <div class="name">
+                  <span class="swatch" style="background: {{ row.colour }}"></span>
+                  {{ row.label }}
+                </div>
+                <div class="track">
+                  <div class="fill"
+                       style="width: {{ row.share }}%; background: {{ row.colour }}"></div>
+                </div>
+                <div class="mins">{{ row.minutes }}m</div>
               </div>
+              {# The rule that claimed the time, next to the time it claimed.
+                 A number nobody can trace back to a reason is not something a
+                 supervisor should be acting on. #}
+              {% for reason in row.reason_lines %}
+                <div class="reason">{{ reason.rule }} &middot; {{ reason.minutes }}m</div>
+              {% endfor %}
             {% endfor %}
           </div>
-          {# Observation, not a verdict. These are the intervals the agent
-             reported; nothing here says what the time was worth. #}
-          <p class="quiet note">Reported by the agent. Idle, locked and paused time is
-            included and named, so the figures add up to the day rather than to a
-            flattering part of it.</p>
+
+          <p class="quiet note">
+            {{ summary.elapsed_minutes }} minutes elapsed, all of it accounted for.
+            Idle, locked and paused time is named rather than dropped, and time no
+            rule claimed stays uncategorised.
+            {% if not summary.has_rules %}
+              No categories exist yet, so every working minute is uncategorised —
+              add some under Activity in the admin.
+            {% endif %}
+          </p>
         {% else %}
           <p class="quiet">No activity reported for this day.</p>
         {% endif %}

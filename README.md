@@ -8,11 +8,74 @@ Monitoring here is transparent by construction — the monitored person always k
 can pause it within a budget, and every supervisor view of a screenshot is itself logged. See
 [`specs/constitution.md`](./specs/constitution.md) for the rules that are not negotiable.
 
-> **Status: the agent works end to end.** A workstation enrols, shows its notice, records
-> consent, and its screenshots arrive on the server under the right device. What is missing is
-> the half a supervisor uses: there is no page that shows a screenshot yet. That is the next
-> four steps, listed in [`plan.md`](./specs/plan.md), which is also where every deliberate
-> departure from the specifications below is recorded.
+> **Status: both halves work end to end.** A workstation enrols from a configuration file with
+> nothing typed at it, shows its notice, records consent, and its screenshots arrive on the
+> server. A supervisor signs in and gets the machines, one machine's day with its screenshots,
+> a live wall of what is on each screen now, and a summary of the day by rules an administrator
+> writes. One step is left — retention and a setup guide — and it is F4 in
+> [`plan.md`](./specs/plan.md), which is also where every deliberate departure from the
+> specifications below is recorded.
+
+---
+
+## Running it
+
+You need [uv](https://docs.astral.sh/uv/) on `PATH` and the .NET 10 SDK. Everything runs on one
+machine; the server listens on loopback.
+
+**The server**, once:
+
+```
+cd server
+uv sync
+uv run python manage.py migrate
+uv run python manage.py setup --username admin --password admin
+```
+
+`setup` creates the organisation, the capture policy, your login, a starting set of
+categorisation rules, and one enrolment key. It prints the key once and stores only its digest,
+so copy it now. Running `setup` again replaces the key and leaves everything else alone.
+
+Then, in a terminal you leave open:
+
+```
+cd server
+uv run python manage.py runserver 127.0.0.1:8000
+```
+
+**The agent.** Put the key from `setup` into `client/Oversee.Agent/oversee.config.json` — copy
+`oversee.config.example.json` beside it if the file is not there, since the real one is
+gitignored and never holds a committed credential:
+
+```json
+{ "serverBaseUrl": "http://127.0.0.1:8000", "enrolmentKey": "the-key-setup-printed" }
+```
+
+```
+cd client
+dotnet build -c Release
+.\Oversee.Agent\bin\Release\net10.0-windows\Oversee.Agent.exe
+```
+
+The agent enrols itself on first run with nothing to type. It then shows the monitoring notice
+and captures nothing at all until somebody accepts it — that refusal is the point of it, not a
+step to work around ([constitution P1](./specs/constitution.md)).
+
+**What to open**, signed in as the account `setup` made:
+
+| Page | What it is |
+|---|---|
+| <http://127.0.0.1:8000/> | The machines, and when each last checked in |
+| <http://127.0.0.1:8000/review/wall/> | What is on every screen now, refreshed every 15 seconds |
+| `/review/device/<id>/` | One machine's day: screenshots, the timeline, the summary |
+| <http://127.0.0.1:8000/admin/activity/category/> | The categorisation rules. Edit these; the summary follows |
+
+Two things worth knowing. A screenshot can only be reached through a page that records the view
+first, so there is no second way to the image files. And if a sign-in returns `429`, repeated
+attempts have locked the address out — `uv run python manage.py axes_reset` clears it.
+
+`uv run python manage.py watch_captures` prints captures as they arrive, which is the quickest
+way to tell a silent agent from a silent server.
 
 ---
 

@@ -83,7 +83,7 @@
             height: 100%; }
     .hour .bar { background: #1a4f8a; min-height: 1px; border-radius: 2px 2px 0 0; }
     .hour .tick { font-size: 10px; color: var(--muted); text-align: center; height: 12px; }
-    .apps { display: flex; flex-direction: column; gap: 7px; }
+    .apps { display: grid; grid-template-columns: 1fr; gap: 7px; }
     .app { display: grid; grid-template-columns: 150px 1fr 48px; gap: 10px;
            align-items: center; font-size: 13px; }
     .app .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -105,6 +105,22 @@
     .tile .caption { display: flex; gap: 10px; align-items: baseline; padding: 7px 2px; }
     .tile .who { font-weight: 600; }
     .tile .when { margin-left: auto; font-size: 12px; }
+
+    /* The day as a clock face. Positioned absolutely as percentages of the
+       whole window so the hour marks underneath stay true, including today,
+       where the hours that have not happened are simply not drawn. */
+    .timeline { margin-bottom: 18px; }
+    .strip { position: relative; height: 34px; background: var(--page);
+             border: 1px solid var(--line); overflow: hidden; }
+    .strip .seg { position: absolute; top: 0; bottom: 0; min-width: 1px; }
+    .ruler { display: flex; justify-content: space-between; font-size: 11px;
+             color: var(--muted); font-variant-numeric: tabular-nums; margin-top: 4px; }
+    .swatch { display: inline-block; width: 10px; height: 10px; border-radius: 2px;
+              margin-right: 6px; vertical-align: baseline; }
+    .reason { grid-column: 1 / -1; font-size: 12px; color: var(--muted);
+              padding-left: 16px; margin-top: -3px; }
+    /* The rows that are not a verdict read quieter than the ones that are. */
+    .app.no_data .name, .app.uncategorised .name, .app.unattended .name { color: var(--muted); }
 
     header nav { display: flex; gap: 14px; }
     header nav a.here { font-weight: 600; }

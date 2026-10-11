@@ -29,8 +29,10 @@ app stores the observations only; it does not categorise.
 from __future__ import annotations
 
 from datetime import timedelta
+from fnmatch import fnmatch
 from typing import ClassVar
 
+from django.core.validators import RegexValidator
 from django.db import models
 from django.utils import timezone
 
@@ -145,3 +147,113 @@ class ActivityInterval(models.Model):
         intervals.
         """
         return self.kind == IntervalKind.FOREGROUND
+
+
+class MatchField(models.TextChoices):
+    """What a rule looks at.
+
+    Two fields, because one is not enough for a browser. Every tab of Chrome
+    is the same process, so a rule that could only see process names would put
+    documentation and a card game in the same bucket and be unarguable about
+    it.
+    """
+
+    PROCESS = "process", "Application file name"
+    TITLE = "title", "Window title"
+
+
+class Category(models.Model):
+    """A name an administrator gives to some of the day.
+
+    This is the whole of the product's opinion about what time was worth, and
+    it is deliberately not the product's opinion at all: an administrator
+    writes the names and the rules, both are readable, and the rule that
+    claimed a stretch of time is shown next to it. Nothing here scores, ranks
+    or infers (`specs/constitution.md` P4, `specs/spec.md` FR-T2).
+
+    Categories cover only foreground intervals. Idle, locked and paused time is
+    never categorised, because "not at the keyboard" is an observation and
+    putting it in a bucket called anything would make it a judgement.
+    """
+
+    organization = models.ForeignKey(
+        "org.Organization",
+        on_delete=models.CASCADE,
+        related_name="categories",
+    )
+    name = models.CharField(max_length=60)
+    colour = models.CharField(
+        max_length=7,
+        default="#6b7280",
+        validators=[RegexValidator(r"^#[0-9a-fA-F]{6}$", "Six hex digits after a #.")],
+        help_text="How this shows on the timeline, as #rrggbb.",
+    )
+    # Decides which rule wins when two match. Shown to the administrator for
+    # that reason rather than hidden as an implementation detail.
+    position = models.PositiveIntegerField(
+        default=100,
+        help_text="Lower numbers are checked first. The first rule that matches wins.",
+    )
+    created_at = models.DateTimeField(default=timezone.now, editable=False)
+
+    class Meta:
+        verbose_name_plural = "categories"
+        ordering: ClassVar[list[str]] = ["position", "name"]
+        constraints: ClassVar[list] = [
+            models.UniqueConstraint(
+                fields=["organization", "name"], name="one_category_name_per_organization"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return self.name
+
+
+class CategoryRule(models.Model):
+    """One readable reason a stretch of time landed in a category.
+
+    A glob rather than a regular expression, and that is a decision about who
+    writes these. `chrome.exe` matches that application and nothing else;
+    `*youtube*` matches any window whose title mentions it. An administrator
+    can read both and predict what they will do, which is the property that
+    matters when the output is a statement about somebody's working day.
+
+    Matching is case-insensitive, because window titles are not consistent
+    about it and a rule that silently missed half a day would be worse than no
+    rule at all.
+    """
+
+    category = models.ForeignKey(Category, on_delete=models.CASCADE, related_name="rules")
+    field = models.CharField(max_length=10, choices=MatchField.choices, default=MatchField.PROCESS)
+    pattern = models.CharField(
+        max_length=200,
+        help_text="Matched with * as a wildcard, ignoring case. For example "
+        "chrome.exe, or *invoice* for a window title.",
+    )
+    position = models.PositiveIntegerField(default=100)
+
+    class Meta:
+        ordering: ClassVar[list[str]] = ["position", "pk"]
+        constraints: ClassVar[list] = [
+            models.UniqueConstraint(
+                fields=["category", "field", "pattern"], name="one_rule_per_pattern_per_category"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.get_field_display()} matches {self.pattern}"
+
+    def describe(self) -> str:
+        """What to show beside the time this rule claimed."""
+        noun = "application" if self.field == MatchField.PROCESS else "window title"
+        return f"{noun} matches {self.pattern}"
+
+    def matches(self, interval: ActivityInterval) -> bool:
+        subject = (
+            interval.foreground_process
+            if self.field == MatchField.PROCESS
+            else interval.foreground_title
+        )
+        if not subject:
+            return False
+        return fnmatch(subject.casefold(), self.pattern.casefold())

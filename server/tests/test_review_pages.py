@@ -8,7 +8,7 @@ rest — the device list, the day view — is ordinary rendering, tested thinly.
 from __future__ import annotations
 
 import hashlib
-from datetime import timedelta
+from datetime import datetime, time, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -20,7 +20,13 @@ from django.utils import timezone
 
 from apps.accounts.models import Role
 from apps.accounts.services import create_profile
-from apps.activity.models import ActivityInterval, IntervalKind
+from apps.activity.models import (
+    ActivityInterval,
+    Category,
+    CategoryRule,
+    IntervalKind,
+    MatchField,
+)
 from apps.audit.models import AccessLog, ImageVariant
 from apps.captures.models import CaptureReason, SuppressionReason
 from apps.captures.services import record_suppressed_capture, store_capture
@@ -329,6 +335,14 @@ class TestADevicesDay:
         assert response.status_code == 200
 
 
+YESTERDAY = timezone.localdate() - timedelta(days=1)
+
+
+def yesterdays_page(client: Client, device: Device) -> str:
+    url = reverse("review:device-day-on", args=[device.pk, YESTERDAY.isoformat()])
+    return client.get(url).content.decode()
+
+
 def an_interval(
     device: Device,
     *,
@@ -337,11 +351,18 @@ def an_interval(
     minutes: int = 10,
     at_hour: int = 9,
 ) -> ActivityInterval:
+    """One interval at nine in the morning, yesterday.
+
+    Yesterday, deliberately. The summary counts today only as far as now, so
+    an interval placed at nine on a page fetched at two in the morning sits in
+    the future and is correctly ignored — which is how these tests first
+    failed. A day that is over has no such edge.
+    """
     import uuid
 
-    start = timezone.localtime(timezone.now()).replace(
-        hour=at_hour, minute=0, second=0, microsecond=0
-    )
+    start = timezone.make_aware(
+        datetime.combine(YESTERDAY, time.min), timezone.get_current_timezone()
+    ) + timedelta(hours=at_hour)
     return ActivityInterval.objects.create(
         client_interval_id=uuid.uuid4(),
         device=device,
@@ -353,10 +374,9 @@ def an_interval(
 
 
 class TestTheCharts:
-    """Two shapes on a device's day: captures per hour, and time per
-    application. Both are summaries of rows the agent already sends, so the
-    risk here is not collection but misrepresentation — a chart that drops the
-    awkward parts of a day reads as a better day than happened."""
+    """What a device's day looks like on the page: captures per hour, the
+    timeline strip, and the summary. The arithmetic behind the summary is
+    tested in test_day_summary.py; this is about what reaches the HTML."""
 
     def test_the_day_always_has_twenty_four_bars(self, signed_in: Client, device: Device) -> None:
         """Including the empty hours. Showing only the hours with data would
@@ -384,20 +404,22 @@ class TestTheCharts:
         assert bars[15] == {"hour": 15, "count": 1, "height": 50}
         assert bars[0] == {"hour": 0, "count": 0, "height": 0}
 
-    def test_time_is_summed_per_application_longest_first(
-        self, signed_in: Client, device: Device
+    def test_a_category_appears_with_the_rule_that_claimed_the_time(
+        self, signed_in: Client, device: Device, organization: Organization
     ) -> None:
-        an_interval(device, process="Code.exe", minutes=20)
-        an_interval(device, process="Code.exe", minutes=10, at_hour=11)
-        an_interval(device, process="chrome.exe", minutes=5)
+        """A number nobody can trace back to a reason is not something a
+        supervisor should be acting on."""
+        made = Category.objects.create(organization=organization, name="Development")
+        CategoryRule.objects.create(category=made, field=MatchField.PROCESS, pattern="Code.exe")
+        an_interval(device, process="Code.exe", minutes=30)
 
-        body = signed_in.get(reverse("review:device-day", args=[device.pk])).content.decode()
+        body = yesterdays_page(signed_in, device)
 
-        assert body.index("Code.exe") < body.index("chrome.exe")
+        assert "Development" in body
+        assert "application matches Code.exe" in body
         assert "30m" in body
-        assert "5m" in body
 
-    def test_idle_and_locked_time_is_named_rather_than_dropped(
+    def test_unattended_time_is_named_rather_than_dropped(
         self, signed_in: Client, device: Device
     ) -> None:
         """A total that quietly excluded the time nobody was typing would be a
@@ -405,44 +427,38 @@ class TestTheCharts:
         an_interval(device, kind=IntervalKind.IDLE, process="", minutes=15)
         an_interval(device, kind=IntervalKind.LOCKED, process="", minutes=25, at_hour=12)
 
-        body = signed_in.get(reverse("review:device-day", args=[device.pk])).content.decode()
+        body = yesterdays_page(signed_in, device)
 
         assert "Present but no input" in body
         assert "Session locked" in body
 
-    def test_an_unnamed_application_is_labelled_not_blank(self, device: Device) -> None:
-        """The agent reports a foreground interval with no process name when a
-        secure desktop was up. An empty row would look like a rendering bug."""
-        from apps.review.views import _time_by_application
+    def test_time_no_rule_claimed_is_shown_as_uncategorised(
+        self, signed_in: Client, device: Device
+    ) -> None:
+        """Never folded into a category, and never left out."""
+        an_interval(device, process="mystery.exe", minutes=20)
 
-        an_interval(device, process="", minutes=7)
+        body = yesterdays_page(signed_in, device)
 
-        rows = _time_by_application(device, _midnight_today())
+        assert "Uncategorised" in body
+        assert "No categories exist yet" in body
 
-        assert rows == [{"label": "unknown application", "minutes": 7, "width": 100}]
-
-    def test_yesterdays_intervals_do_not_count_towards_today(self, device: Device) -> None:
-        from apps.review.views import _time_by_application
-
-        interval = an_interval(device, minutes=30)
-        ActivityInterval.objects.filter(pk=interval.pk).update(
-            started_at=interval.started_at - timedelta(days=1),
-            ended_at=interval.ended_at - timedelta(days=1),
-        )
-
-        assert _time_by_application(device, _midnight_today()) == []
-
-    def test_a_day_with_nothing_reported_says_so(self, signed_in: Client, device: Device) -> None:
+    def test_a_day_with_no_intervals_is_all_no_data(
+        self, signed_in: Client, device: Device
+    ) -> None:
+        """Rather than an empty panel, which reads as a broken page instead of
+        as a machine that was not running."""
         a_screenshot(device)
 
         body = signed_in.get(reverse("review:device-day", args=[device.pk])).content.decode()
 
-        assert "No activity reported for this day" in body
+        assert "No data" in body
+        assert "all of it accounted for" in body
 
+    def test_the_timeline_strip_is_drawn(self, signed_in: Client, device: Device) -> None:
+        an_interval(device, process="Code.exe", minutes=30)
 
-def _midnight_today() -> Any:
-    from datetime import datetime, time
+        body = yesterdays_page(signed_in, device)
 
-    return timezone.make_aware(
-        datetime.combine(timezone.localdate(), time.min), timezone.get_current_timezone()
-    )
+        assert 'class="strip"' in body
+        assert 'class="seg"' in body

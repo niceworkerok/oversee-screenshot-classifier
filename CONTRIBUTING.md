@@ -140,14 +140,15 @@ To actually run it, rather than test it:
 
 ```bash
 cd server
-uv run python manage.py runserver 127.0.0.1:8000   # one terminal
-uv run python manage.py issue_code                 # prints a single-use code
-uv run python manage.py watch_captures             # prints screenshots as they arrive
+uv run python manage.py setup --username admin --password admin   # once; prints the enrolment key
+uv run python manage.py runserver 127.0.0.1:8000                  # one terminal
+uv run python manage.py watch_captures                            # prints captures as they arrive
 ```
 
-Then start `client/Oversee.Agent/bin/Release/net10.0-windows/Oversee.Agent.exe`, type the code,
-and accept the notice. The agent reads its server address from `oversee.config.json` beside the
-executable. Nothing is captured until the notice is accepted — that is the point of it.
+Put the printed key into `oversee.config.json` beside the agent's executable, then start
+`client/Oversee.Agent/bin/Release/net10.0-windows/Oversee.Agent.exe`. It enrols itself with
+nothing typed at it and then shows the notice. Nothing is captured until the notice is accepted
+— that is the point of it. The full walkthrough is in [`README.md`](./README.md#running-it).
 
 ### Agent skills
 

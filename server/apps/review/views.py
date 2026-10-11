@@ -16,14 +16,14 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from django.contrib.auth.decorators import login_required
-from django.db.models import Count, F, Max, Sum
+from django.db.models import Count, Max
 from django.http import FileResponse, Http404, HttpRequest, HttpResponse
 from django.shortcuts import render
 from django.utils import timezone
 from django.utils.timesince import timesince
 
 from apps.accounts.services import profile_of
-from apps.activity.models import ActivityInterval, IntervalKind
+from apps.activity.summary import summarise_day
 from apps.audit.models import AccessLog, ImageVariant
 from apps.captures.models import CaptureGroup, Screenshot
 from apps.common.blobstore import get_blob_store
@@ -116,7 +116,7 @@ def device_day(request: HttpRequest, device_id: str, day: str | None = None) -> 
             "device": device,
             "day": on,
             "hours": _captures_by_hour(groups),
-            "applications": _time_by_application(device, start),
+            "summary": summarise_day(device, since=start, until=start + timedelta(days=1)),
             "previous_day": on - timedelta(days=1),
             "next_day": on + timedelta(days=1) if on < timezone.localdate() else None,
             "moments": moments,
@@ -270,48 +270,4 @@ def _captures_by_hour(groups: Any) -> list[dict[str, Any]]:
     return [
         {"hour": hour, "count": count, "height": round(count * 100 / tallest)}
         for hour, count in enumerate(counts)
-    ]
-
-
-def _time_by_application(device: Device, start: datetime) -> list[dict[str, Any]]:
-    """Which applications the day was spent in, longest first.
-
-    Observation, not inference: these are the intervals the agent reported,
-    summed. Nothing here judges what the time was worth — categories and the
-    rules behind them arrive in F4, and when they do the rule that matched
-    will be shown beside the time it claimed.
-
-    Time the agent could not attribute is kept and labelled rather than
-    dropped, for the same reason a suppressed capture is a row: a total that
-    quietly excluded the awkward parts would be a more flattering number and a
-    less true one.
-    """
-    rows = (
-        ActivityInterval.objects.filter(
-            device=device, started_at__gte=start, started_at__lt=start + timedelta(days=1)
-        )
-        .values("kind", "foreground_process")
-        .annotate(seconds=Sum(F("ended_at") - F("started_at")))
-    )
-
-    totals: dict[str, float] = {}
-    for row in rows:
-        if row["kind"] == IntervalKind.FOREGROUND:
-            label = row["foreground_process"] or "unknown application"
-        else:
-            label = dict(IntervalKind.choices).get(row["kind"], row["kind"])
-
-        seconds = row["seconds"]
-        totals[label] = totals.get(label, 0.0) + (
-            seconds.total_seconds() if isinstance(seconds, timedelta) else float(seconds or 0)
-        )
-
-    longest = max(totals.values(), default=0.0) or 1.0
-    return [
-        {
-            "label": label,
-            "minutes": round(seconds / 60),
-            "width": round(seconds * 100 / longest),
-        }
-        for label, seconds in sorted(totals.items(), key=lambda item: -item[1])
     ]

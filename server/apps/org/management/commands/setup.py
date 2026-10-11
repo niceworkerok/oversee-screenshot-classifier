@@ -21,6 +21,7 @@ from django.db import transaction
 
 from apps.accounts.models import Role, UserProfile
 from apps.accounts.services import create_profile, set_role
+from apps.activity.defaults import seed_default_categories
 from apps.org.models import Organization
 from apps.org.services import (
     NoActivePolicyError,
@@ -70,6 +71,12 @@ class Command(BaseCommand):
                     organization, disclosure_text=DEFAULT_DISCLOSURE, activate=True
                 )
                 self.stdout.write(f"Created and activated policy version {policy.version}.")
+
+            made = seed_default_categories(organization)
+            if made:
+                self.stdout.write(
+                    f"Created {made} starting categories. Edit them under Activity in /admin/."
+                )
 
             if not options["no_user"]:
                 self._ensure_reviewer(organization, options)
