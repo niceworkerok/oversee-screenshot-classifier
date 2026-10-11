@@ -33,14 +33,10 @@ from datetime import datetime, timedelta
 
 from django.utils import timezone
 
+from apps.activity.categories import categorise_window, rules_for
 from apps.activity.models import ActivityInterval, Category, CategoryRule, IntervalKind
-from apps.activity.summary import categorise_window, rules_for
 from apps.captures.models import CaptureGroup, Screenshot
 from apps.devices.models import Device
-
-# The ribbon's resolution. An hour per column, because the band is read at a
-# glance and a column per capture would be a hairline nobody can see.
-SLOTS_PER_HOUR = 6
 
 
 @dataclass

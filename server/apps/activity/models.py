@@ -50,10 +50,13 @@ MAX_INTERVALS_PER_BATCH = 500
 class IntervalKind(models.TextChoices):
     """What the workstation was doing for the length of an interval.
 
-    Five kinds, and the distinctions between the last four are deliberate.
-    Idle, locked and paused are all "not working", but they are different facts
-    about a person's day and folding them together would hide which one
-    happened (specs/spec.md FR-T3).
+    Four kinds, and the distinctions between the last three are deliberate.
+    Idle, locked and unobservable are all "not working", but they are
+    different facts about a person's day and folding them together would hide
+    which one happened (specs/spec.md FR-T3).
+
+    There was a fifth, `paused`, until pausing was removed from the product on
+    2026-10-11. No row ever used it, so it is deleted rather than kept.
 
     `UNKNOWN` is for time the agent was running but could not see the
     foreground — a UAC prompt or another secure desktop. It is not the same as
@@ -65,7 +68,6 @@ class IntervalKind(models.TextChoices):
     FOREGROUND = "foreground", "Application in foreground"
     IDLE = "idle", "Present but no input"
     LOCKED = "locked", "Session locked"
-    PAUSED = "paused", "Monitoring paused by the user"
     UNKNOWN = "unknown", "Foreground could not be observed"
 
 

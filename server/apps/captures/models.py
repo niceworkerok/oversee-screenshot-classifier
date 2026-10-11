@@ -61,7 +61,6 @@ class SuppressionReason(models.TextChoices):
     BLOCKLIST = "blocklist", "Sensitive application in foreground"
     LOCKED = "locked", "Session locked"
     SECURE_DESKTOP = "secure_desktop", "Windows secure desktop"
-    PAUSED = "paused", "Monitoring paused by the user"
 
 
 class ImageAsset(models.Model):

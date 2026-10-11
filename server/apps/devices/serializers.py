@@ -56,11 +56,16 @@ class PolicyDocumentSerializer(serializers.Serializer):
     Every value the agent needs is here, because an agent must hold no defaults
     of its own: one that invented a capture interval when a field was missing
     would be monitoring on terms nobody approved (specs/spec.md FR-L1).
+
+    Only what it needs. Five fields were sent and never read — the disclosure
+    and its digest, the retention period, the image byte cap and the heartbeat
+    interval — and a setting an agent ignores is one an administrator can
+    change with no effect, which is worse than one that does not exist. The
+    server still uses all five, so they stay on the model and simply stop
+    going over the wire.
     """
 
     policy_version = serializers.IntegerField(source="version")
-    disclosure_text = serializers.CharField()
-    disclosure_sha256 = serializers.CharField()
 
     capture_interval_seconds = serializers.IntegerField()
     interval_jitter_pct = serializers.IntegerField()
@@ -69,16 +74,11 @@ class PolicyDocumentSerializer(serializers.Serializer):
 
     image_long_edge_px = serializers.IntegerField()
     webp_quality = serializers.IntegerField()
-    max_image_bytes = serializers.IntegerField()
-
     max_spool_mb = serializers.IntegerField()
-    heartbeat_interval_seconds = serializers.IntegerField()
     policy_poll_interval_seconds = serializers.IntegerField()
 
     blocked_processes = serializers.ListField(child=serializers.CharField())
     blocked_title_patterns = serializers.ListField(child=serializers.CharField())
-
-    retention_days = serializers.IntegerField()
 
 
 class IdentitySerializer(serializers.Serializer):
@@ -103,21 +103,16 @@ def policy_document(policy: Any) -> dict[str, Any]:
     """
     return {
         "policy_version": policy.version,
-        "disclosure_text": policy.disclosure_text,
-        "disclosure_sha256": policy.disclosure_sha256,
         "capture_interval_seconds": policy.capture_interval_seconds,
         "interval_jitter_pct": policy.interval_jitter_pct,
         "min_capture_gap_seconds": policy.min_capture_gap_seconds,
         "idle_threshold_seconds": policy.idle_threshold_seconds,
         "image_long_edge_px": policy.image_long_edge_px,
         "webp_quality": policy.webp_quality,
-        "max_image_bytes": policy.max_image_bytes,
         "max_spool_mb": policy.max_spool_mb,
-        "heartbeat_interval_seconds": policy.heartbeat_interval_seconds,
         "policy_poll_interval_seconds": policy.policy_poll_interval_seconds,
         "blocked_processes": list(policy.blocked_processes or []),
         "blocked_title_patterns": list(policy.blocked_title_patterns or []),
-        "retention_days": policy.retention_days,
     }
 
 

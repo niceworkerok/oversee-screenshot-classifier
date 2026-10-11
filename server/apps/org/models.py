@@ -1,13 +1,17 @@
 """Organizations and the capture policy that governs every agent.
 
 A CapturePolicy is the single place that decides what an agent does: how often
-it captures, when it stops for idleness, what it refuses to capture, how long
-the images are kept, and what the monitored person is told before any of it
-starts. Agents hold no defaults of their own worth trusting, so this is the
-whole behavioural contract (specs/spec.md FR-L1).
+it captures, what counts as idle, what it refuses to capture, and how long the
+images are kept. Agents hold no defaults of their own worth trusting, so this
+is the whole behavioural contract (specs/spec.md FR-L1).
 
-Policies are versioned and, once an agent or a consent record refers to a
-version, that version's parameters are frozen. The reason is evidential: a
+Not every field goes to the agent. Five are used only by the server — the
+disclosure text and its digest, the retention period, the image byte cap and
+the heartbeat interval — and `policy_document` is the list of what an agent is
+actually told.
+
+Policies are versioned and, once an agent refers to a version, that version's
+parameters are frozen. The reason is evidential: a
 screenshot is reviewed weeks later, and "what were the rules when this was
 taken" has to have one answer. If parameters could be edited in place, a
 policy could be tightened retroactively and the captures would silently
@@ -106,14 +110,6 @@ class Organization(models.Model):
     slug = models.SlugField(max_length=80, unique=True)
     created_at = models.DateTimeField(default=timezone.now, editable=False)
 
-    # The shared secret a workstation presents to join, stored as a digest.
-    #
-    # Replaced single-use enrolment codes on 2026-10-10 so that installing
-    # the agent needs no typing: an administrator puts this in the
-    # configuration file beside the executable once. What is given up is
-    # per-machine authorisation — any machine holding the key may join until
-    # it is rotated, which is why rotating it is one command.
-
     class Meta:
         ordering: ClassVar[list[str]] = ["name"]
 
@@ -174,12 +170,15 @@ class CapturePolicy(models.Model):
     min_capture_gap_seconds = models.PositiveIntegerField(
         default=DEFAULT_MIN_CAPTURE_GAP_SECONDS,
         validators=[MinValueValidator(5)],
-        help_text="Floor between activity-triggered captures.",
+        help_text="Floor under the jittered interval, so it cannot collapse.",
     )
     idle_threshold_seconds = models.PositiveIntegerField(
         default=DEFAULT_IDLE_THRESHOLD_SECONDS,
         validators=[MinValueValidator(60), MaxValueValidator(7200)],
-        help_text="No input for this long and capture stops until input resumes.",
+        help_text=(
+            "No input for this long and the time is labelled idle. Capture does not "
+            "stop: it never skips (specs/spec.md FR-P3)."
+        ),
     )
 
     # --- Encoding (FR-P7, FR-S3) ------------------------------------------
@@ -321,12 +320,6 @@ class CapturePolicy(models.Model):
         """Cross-field rules that single-field validators cannot express."""
         super().clean()
         errors: dict[str, str] = {}
-
-        if self.min_capture_gap_seconds > self.capture_interval_seconds:
-            errors["min_capture_gap_seconds"] = (
-                "Must not exceed the capture interval, or activity-triggered "
-                "captures could never happen."
-            )
 
         if not self.disclosure_text.strip():
             errors["disclosure_text"] = (
