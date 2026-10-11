@@ -6,8 +6,7 @@ account an Oversee profile — is not obvious and silently leaves you looking at
 an empty device list if you miss it. The admin is for changing things later,
 not for getting started.
 
-Run it twice and nothing is duplicated. The second run prints a new enrolment
-key, which is how a key is rotated.
+Run it twice and nothing is duplicated.
 """
 
 from __future__ import annotations
@@ -23,12 +22,7 @@ from apps.accounts.models import Role, UserProfile
 from apps.accounts.services import create_profile, set_role
 from apps.activity.defaults import seed_default_categories
 from apps.org.models import Organization
-from apps.org.services import (
-    NoActivePolicyError,
-    active_policy_for,
-    create_policy,
-    set_enrollment_key,
-)
+from apps.org.services import NoActivePolicyError, active_policy_for, create_policy
 
 DEFAULT_DISCLOSURE = (
     "This computer is monitored by Oversee during working hours. Screenshots are taken "
@@ -38,7 +32,7 @@ DEFAULT_DISCLOSURE = (
 
 
 class Command(BaseCommand):
-    help = "Create the organisation, policy, your login, and an enrolment key."
+    help = "Create the organisation, its capture policy, its categories, and your login."
 
     def add_arguments(self, parser: Any) -> None:
         parser.add_argument("--org", default="oversee", help="Organisation slug.")
@@ -51,7 +45,7 @@ class Command(BaseCommand):
         parser.add_argument(
             "--no-user",
             action="store_true",
-            help="Only (re)issue the enrolment key; leave accounts alone.",
+            help="Set up the organisation and its rules only; leave accounts alone.",
         )
 
     def handle(self, *_args: Any, **options: Any) -> None:
@@ -81,9 +75,7 @@ class Command(BaseCommand):
             if not options["no_user"]:
                 self._ensure_reviewer(organization, options)
 
-            key = set_enrollment_key(organization)
-
-        self._report(key)
+        self._report()
 
     def _ensure_reviewer(self, organization: Organization, options: dict[str, Any]) -> None:
         """Make an account that can both read screenshots and change settings.
@@ -114,18 +106,19 @@ class Command(BaseCommand):
 
         self.stdout.write(f"{'Created' if made else 'Updated'} '{username}' as an administrator.")
 
-    def _report(self, key: str) -> None:
-        """Print the key once. It is stored only as a digest."""
+    def _report(self) -> None:
+        """Say what an agent needs, which is now only an address."""
         self.stdout.write("")
-        self.stdout.write(self.style.SUCCESS(f"  Enrolment key: {key}"))
+        self.stdout.write(self.style.SUCCESS("  Ready. Point an agent at this server:"))
         self.stdout.write("")
-        self.stdout.write("  Put it in oversee.config.json beside the agent's executable")
-        self.stdout.write("  (copy oversee.config.example.json, which ships with it):")
+        self.stdout.write("  Put the address in oversee.config.json beside the agent's")
+        self.stdout.write("  executable (copy oversee.config.example.json, which ships")
+        self.stdout.write("  with it):")
         self.stdout.write("")
-        self.stdout.write(
-            '    { "serverBaseUrl": "https://your-server", "enrolmentKey": "' + key + '" }'
-        )
+        self.stdout.write('    { "serverBaseUrl": "https://your-server" }')
         self.stdout.write("")
-        self.stdout.write("  Any machine with that file enrols itself on first run, with no")
-        self.stdout.write("  code to type. Running this again replaces the key.")
+        self.stdout.write("  Any machine with that file joins on its own, with nothing to")
+        self.stdout.write("  type. There is no enrolment key any more: a machine that can")
+        self.stdout.write("  reach this server can enrol into it. Keep it off untrusted")
+        self.stdout.write("  networks until that control is back.")
         self.stdout.write("")

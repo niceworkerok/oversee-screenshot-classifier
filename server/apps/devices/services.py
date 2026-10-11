@@ -1,10 +1,11 @@
-"""Issuing and redeeming enrolment tokens.
+"""Devices: joining, consenting, checking in, and being withdrawn.
 
-An enrolment token is the one moment where a workstation becomes trusted, so
-this is deliberately narrow. A token is single-use, short-lived, shown to an
-administrator exactly once, and stored only as a digest. Every failed attempt
-is recorded, because a run of failures is what a brute-force attempt looks like
-(specs/spec.md FR-A1).
+Enrolment used to be the one moment where a workstation became trusted, and
+most of this module was built around proving a machine was allowed to join —
+first a single-use code, then an organisation-wide key. Both are gone, and as
+of 2026-10-11 any machine that can reach this server can enrol into it
+(`specs/plan.md` §2.6). Refusals are still recorded, because a run of them is
+now the only sign left that something is trying.
 """
 
 from __future__ import annotations
@@ -27,50 +28,37 @@ from apps.devices.models import (
     Heartbeat,
 )
 from apps.org.models import CapturePolicy, Organization
-from apps.org.services import NoActivePolicyError, active_policy_for, hash_enrollment_key
+from apps.org.services import NoActivePolicyError, active_policy_for
 
 logger = structlog.get_logger("oversee.devices")
-
-# Characters a person can read aloud and type back without ambiguity: no O or
-# 0, no I, L or 1. Someone reads this off a screen and types it into an
-# enrolment dialog, and a misread character costs a support call.
-# S105 reads these names as hardcoded passwords; they are the character set
-# and separator a code is built from, not a credential.
-TOKEN_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"  # noqa: S105
-TOKEN_GROUPS = 4
-TOKEN_GROUP_LENGTH = 5
-# 20 characters from a 31-character alphabet is a little under 100 bits.
-TOKEN_SEPARATOR = "-"  # noqa: S105
 
 
 class EnrollmentError(Exception):
     """Base class for a refused enrolment."""
 
 
-class EnrollmentKeyInvalidError(EnrollmentError):
-    """No organization holds that key.
+class EnrollmentUnavailableError(EnrollmentError):
+    """This server cannot say which organization a machine would join.
 
-    One reason, not four. The single-use codes this replaced could be unknown,
-    expired, already used, or for a machine already enrolled, and each needed
-    its own message because the person's next action differed. A shared key is
-    either right or wrong, and telling an unauthenticated caller which of
-    several ways it was wrong is an oracle for no benefit.
+    Not a refusal of the machine — enrolment is open — but of the server's
+    own state: no organization has been set up, or there is more than one and
+    nothing left to decide between them with.
     """
 
 
 def _record_failure(reason: str, **detail: Any) -> None:
     """Log a refused enrolment.
 
-    Recorded even though no device exists to attach it to: a burst of refused
-    enrolments is the shape an attempt to guess the key would take, and it has
-    to be visible afterwards.
+    Recorded even though no device exists to attach it to. With open
+    enrolment there is no key left to guess, so what this catches is a
+    misconfigured server rather than an attacker — but it is also the only
+    trace an enrolment attempt leaves when it does not succeed.
     """
     AuditEvent.objects.record("enrollment.failed", detail={"reason": reason, **detail})
     logger.warning("enrollment_failed", reason=reason, **detail)
 
 
 def enrol_device(
-    key: str,
     *,
     hostname: str,
     machine_fingerprint: str,
@@ -82,14 +70,19 @@ def enrol_device(
     display_topology: list[dict[str, Any]] | None = None,
     device_timezone: str = "UTC",
 ) -> Device:
-    """Enrol a workstation against an organization's shared key.
+    """Enrol a workstation.
 
-    The key replaced single-use codes on 2026-10-10 so that installing the
-    agent involves no typing: an administrator puts it in the configuration
-    file beside the executable once, and the person at the machine sees only
-    the monitoring notice. What is given up is per-machine authorisation — the
-    key admits any machine that holds it until it is rotated. `specs/plan.md`
-    F1a records the decision.
+    Open enrolment, as of 2026-10-11: any machine that can reach this server
+    can join it. Single-use codes went first, then the shared key, each time
+    because the owner wanted installing the agent to be copying a folder and
+    running it — and each time what was given up was part of the answer to
+    "is this machine allowed here". There is now no answer to that at all.
+
+    That is a deliberate trade for loopback or a trusted LAN of ten known
+    workstations, and it is the control to put back before this server is
+    reachable from anywhere else: a stranger who can route to it can enrol,
+    acknowledge the notice on their own behalf, and start filling the review
+    pages with a screen nobody asked for. `specs/plan.md` §2.6 records it.
 
     A machine that is already enrolled is re-enrolled rather than refused. Its
     row, its history and its policy stay; it is issued a fresh token. The
@@ -97,16 +90,19 @@ def enrol_device(
     credentials cleared — need an administrator to delete the device first,
     for no gain: the machine is the same machine, and its fingerprint says so.
     """
-    organization = (
-        Organization.objects.filter(enrollment_key_hash=hash_enrollment_key(key))
-        .exclude(enrollment_key_hash="")
-        .first()
-    )
-    if organization is None:
-        _record_failure("enrollment_key_invalid", fingerprint=machine_fingerprint)
-        raise EnrollmentKeyInvalidError(
-            "That enrolment key is not recognised. Check oversee.config.json."
+    # One organization, so there is nothing to choose between. Two would make
+    # "which one does this machine belong to" a real question with no evidence
+    # left to answer it, so it is refused rather than guessed.
+    organizations = list(Organization.objects.order_by("pk")[:2])
+    if len(organizations) != 1:
+        _record_failure("enrollment_unavailable", fingerprint=machine_fingerprint)
+        raise EnrollmentUnavailableError(
+            "This server has no organization to enrol into. Run manage.py setup."
+            if not organizations
+            else "This server has more than one organization, so it cannot tell which one "
+            "this machine belongs to."
         )
+    organization = organizations[0]
 
     policy = active_policy_for(organization)
 

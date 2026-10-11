@@ -35,15 +35,10 @@ class EnrollSerializer(serializers.Serializer):
     """What a workstation sends to join.
 
     This is the one agent endpoint with no device token, because the device
-    does not exist yet. The enrolment key is the entire credential, which is
-    why the endpoint is rate-limited.
+    does not exist yet, and since 2026-10-11 there is no credential either:
+    enrolment is open, and rate limiting is the only thing in front of it.
     """
 
-    enrollment_key = serializers.CharField(
-        max_length=128,
-        trim_whitespace=False,
-        help_text="The organisation key from the agent's configuration file.",
-    )
     hostname = serializers.CharField(max_length=200)
     machine_fingerprint = serializers.CharField(max_length=128)
 
@@ -90,6 +85,18 @@ class PolicyDocumentSerializer(serializers.Serializer):
     blocked_title_patterns = serializers.ListField(child=serializers.CharField())
 
     retention_days = serializers.IntegerField()
+
+
+class IdentitySerializer(serializers.Serializer):
+    """Who the person at a workstation says they are.
+
+    Blank is allowed, because "I would rather not say" has to be expressible;
+    the review pages show it as "not given" rather than inventing one.
+    """
+
+    registered_username = serializers.CharField(
+        max_length=100, allow_blank=True, trim_whitespace=True
+    )
 
 
 class ConsentSerializer(serializers.Serializer):

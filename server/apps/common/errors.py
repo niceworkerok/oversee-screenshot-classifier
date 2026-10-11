@@ -58,10 +58,10 @@ class ErrorCode(StrEnum):
     CROSS_DEVICE_WRITE = "cross_device_write"
     CONSENT_REQUIRED = "consent_required"
 
-    # Enrolment. Four codes rather than one, because an administrator helping
-    # somebody enrol needs to tell a mistyped code from one that has lapsed
-    # from one somebody else already used (specs/spec.md FR-A1).
-    ENROLLMENT_KEY_INVALID = "enrollment_key_invalid"
+    # Enrolment. One code, and it is about the server rather than the
+    # machine: enrolment is open, so the only way it fails is that the server
+    # cannot say which organization the machine would join.
+    ENROLLMENT_UNAVAILABLE = "enrollment_unavailable"
 
     # Ingest
     DIGEST_MISMATCH = "digest_mismatch"
@@ -132,14 +132,11 @@ ERROR_SPECS: dict[ErrorCode, ErrorSpec] = {
         "Monitoring disclosure has not been acknowledged.",
         terminal=True,
     ),
-    ErrorCode.ENROLLMENT_KEY_INVALID: ErrorSpec(
-        # One code where there were four. Single-use codes could be unknown,
-        # expired, already used, or for a machine already enrolled, and each
-        # needed its own message because the person's next action differed. A
-        # shared key is either right or wrong, and the only action is to fix
-        # the configuration file.
+    ErrorCode.ENROLLMENT_UNAVAILABLE: ErrorSpec(
+        # Nothing the person at the machine can do, which is why the message
+        # points at the administrator rather than at them.
         http.HTTP_400_BAD_REQUEST,
-        "That enrolment key is not recognised.",
+        "This server is not ready to enrol machines yet.",
         terminal=True,
     ),
     ErrorCode.DIGEST_MISMATCH: ErrorSpec(

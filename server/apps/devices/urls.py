@@ -13,4 +13,5 @@ urlpatterns = [
     path("policy", views.PolicyView.as_view(), name="policy"),
     path("consent", views.ConsentView.as_view(), name="consent"),
     path("heartbeat", views.HeartbeatView.as_view(), name="heartbeat"),
+    path("identity", views.IdentityView.as_view(), name="identity"),
 ]

@@ -7,15 +7,12 @@ so the rules about versioning and activation live in one place
 
 from __future__ import annotations
 
-import hashlib
-import secrets
 from typing import Any
 
 import structlog
 from django.db import transaction
 from django.db.models import Max
 
-from apps.audit.models import AuditEvent
 from apps.org.models import CapturePolicy, Organization
 
 logger = structlog.get_logger("oversee.org")
@@ -150,32 +147,3 @@ def activate_policy(policy: CapturePolicy) -> CapturePolicy:
         version=policy.version,
     )
     return policy
-
-
-def hash_enrollment_key(plaintext: str) -> str:
-    """Digest of an organization's enrolment key.
-
-    Unsalted SHA-256, for the same reason as the device token: the input is
-    256 bits of randomness, so there is no dictionary for a salt to defend
-    against. Stored as a digest so this table cannot be read to enrol a
-    machine.
-    """
-    return hashlib.sha256(plaintext.encode("utf-8")).hexdigest()
-
-
-def set_enrollment_key(organization: Organization) -> str:
-    """Mint a new key and return its plaintext, once.
-
-    Any agent still holding the previous key stops being able to enrol.
-    Devices already enrolled are unaffected: they authenticate with their own
-    token, not with this.
-    """
-    plaintext = secrets.token_urlsafe(32)
-    organization.enrollment_key_hash = hash_enrollment_key(plaintext)
-    organization.save(update_fields=["enrollment_key_hash"])
-
-    AuditEvent.objects.record(
-        "organization.enrollment_key_set", target=organization, detail={"slug": organization.slug}
-    )
-    logger.info("enrollment_key_set", organization=organization.slug)
-    return plaintext

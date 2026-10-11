@@ -9,6 +9,7 @@ from rest_framework.response import Response
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
+from apps.audit.models import AuditEvent
 from apps.captures.services import record_capture_gaps
 from apps.common.errors import ErrorCode, OverseeAPIError
 from apps.devices.api import AgentAPIView
@@ -17,11 +18,12 @@ from apps.devices.serializers import (
     ConsentSerializer,
     EnrollSerializer,
     HeartbeatSerializer,
+    IdentitySerializer,
     PolicyDocumentSerializer,
     policy_document,
 )
 from apps.devices.services import (
-    EnrollmentKeyInvalidError,
+    EnrollmentUnavailableError,
     StaleDisclosureError,
     consent_is_current,
     enrol_device,
@@ -34,7 +36,7 @@ from apps.devices.services import (
 # One failure, one code. A shared key is either right or wrong, and the four
 # codes this replaced existed to tell a typo from a lapsed code from one
 # already used — distinctions a key does not have.
-ENROLLMENT_ERROR_CODES = {EnrollmentKeyInvalidError: ErrorCode.ENROLLMENT_KEY_INVALID}
+ENROLLMENT_ERROR_CODES = {EnrollmentUnavailableError: ErrorCode.ENROLLMENT_UNAVAILABLE}
 
 
 class EnrollmentThrottle(AnonRateThrottle):
@@ -76,7 +78,6 @@ class EnrollView(APIView):
 
         try:
             device = enrol_device(
-                data["enrollment_key"],
                 hostname=data["hostname"],
                 machine_fingerprint=data["machine_fingerprint"],
                 os_version=data.get("os_version", ""),
@@ -190,6 +191,43 @@ class ConsentView(AgentAPIView):
         from apps.audit.middleware import client_ip
 
         return client_ip(request)
+
+
+class IdentityView(AgentAPIView):
+    """Change who the person at this workstation says they are.
+
+    Separate from enrolment so the answer can be corrected. A machine passed
+    between two people, or set up by somebody other than the person who ends
+    up using it, would otherwise carry a wrong name beside its screenshots
+    for as long as it exists — which is worse than no name, because a wrong
+    one looks like an answer.
+
+    Recorded as a change, since it alters what a supervisor reads about whose
+    screen they are looking at.
+    """
+
+    parser_classes = (JSONParser,)
+    serializer_class = IdentitySerializer
+
+    def post(self, request: Request) -> Response:
+        device = request.device  # type: ignore[attr-defined]
+
+        serializer = IdentitySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+
+        was = device.registered_username
+        device.registered_username = serializer.validated_data["registered_username"]
+        device.save(update_fields=["registered_username"])
+
+        AuditEvent.objects.record(
+            "device.identity_changed",
+            target=device,
+            detail={"from": was, "to": device.registered_username},
+        )
+
+        return Response(
+            {"registered_username": device.registered_username}, status=status.HTTP_200_OK
+        )
 
 
 class HeartbeatView(AgentAPIView):
