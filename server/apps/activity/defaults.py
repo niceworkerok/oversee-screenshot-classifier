@@ -1,27 +1,30 @@
 """The starting categories, so the summary is not blank on day one.
 
-Six names, set by the owner on 2026-10-11, covering what a developer
-workstation is actually doing. They are a starting point and they are meant
-to be argued with: the fastest way to understand what a rule does is to look
-at one that already works and change it.
+Named for the activity rather than the tool. An earlier set had a category
+called "Googling or AI", which named a mechanism and so could never be a
+useful answer to "what was this person doing" — looking something up and
+being taught something are different activities whichever site they happen
+on.
 
 Written once, when an organization has no categories at all. Running `setup`
 again never restores a category somebody deleted or overwrites a rule they
-edited — the whole feature is that these belong to the administrator.
+edited: these belong to the administrator, and the fastest way to understand
+what a rule does is to change one that already works.
 
-Two things about this particular set are worth knowing before trusting the
-numbers it produces.
+Three limits on what these produce, because the output is a statement about
+a person's working day.
 
-Most of these happen in a browser, so most of the rules match on the window
-title rather than the process. A title is what the site chose to call itself,
-so a rule is only as good as that: a tab left open on a documentation page
-counts as learning whether or not anybody is reading it.
+Most of this happens in a browser, so most rules match the window title. A
+title is whatever the site chose to call itself, so a documentation tab left
+open all afternoon counts as research whether or not anybody read it.
 
-"Googling or AI" and "Learning" overlap by construction — the same ChatGPT
-tab can be either, and nothing observable separates them. Order decides it,
-and the order here puts learning first only when the title names a
-documentation site. Everything else on an AI site lands in Googling or AI.
-Anybody reading the split should know it is a convention, not a measurement.
+Research and Training overlap at the edges. The split here is by site type —
+course platforms against documentation, search and Q&A — which is a
+convention, not a measurement.
+
+An AI assistant always lands in Research, including when it is being used to
+write code. Nothing observable separates the two, and guessing would be
+exactly the inference this product refuses to make.
 """
 
 from __future__ import annotations
@@ -31,11 +34,12 @@ from typing import Any
 from apps.activity.models import Category, CategoryRule, MatchField
 from apps.org.models import Organization
 
-# Position decides which rule wins when two match, so the most specific
-# categories are checked first and the browser catch-alls last.
+# Position decides which rule wins when two match, so the specific categories
+# are checked first and Research — which catches the rest of the browser —
+# comes last.
 DEFAULTS: list[dict[str, Any]] = [
     {
-        "name": "Code",
+        "name": "Development",
         "colour": "#35e6ff",
         "position": 10,
         "processes": [
@@ -45,19 +49,25 @@ DEFAULTS: list[dict[str, Any]] = [
             "pycharm64.exe",
             "idea64.exe",
             "webstorm64.exe",
+            "goland64.exe",
+            "clion64.exe",
             "sublime_text.exe",
+            "notepad++.exe",
             "WindowsTerminal.exe",
             "powershell.exe",
             "pwsh.exe",
             "cmd.exe",
             "git*.exe",
             "docker*.exe",
+            "postman.exe",
+            "DataGrip*.exe",
+            "ssms.exe",
         ],
-        "titles": ["*Visual Studio Code*", "* — github.com*", "*GitHub*Pull Request*"],
+        "titles": ["*GitHub*Pull Request*", "*GitLab*Merge request*", "*localhost:*"],
     },
     {
-        "name": "Job bidding",
-        "colour": "#ffd166",
+        "name": "Job marketplaces",
+        "colour": "#ff9f4f",
         "position": 20,
         "processes": [],
         "titles": [
@@ -65,53 +75,97 @@ DEFAULTS: list[dict[str, Any]] = [
             "*Freelancer.com*",
             "*Fiverr*",
             "*Toptal*",
-            "*LinkedIn*Jobs*",
+            "*PeoplePerHour*",
+            "*LinkedIn*Job*",
             "*Indeed*",
             "*We Work Remotely*",
             "*proposal*",
         ],
     },
     {
-        "name": "Learning",
-        "colour": "#8b7bff",
+        "name": "Training",
+        "colour": "#4cd4a0",
         "position": 30,
         "processes": [],
         "titles": [
-            "*docs.*",
-            "*Documentation*",
-            "*Developer*Mozilla*",
-            "*Stack Overflow*",
-            "*W3Schools*",
             "*Udemy*",
             "*Coursera*",
+            "*Pluralsight*",
+            "*edX*",
             "*freeCodeCamp*",
-            "*Tutorial*",
-            "*YouTube*tutorial*",
+            "*Codecademy*",
+            "*egghead.io*",
+            "*Frontend Masters*",
+            "*tutorial*",
         ],
     },
     {
-        "name": "Chatting",
-        "colour": "#4cd4a0",
+        "name": "Communication",
+        "colour": "#ffd166",
         "position": 40,
-        "processes": ["Teams.exe", "slack.exe", "Discord.exe", "Telegram.exe", "WhatsApp.exe"],
-        "titles": ["*Slack*", "*Microsoft Teams*", "*Discord*", "*WhatsApp*", "*Telegram*"],
+        "processes": [
+            "Teams.exe",
+            "slack.exe",
+            "Discord.exe",
+            "Telegram.exe",
+            "WhatsApp.exe",
+            "OUTLOOK.EXE",
+            "Zoom.exe",
+        ],
+        "titles": ["*Gmail*", "*Google Meet*", "*Slack*", "*Microsoft Teams*", "*Discord*"],
     },
     {
-        "name": "Gaming",
+        "name": "Design",
         "colour": "#ff4fb2",
         "position": 50,
-        "processes": ["steam.exe", "steamwebhelper.exe", "EpicGamesLauncher.exe", "Battle.net.exe"],
-        "titles": ["*Steam*", "*Epic Games*", "*Twitch*", "*Solitaire*", "*Minecraft*"],
+        "processes": [
+            "Figma.exe",
+            "Photoshop.exe",
+            "Illustrator.exe",
+            "AfterFX.exe",
+            "Adobe Premiere Pro.exe",
+            "blender.exe",
+        ],
+        "titles": ["*Figma*", "*Canva*"],
+    },
+    {
+        "name": "Entertainment",
+        "colour": "#d98cff",
+        "position": 60,
+        "processes": [
+            "steam.exe",
+            "steamwebhelper.exe",
+            "EpicGamesLauncher.exe",
+            "Battle.net.exe",
+            "Spotify.exe",
+        ],
+        "titles": [
+            "*Netflix*",
+            "*Twitch*",
+            "*Steam*",
+            "*Epic Games*",
+            "*Facebook*",
+            "*Instagram*",
+            "*Reddit*",
+            "*X. It*s what*",
+            "*Solitaire*",
+            "*Minecraft*",
+        ],
     },
     {
         # Last on purpose. Anything in a browser that nothing above claimed
-        # ends up here, which is why it is the widest set of rules and the
-        # least precise answer on the page.
-        "name": "Googling or AI",
-        "colour": "#9aa3ad",
+        # lands here, which makes it the widest set of rules and the least
+        # precise answer on the page.
+        "name": "Research",
+        "colour": "#8b7bff",
         "position": 90,
         "processes": ["chrome.exe", "msedge.exe", "firefox.exe", "brave.exe", "opera.exe"],
         "titles": [
+            "*Stack Overflow*",
+            "*docs.*",
+            "*Documentation*",
+            "*Developer*Mozilla*",
+            "*W3Schools*",
             "*Google Search*",
             "*ChatGPT*",
             "*Claude*",

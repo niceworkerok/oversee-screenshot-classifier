@@ -255,11 +255,12 @@ with it — its one item could no longer do anything, and a menu that cannot act
 none. The icon and its tooltip remain, which is all that is left of the agent's visibility to
 the person it watches.
 
-**Six categories.** Code, Job bidding, Learning, Chatting, Gaming, and Googling or AI, in
-that order, first match winning. Most match on window title because most of this happens in
-a browser, which means a title is as good as the answer gets. "Googling or AI" and "Learning"
-overlap by construction and the order decides between them; that split is a convention, not a
-measurement.
+**Categories, revised the same day.** The first set took the owner's examples literally —
+Code, Job bidding, Learning, Chatting, Gaming, Googling or AI — and the last of those named a
+tool rather than an activity, which can never answer "what was this person doing". Replaced
+with seven named for the activity, plus Uncategorised: Development, Job marketplaces,
+Training, Communication, Design, Entertainment, Research. Research is checked last because it
+catches the rest of the browser. `spec.md` FR-T4 carries the table and the three limits.
 
 ---
 

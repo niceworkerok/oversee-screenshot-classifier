@@ -446,27 +446,32 @@ category. The rules are the entire algorithm: there is no model, no weighting, a
 Correcting a wrong answer means editing a rule.
 
 **FR-T4 — The starting categories** · P0
-**Added 2026-10-11.** A new organization starts with six categories, named by the owner,
-checked in this order because the first matching rule wins:
+**Added 2026-10-11, revised the same day.** A new organization starts with seven categories
+plus an automatic eighth. The first revision named them after tools — one was "Googling or
+AI" — which can never answer "what was this person doing", so they are now named for the
+activity. They are checked in this order, first match winning:
 
-| Order | Category | Mostly matched on |
-|---|---|---|
-| 10 | Code | Editors, IDEs, terminals, git |
-| 20 | Job bidding | Window titles naming Upwork, Freelancer, Fiverr, Toptal, job boards |
-| 30 | Learning | Titles naming documentation, Stack Overflow, course sites, tutorials |
-| 40 | Chatting | Slack, Teams, Discord, Telegram, WhatsApp |
-| 50 | Gaming | Steam, Epic, Twitch, game titles |
-| 90 | Googling or AI | Last: any remaining browser time, and titles naming a search or AI site |
+| Order | Category | What it means | Recognised by |
+|---|---|---|---|
+| 10 | Development | Writing, running and shipping code | Editors, IDEs, terminals, git, GitHub |
+| 20 | Job marketplaces | Finding and bidding for work | Upwork, Freelancer, Fiverr, job boards, proposals |
+| 30 | Training | Structured learning, not ad-hoc lookup | Course platforms, tutorial sites |
+| 40 | Communication | Talking to people | Chat, email, calls, meetings |
+| 50 | Design | Visual and media work | Figma, Photoshop, Illustrator, video tools |
+| 60 | Entertainment | Not work | Games, streaming, social media |
+| 90 | Research | Looking something up while working | Documentation, Stack Overflow, search, AI assistants |
+| — | Uncategorised | No rule claimed it | Automatic, and cannot be configured away |
 
 They are defaults, not fixtures: `setup` writes them only into an organization that has none,
 and never restores or overwrites one an administrator has edited.
 
-**Two limits on what these numbers mean.** Most of these happen in a browser, so most rules
+**Three limits on what these numbers mean.** Most of this happens in a browser, so most rules
 match the window title — and a title is whatever the site called itself, so a documentation
-tab left open counts as learning whether or not anybody is reading it. And "Googling or AI"
-and "Learning" overlap by construction: the same ChatGPT tab can be either, nothing
-observable separates them, and the order above decides it. That split is a convention, not a
-measurement, and should not be quoted as one.
+tab left open all afternoon counts as research whether or not anybody read it. Research and
+Training overlap at the edges; the split is by site type, which is a convention rather than a
+measurement. And an AI assistant always lands in Research, including when it is being used to
+write code, because nothing observable separates the two and guessing would be the inference
+this product refuses to make.
 
 - *Given* a rule mapping `Code.exe` to "Coding"
 - *When* the day is summarised

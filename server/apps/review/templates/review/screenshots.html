@@ -271,6 +271,90 @@
 
     .quiet-hours { padding: 22px 0 0; color: var(--faint); }
 
+    /* ---- the viewer -------------------------------------------------- */
+
+    .viewer {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      background: rgba(4, 6, 13, .93);
+      backdrop-filter: blur(6px);
+    }
+    .viewer[hidden] { display: none; }
+
+    .viewer-bar {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      padding: 14px 20px;
+      border-bottom: 1px solid var(--edge);
+      flex: none;
+    }
+    .viewer-at { font-family: var(--mono); font-size: 17px; }
+    .viewer-what { display: inline-flex; align-items: center; gap: 8px; }
+    .viewer-what i { width: 9px; height: 9px; border-radius: 50%; }
+    .viewer-app { color: var(--dim); }
+    .viewer-count { margin-left: auto; font-family: var(--mono); color: var(--dim); }
+
+    .viewer-close {
+      width: 38px; height: 38px;
+      border: 1px solid var(--edge);
+      border-radius: 7px;
+      background: var(--panel);
+      color: var(--text);
+      font: inherit;
+      font-size: 17px;
+      cursor: pointer;
+    }
+    .viewer-close:hover { border-color: var(--cyan); color: var(--cyan); box-shadow: var(--glow); }
+
+    /* The stage. Clicking it closes, so the cursor says so — the old page
+       loaded the raw image file and the browser's own viewer offered a
+       zoom-in magnifier that did the opposite of what clicking appeared to
+       promise. */
+    .viewer-stage {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 18px;
+      cursor: zoom-out;
+    }
+    .viewer-stage img {
+      max-width: 100%;
+      max-height: 100%;
+      object-fit: contain;
+      border: 1px solid var(--edge);
+      border-radius: 8px;
+    }
+
+    .viewer-step {
+      position: absolute;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 52px; height: 72px;
+      border: 1px solid var(--edge);
+      border-radius: 9px;
+      background: rgba(14, 17, 32, .9);
+      color: var(--text);
+      font: inherit;
+      font-size: 22px;
+      cursor: pointer;
+    }
+    .viewer-step.back { left: 18px; }
+    .viewer-step.on { right: 18px; }
+    .viewer-step:hover { border-color: var(--cyan); color: var(--cyan); box-shadow: var(--glow); }
+    .viewer-step:disabled { opacity: .3; cursor: default; box-shadow: none; border-color: var(--edge); }
+
+    @media (max-width: 640px) {
+      .viewer-step { width: 42px; height: 58px; font-size: 18px; }
+      .viewer-bar { gap: 10px; padding: 11px 14px; flex-wrap: wrap; }
+      .viewer-app { display: none; }
+    }
+
     @media (max-width: 760px) {
       .hour { grid-template-columns: 1fr; gap: 14px; }
       .hour .when { font-size: 15px; }
@@ -375,7 +459,12 @@
           {% for frame in hour.newest_first %}
             <div class="frame">
               {% if frame.screenshot %}
-                <a class="plate" href="{% url 'review:screenshot' frame.screenshot.id 'full' %}">
+                <a class="plate shot"
+                   href="{% url 'review:screenshot' frame.screenshot.id 'full' %}"
+                   data-at="{{ frame.label }}"
+                   data-what="{% if frame.category %}{{ frame.category_name }}{% else %}Uncategorised{% endif %}"
+                   data-colour="{{ frame.category_colour }}"
+                   data-app="{{ frame.process }}">
                   <img src="{% url 'review:screenshot' frame.screenshot.id 'thumb' %}"
                        alt="Screen at {{ frame.label }}" loading="lazy">
                   {% if frame.screens > 1 %}
@@ -397,20 +486,129 @@
                 {% if frame.screens > 1 %}<span class="mins">{{ frame.screens }} screens</span>{% endif %}
               </div>
 
-              {% if frame.process %}<div class="seen">{{ frame.process }}</div>{% endif %}
-
+              {% comment %}
+                One line, not two. The category is the answer; the application
+                name is the evidence behind it, and printing "Code.exe" above
+                "Development" says the same thing twice. The process stays in
+                the hover text, and stays visible only where no rule matched —
+                there it is the only information there is.
+              {% endcomment %}
               {% if frame.screenshot %}
                 <div class="tag{% if not frame.category %} none{% endif %}"
-                     title="{% if frame.why %}{{ frame.why }}{% else %}No rule matched this window{% endif %}">
+                     title="{{ frame.process }}{% if frame.why %} — {{ frame.why }}{% endif %}">
                   <i style="background: {{ frame.category_colour }}"></i>
-                  <span>{{ frame.category_name }}</span>
+                  <span>{% if frame.category %}{{ frame.category_name }}{% else %}{{ frame.process|default:"Uncategorised" }}{% endif %}</span>
                 </div>
+              {% elif frame.process %}
+                <div class="seen">{{ frame.process }}</div>
               {% endif %}
             </div>
           {% endfor %}
         </div>
       </section>
     {% endfor %}
+
+    <div class="viewer" id="viewer" hidden role="dialog" aria-modal="true" aria-label="Screenshot">
+      <div class="viewer-bar">
+        <span class="viewer-at" id="v-at"></span>
+        <span class="viewer-what"><i id="v-dot"></i><span id="v-what"></span></span>
+        <span class="viewer-app" id="v-app"></span>
+        <span class="viewer-count" id="v-count"></span>
+        <button class="viewer-close" id="v-close" type="button" aria-label="Close">&times;</button>
+      </div>
+      <div class="viewer-stage" id="v-stage">
+        <img id="v-img" alt="">
+      </div>
+      <button class="viewer-step back" id="v-back" type="button" aria-label="Previous screenshot">&larr;</button>
+      <button class="viewer-step on" id="v-on" type="button" aria-label="Next screenshot">&rarr;</button>
+    </div>
+
+    {% comment %}
+      About sixty lines and no library. The thumbnails already carry
+      everything the viewer needs, so this reads them rather than being
+      handed a second copy of the day that could fall out of step with the
+      page.
+
+      Opening does not navigate. That is the whole point: the sheet stays
+      where it was, so closing puts the person back at the same scroll
+      position without a browser Back.
+    {% endcomment %}
+    <script>
+      (function () {
+        var shots = Array.prototype.slice.call(document.querySelectorAll("a.shot"));
+        if (!shots.length) { return; }
+
+        var box = document.getElementById("viewer");
+        var img = document.getElementById("v-img");
+        var at = document.getElementById("v-at");
+        var what = document.getElementById("v-what");
+        var dot = document.getElementById("v-dot");
+        var app = document.getElementById("v-app");
+        var count = document.getElementById("v-count");
+        var back = document.getElementById("v-back");
+        var on = document.getElementById("v-on");
+        var here = 0;
+
+        function show(index) {
+          var link = shots[index];
+          if (!link) { return; }
+          here = index;
+
+          img.src = link.getAttribute("href");
+          img.alt = "Screen at " + link.dataset.at;
+          at.textContent = link.dataset.at;
+          what.textContent = link.dataset.what;
+          dot.style.background = link.dataset.colour;
+          app.textContent = link.dataset.app || "";
+          count.textContent = (index + 1) + " of " + shots.length;
+
+          back.disabled = index === 0;
+          on.disabled = index === shots.length - 1;
+        }
+
+        function open(index) {
+          show(index);
+          box.hidden = false;
+          document.body.style.overflow = "hidden";
+          document.getElementById("v-close").focus();
+        }
+
+        function close() {
+          box.hidden = true;
+          img.removeAttribute("src");
+          document.body.style.overflow = "";
+          // Back to the thumbnail that was opened, so the keyboard does not
+          // lose its place and the page does not jump.
+          shots[here].focus({ preventScroll: true });
+        }
+
+        function step(by) {
+          var next = here + by;
+          if (next >= 0 && next < shots.length) { show(next); }
+        }
+
+        shots.forEach(function (link, index) {
+          link.addEventListener("click", function (event) {
+            event.preventDefault();
+            open(index);
+          });
+        });
+
+        document.getElementById("v-stage").addEventListener("click", close);
+        document.getElementById("v-close").addEventListener("click", close);
+        back.addEventListener("click", function () { step(-1); });
+        on.addEventListener("click", function () { step(1); });
+
+        document.addEventListener("keydown", function (event) {
+          if (box.hidden) { return; }
+          if (event.key === "Escape") { close(); }
+          else if (event.key === "ArrowLeft") { step(-1); }
+          else if (event.key === "ArrowRight") { step(1); }
+          else { return; }
+          event.preventDefault();
+        });
+      })();
+    </script>
 
     {% if hidden_hours %}
       <p class="quiet-hours">
