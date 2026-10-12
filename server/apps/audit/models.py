@@ -274,17 +274,6 @@ class AccessLogManager(models.Manager.from_queryset(AppendOnlyQuerySet)):  # typ
             actor=actor,
         )
 
-    def for_screenshot(self, screenshot_id: Any) -> models.QuerySet[AccessLog]:
-        """Who has looked at one image.
-
-        Matches on the stored text rather than the foreign key, so the answer
-        survives the screenshot being deleted by retention.
-        """
-        return self.filter(screenshot_id_text=str(screenshot_id))
-
-    def by_actor(self, actor: Any) -> models.QuerySet[AccessLog]:
-        return self.filter(actor=actor)
-
 
 class AccessLog(models.Model):
     """One occasion on which somebody was shown a picture of someone's screen.

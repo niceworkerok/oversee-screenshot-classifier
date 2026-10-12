@@ -678,146 +678,6 @@
     </div>
 
     {% comment %}
-      The calendar. Days with screenshots are marked, which needs the counts
-      for whichever month is on screen, so it asks for them when it opens and
-      again whenever the month changes.
-    {% endcomment %}
-    <script>
-      (function () {
-        var button = document.getElementById("daypick");
-        var panel = document.getElementById("calendar");
-        if (!button || !panel) { return; }
-
-        var grid = document.getElementById("cal-grid");
-        var title = document.getElementById("cal-month");
-        var device = "{{ sheet.device.id }}";
-        var chosen = "{{ sheet.day|date:'Y-m-d' }}";
-        var today = "{{ today|date:'Y-m-d' }}";
-        var showing = new Date(chosen + "T00:00:00");
-        var counts = {};
-
-        var MONTHS = ["January", "February", "March", "April", "May", "June",
-                      "July", "August", "September", "October", "November", "December"];
-
-        function key(date) {
-          return date.getFullYear() + "-" +
-                 String(date.getMonth() + 1).padStart(2, "0") + "-" +
-                 String(date.getDate()).padStart(2, "0");
-        }
-
-        function month(date) {
-          return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0");
-        }
-
-        function draw() {
-          title.textContent = MONTHS[showing.getMonth()] + " " + showing.getFullYear();
-          grid.textContent = "";
-
-          var first = new Date(showing.getFullYear(), showing.getMonth(), 1);
-          // Monday-first, which is what a working week means here.
-          var lead = (first.getDay() + 6) % 7;
-          var days = new Date(showing.getFullYear(), showing.getMonth() + 1, 0).getDate();
-
-          for (var slot = 0; slot < lead; slot++) {
-            var blank = document.createElement("button");
-            blank.className = "cal-day spill";
-            blank.type = "button";
-            blank.disabled = true;
-            grid.appendChild(blank);
-          }
-
-          for (var day = 1; day <= days; day++) {
-            var on = new Date(showing.getFullYear(), showing.getMonth(), day);
-            var stamp = key(on);
-            var cell = document.createElement("button");
-            cell.type = "button";
-            cell.className = "cal-day";
-            cell.textContent = String(day);
-
-            if (stamp === chosen) { cell.classList.add("chosen"); }
-            else if (stamp === today) { cell.classList.add("today"); }
-
-            if (stamp > today) {
-              // A day that has not happened holds nothing, and offering it
-              // would only ever lead to an empty page.
-              cell.disabled = true;
-            } else {
-              if (counts[stamp]) {
-                var dot = document.createElement("span");
-                // Not "mark": the rail's brand block already owns that name.
-                dot.className = "cal-dot";
-                cell.appendChild(dot);
-                cell.title = counts[stamp] + " screenshot" + (counts[stamp] === 1 ? "" : "s");
-              }
-              cell.addEventListener("click", function (stampFor) {
-                return function () {
-                  window.location.search = "?device=" + device + "&day=" + stampFor;
-                };
-              }(stamp));
-            }
-
-            grid.appendChild(cell);
-          }
-        }
-
-        function load() {
-          draw();
-          fetch("{% url 'review:day-counts' %}?device=" + device + "&month=" + month(showing),
-                { headers: { "X-Requested-With": "fetch" } })
-            .then(function (reply) { return reply.ok ? reply.json() : null; })
-            .then(function (body) {
-              if (!body) { return; }
-              counts = body.days || {};
-              draw();
-            })
-            .catch(function () { /* The calendar still works without marks. */ });
-        }
-
-        // Put it under the button and keep it on screen. Measured rather
-        // than offset in CSS, because the panel no longer shares a parent
-        // with the button it belongs to.
-        function place() {
-          var rect = button.getBoundingClientRect();
-          var room = document.documentElement.clientWidth - panel.offsetWidth - 16;
-          panel.style.left = Math.max(16, Math.min(rect.left, room)) + "px";
-          panel.style.top = (rect.bottom + 10) + "px";
-        }
-
-        function open(yes) {
-          if (yes && panel.parentNode !== document.body) {
-            document.body.appendChild(panel);
-          }
-          panel.hidden = !yes;
-          button.setAttribute("aria-expanded", yes ? "true" : "false");
-          if (yes) { place(); load(); }
-        }
-
-        window.addEventListener("resize", function () {
-          if (!panel.hidden) { place(); }
-        });
-
-        button.addEventListener("click", function () { open(panel.hidden); });
-        document.getElementById("cal-back").addEventListener("click", function () {
-          showing = new Date(showing.getFullYear(), showing.getMonth() - 1, 1);
-          load();
-        });
-        document.getElementById("cal-on").addEventListener("click", function () {
-          showing = new Date(showing.getFullYear(), showing.getMonth() + 1, 1);
-          load();
-        });
-
-        document.addEventListener("click", function (event) {
-          if (!panel.hidden && !panel.contains(event.target) && !button.contains(event.target)) {
-            open(false);
-          }
-        });
-        document.addEventListener("keydown", function (event) {
-          if (event.key === "Escape" && !panel.hidden) { open(false); button.focus(); }
-        });
-      })();
-    </script>
-
-    {% comment %}
       About sixty lines and no library. The thumbnails already carry
       everything the viewer needs, so this reads them rather than being
       handed a second copy of the day that could fall out of step with the
@@ -941,6 +801,146 @@
     </div>
   {% endif %}
   </div>
+
+  {% comment %}
+    The calendar. Days with screenshots are marked, which needs the counts
+    for whichever month is on screen, so it asks for them when it opens and
+    again whenever the month changes.
+  {% endcomment %}
+  <script>
+    (function () {
+      var button = document.getElementById("daypick");
+      var panel = document.getElementById("calendar");
+      if (!button || !panel) { return; }
+
+      var grid = document.getElementById("cal-grid");
+      var title = document.getElementById("cal-month");
+      var device = "{{ sheet.device.id }}";
+      var chosen = "{{ sheet.day|date:'Y-m-d' }}";
+      var today = "{{ today|date:'Y-m-d' }}";
+      var showing = new Date(chosen + "T00:00:00");
+      var counts = {};
+
+      var MONTHS = ["January", "February", "March", "April", "May", "June",
+                    "July", "August", "September", "October", "November", "December"];
+
+      function key(date) {
+        return date.getFullYear() + "-" +
+               String(date.getMonth() + 1).padStart(2, "0") + "-" +
+               String(date.getDate()).padStart(2, "0");
+      }
+
+      function month(date) {
+        return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0");
+      }
+
+      function draw() {
+        title.textContent = MONTHS[showing.getMonth()] + " " + showing.getFullYear();
+        grid.textContent = "";
+
+        var first = new Date(showing.getFullYear(), showing.getMonth(), 1);
+        // Monday-first, which is what a working week means here.
+        var lead = (first.getDay() + 6) % 7;
+        var days = new Date(showing.getFullYear(), showing.getMonth() + 1, 0).getDate();
+
+        for (var slot = 0; slot < lead; slot++) {
+          var blank = document.createElement("button");
+          blank.className = "cal-day spill";
+          blank.type = "button";
+          blank.disabled = true;
+          grid.appendChild(blank);
+        }
+
+        for (var day = 1; day <= days; day++) {
+          var on = new Date(showing.getFullYear(), showing.getMonth(), day);
+          var stamp = key(on);
+          var cell = document.createElement("button");
+          cell.type = "button";
+          cell.className = "cal-day";
+          cell.textContent = String(day);
+
+          if (stamp === chosen) { cell.classList.add("chosen"); }
+          else if (stamp === today) { cell.classList.add("today"); }
+
+          if (stamp > today) {
+            // A day that has not happened holds nothing, and offering it
+            // would only ever lead to an empty page.
+            cell.disabled = true;
+          } else {
+            if (counts[stamp]) {
+              var dot = document.createElement("span");
+              // Not "mark": the rail's brand block already owns that name.
+              dot.className = "cal-dot";
+              cell.appendChild(dot);
+              cell.title = counts[stamp] + " screenshot" + (counts[stamp] === 1 ? "" : "s");
+            }
+            cell.addEventListener("click", function (stampFor) {
+              return function () {
+                window.location.search = "?device=" + device + "&day=" + stampFor;
+              };
+            }(stamp));
+          }
+
+          grid.appendChild(cell);
+        }
+      }
+
+      function load() {
+        draw();
+        fetch("{% url 'review:day-counts' %}?device=" + device + "&month=" + month(showing),
+              { headers: { "X-Requested-With": "fetch" } })
+          .then(function (reply) { return reply.ok ? reply.json() : null; })
+          .then(function (body) {
+            if (!body) { return; }
+            counts = body.days || {};
+            draw();
+          })
+          .catch(function () { /* The calendar still works without marks. */ });
+      }
+
+      // Put it under the button and keep it on screen. Measured rather
+      // than offset in CSS, because the panel no longer shares a parent
+      // with the button it belongs to.
+      function place() {
+        var rect = button.getBoundingClientRect();
+        var room = document.documentElement.clientWidth - panel.offsetWidth - 16;
+        panel.style.left = Math.max(16, Math.min(rect.left, room)) + "px";
+        panel.style.top = (rect.bottom + 10) + "px";
+      }
+
+      function open(yes) {
+        if (yes && panel.parentNode !== document.body) {
+          document.body.appendChild(panel);
+        }
+        panel.hidden = !yes;
+        button.setAttribute("aria-expanded", yes ? "true" : "false");
+        if (yes) { place(); load(); }
+      }
+
+      window.addEventListener("resize", function () {
+        if (!panel.hidden) { place(); }
+      });
+
+      button.addEventListener("click", function () { open(panel.hidden); });
+      document.getElementById("cal-back").addEventListener("click", function () {
+        showing = new Date(showing.getFullYear(), showing.getMonth() - 1, 1);
+        load();
+      });
+      document.getElementById("cal-on").addEventListener("click", function () {
+        showing = new Date(showing.getFullYear(), showing.getMonth() + 1, 1);
+        load();
+      });
+
+      document.addEventListener("click", function (event) {
+        if (!panel.hidden && !panel.contains(event.target) && !button.contains(event.target)) {
+          open(false);
+        }
+      });
+      document.addEventListener("keydown", function (event) {
+        if (event.key === "Escape" && !panel.hidden) { open(false); button.focus(); }
+      });
+    })();
+  </script>
 
   {% comment %}
     Staying current without reloading. A capture lands every minute and the

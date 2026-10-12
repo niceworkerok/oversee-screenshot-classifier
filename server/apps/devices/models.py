@@ -170,11 +170,6 @@ class Device(models.Model):
         return f"{self.hostname} ({self.get_status_display()})"
 
     @property
-    def may_capture(self) -> bool:
-        """Whether the server will accept captures from this device."""
-        return self.status == DeviceStatus.ACTIVE
-
-    @property
     def is_online(self) -> bool:
         """Whether the agent has reported recently enough.
 
@@ -258,10 +253,6 @@ class DeviceCredential(models.Model):
     @property
     def is_revoked(self) -> bool:
         return self.revoked_at is not None
-
-    @property
-    def is_usable(self) -> bool:
-        return not self.is_revoked
 
     @property
     def state(self) -> str:

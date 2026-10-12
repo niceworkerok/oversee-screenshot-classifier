@@ -12,14 +12,11 @@ permanently" from a transient failure without parsing English
 
 from __future__ import annotations
 
-from typing import Any
-
 import structlog
 from rest_framework.permissions import BasePermission
 from rest_framework.request import Request
 from rest_framework.views import APIView
 
-from apps.audit.models import AuditEvent
 from apps.common.errors import ErrorCode, OverseeAPIError
 from apps.devices.models import Device, DeviceStatus
 
@@ -69,36 +66,3 @@ class IsEnrolledDevice(BasePermission):
             )
 
         return True
-
-
-def reject_cross_device_write(request: Request, claimed_device_id: Any) -> None:
-    """Refuse a payload that names a device other than the caller.
-
-    Rejected rather than ignored. A client sending another device's identifier
-    is either broken or probing, and both are worth knowing about; silently
-    substituting the right value would hide either (specs/spec.md FR-S2).
-    """
-    device = _device_of(request)
-    if claimed_device_id in (None, ""):
-        return
-    if str(claimed_device_id) == str(device.pk):
-        return
-
-    AuditEvent.objects.record(
-        "security.cross_device_write",
-        target=device,
-        detail={
-            "authenticated_device": str(device.pk),
-            "claimed_device": str(claimed_device_id),
-            "path": request.path,
-        },
-    )
-    logger.warning(
-        "cross_device_write_rejected",
-        authenticated_device_id=str(device.pk),
-        claimed_device_id=str(claimed_device_id),
-    )
-    raise OverseeAPIError(
-        ErrorCode.CROSS_DEVICE_WRITE,
-        detail="A device may only write its own data.",
-    )

@@ -64,18 +64,3 @@ class ActivityBatchSerializer(serializers.Serializer):
             "a month of backlog."
         ),
     )
-
-
-class IntervalResultSerializer(serializers.Serializer):
-    """What happened to one interval.
-
-    Reported per interval rather than for the batch as a whole, so one bad
-    interval in a backlog of five hundred does not block the rest.
-    """
-
-    client_interval_id = serializers.UUIDField()
-    outcome = serializers.ChoiceField(choices=["stored", "duplicate", "rejected"])
-    code = serializers.CharField(
-        allow_blank=True, help_text="Why it was refused. Blank unless the outcome is rejected."
-    )
-    detail = serializers.CharField(allow_blank=True)

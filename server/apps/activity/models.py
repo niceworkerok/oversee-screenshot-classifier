@@ -139,17 +139,6 @@ class ActivityInterval(models.Model):
     def duration_seconds(self) -> float:
         return self.duration.total_seconds()
 
-    @property
-    def is_working_time(self) -> bool:
-        """Whether this interval is a person using the machine.
-
-        Said once here rather than repeated by every caller. It is not a
-        judgement about whether the work was useful — that is what the
-        administrator's rules decide, and they only ever see foreground
-        intervals.
-        """
-        return self.kind == IntervalKind.FOREGROUND
-
 
 class MatchField(models.TextChoices):
     """What a rule looks at.
