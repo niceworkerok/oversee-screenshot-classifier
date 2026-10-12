@@ -46,7 +46,7 @@ class ScreenClassifier:
         self._predict([Image.new("RGB", (64, 64), "white")])
 
     def classify(self, image: ImageSource) -> ClassificationResult:
-        return self._result(self._predict([load_image(image)])[0])
+        return format_result(self.categories, self._predict([load_image(image)])[0])
 
     def classify_batch(
         self, images: Iterable[ImageSource], batch_size: int = 8
@@ -62,7 +62,7 @@ class ScreenClassifier:
         results: list[ClassificationResult] = []
         for chunk in _chunks(images, batch_size):
             probs = self._predict([load_image(src) for src in chunk])
-            results.extend(self._result(row) for row in probs)
+            results.extend(format_result(self.categories, row) for row in probs)
         return results
 
     def _predict(self, images: list[Image.Image]) -> Probabilities:
@@ -85,9 +85,6 @@ class ScreenClassifier:
             if not self._loaded:
                 self._backend.load()
                 self._loaded = True
-
-    def _result(self, row: Probabilities) -> ClassificationResult:
-        return format_result(self.categories, row)
 
 
 def format_result(categories: Sequence[str], row: Probabilities) -> ClassificationResult:
