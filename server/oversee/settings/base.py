@@ -235,5 +235,5 @@ configure_structlog(path_prefixes=[str(MEDIA_ROOT)])
 # a check anyone who can reach the machine could open somebody's screen by
 # typing a URL.
 LOGIN_URL = "login"
-LOGIN_REDIRECT_URL = "/review/"
+LOGIN_REDIRECT_URL = "/"
 LOGOUT_REDIRECT_URL = "login"

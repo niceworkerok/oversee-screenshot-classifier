@@ -1,0 +1,52 @@
+"""Who may open which page.
+
+Two roles that do not overlap, which is the whole shape of this product's
+permissions and the reason these are two decorators rather than one with an
+argument. An administrator manages accounts and never looks at anybody's
+screen. A supervisor does the monitoring: reads screenshots and says what each
+workstation is called. Neither can do the other's job, so neither can quietly
+grow into it.
+
+Refused with 403 rather than redirected to sign-in. Somebody who lands on the
+wrong page is already signed in, so bouncing them to the login form would look
+like their session had expired and send them round in a circle.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from functools import wraps
+from typing import Any, TypeVar, cast
+
+from django.contrib.auth.decorators import login_required
+from django.core.exceptions import PermissionDenied
+from django.http import HttpRequest, HttpResponseBase
+
+from apps.accounts.services import is_admin, is_supervisor
+
+# Bound to HttpResponseBase, not HttpResponse: the views that serve image
+# bytes return FileResponse, which descends from StreamingHttpResponse and is
+# not an HttpResponse at all. A decorator typed to the narrower one refused
+# to be applied to exactly the views that most need guarding.
+View = TypeVar("View", bound=Callable[..., HttpResponseBase])
+
+
+def _only(allowed: Callable[[Any], bool], refusal: str) -> Callable[[View], View]:
+    def decorate(view: View) -> View:
+        @wraps(view)
+        @login_required
+        def guard(request: HttpRequest, *args: Any, **kwargs: Any) -> HttpResponseBase:
+            if not allowed(request.user):
+                raise PermissionDenied(refusal)
+            return view(request, *args, **kwargs)
+
+        # cast, because wraps copies the name but not the signature, and the
+        # point of the TypeVar is that each view keeps its own.
+        return cast(View, guard)
+
+    return decorate
+
+
+admin_only = _only(is_admin, "Only an administrator may manage accounts.")
+
+supervisor_only = _only(is_supervisor, "Only a supervisor may monitor workstations.")

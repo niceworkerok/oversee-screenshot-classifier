@@ -1,4 +1,4 @@
-"""The pages a supervisor reads.
+"""The pages a supervisor works in.
 
 The sheet of screenshots is the product: one person, one day, in time order.
 The live wall and the image routes sit beside it.
@@ -15,14 +15,16 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta
 from typing import Any
 
-from django.contrib.auth.decorators import login_required
+from django.contrib import messages
+from django.core.exceptions import ValidationError
 from django.http import FileResponse, Http404, HttpRequest, HttpResponse, JsonResponse
-from django.shortcuts import render
+from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.utils.timesince import timesince
 
+from apps.accounts.permissions import supervisor_only
 from apps.accounts.services import profile_of
-from apps.audit.models import AccessLog, ImageVariant
+from apps.audit.models import AccessLog, AuditEvent, ImageVariant
 from apps.captures.models import Screenshot
 from apps.common.blobstore import get_blob_store
 from apps.devices.models import Device, DeviceStatus
@@ -41,7 +43,7 @@ VARIANT_FOR = {
 }
 
 
-@login_required
+@supervisor_only
 def screenshots(request: HttpRequest) -> HttpResponse:
     """One person's day, as a sheet of frames.
 
@@ -121,7 +123,7 @@ def _query(device: Device, day: date) -> str:
     return f"device={device.pk}&day={day.isoformat()}"
 
 
-@login_required
+@supervisor_only
 def day_counts(request: HttpRequest) -> JsonResponse:
     """How many screenshots each day of a month holds, for the calendar.
 
@@ -151,7 +153,7 @@ def day_counts(request: HttpRequest) -> JsonResponse:
     return JsonResponse({"month": first.isoformat(), "days": counts})
 
 
-@login_required
+@supervisor_only
 def pulse(request: HttpRequest) -> JsonResponse:
     """How much this day holds right now, in as few bytes as possible.
 
@@ -199,7 +201,7 @@ def _visible_devices(request: HttpRequest) -> Any:
     return Device.objects.filter(organization=profile.organization)
 
 
-@login_required
+@supervisor_only
 def live_wall(request: HttpRequest) -> HttpResponse:
     """Every machine's screen as it is now, not as it was.
 
@@ -229,7 +231,7 @@ def live_wall(request: HttpRequest) -> HttpResponse:
     )
 
 
-@login_required
+@supervisor_only
 def live_frame_image(request: HttpRequest, device_id: str) -> FileResponse:
     """Serve one device's current frame, and record that it was watched.
 
@@ -256,7 +258,7 @@ def live_frame_image(request: HttpRequest, device_id: str) -> FileResponse:
     return FileResponse(path.open("rb"), content_type="image/webp")
 
 
-@login_required
+@supervisor_only
 def screenshot_image(request: HttpRequest, screenshot_id: str, variant: str) -> FileResponse:
     """Serve one screenshot, and record that it was served.
 
@@ -324,4 +326,86 @@ def _parse_day(day: str | None) -> date | None:
     try:
         return date.fromisoformat(day)
     except ValueError:
+        return None
+
+
+MAX_NAME = 100
+
+
+@supervisor_only
+def workstations(request: HttpRequest) -> HttpResponse:
+    """The machines being monitored, and what each one is called.
+
+    The supervisor's page, not the administrator's. The name a workstation is
+    shown under is the label on somebody's working day, so it belongs to the
+    person who reads those days rather than to the person who manages logins.
+
+    The agent writes that name once, on first run, and is refused if it tries
+    again (`apps/devices/views.py`). This is where it can be corrected
+    afterwards.
+    """
+    profile = profile_of(request.user)
+    if profile is None:
+        raise Http404("This account has no Oversee profile.")
+
+    if request.method == "POST":
+        return _rename(request, profile)
+
+    return render(
+        request,
+        "review/workstations.html",
+        {
+            "devices": Device.objects.filter(organization=profile.organization).order_by(
+                "registered_username", "hostname"
+            ),
+        },
+    )
+
+
+def _rename(request: HttpRequest, profile: Any) -> HttpResponse:
+    """Set the name a workstation's captures are shown under.
+
+    The previous name is not kept in a second column, because the audit log
+    already holds every change with who made it, and a copy would be a second
+    answer that could disagree with the first.
+    """
+    device = _device_in(request.POST.get("device", ""), profile)
+    if device is None:
+        messages.error(request, "That workstation is not one of yours.")
+        return redirect("review:workstations")
+
+    asked = (request.POST.get("registered_username") or "").strip()
+    if len(asked) > MAX_NAME:
+        messages.error(request, f"A name can be at most {MAX_NAME} characters.")
+        return redirect("review:workstations")
+
+    was = device.registered_username
+    if asked == was:
+        return redirect("review:workstations")
+
+    device.registered_username = asked
+    device.save(update_fields=["registered_username"])
+    AuditEvent.objects.record(
+        "device.identity_changed",
+        target=device,
+        detail={"from": was, "to": asked, "by": "supervisor"},
+    )
+
+    messages.success(request, f"That workstation now reads as {asked or device.hostname}.")
+    return redirect("review:workstations")
+
+
+def _device_in(asked: str, profile: Any) -> Device | None:
+    """One of this organization's devices, by id.
+
+    Scoped in the query rather than checked afterwards, so a guessed id from
+    another organization is a miss and not a disclosure. A malformed id is the
+    same miss, and it has to be caught as Django's own ValidationError, which
+    is not a subclass of ValueError.
+    """
+    if not asked:
+        return None
+    try:
+        return Device.objects.filter(pk=asked, organization=profile.organization).first()
+    except (ValidationError, ValueError, TypeError):
         return None

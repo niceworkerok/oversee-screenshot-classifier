@@ -10,17 +10,17 @@ from __future__ import annotations
 from django.contrib import admin
 from django.contrib.auth import views as auth_views
 from django.urls import include, path
-from django.views.generic import RedirectView
 
+from apps.accounts import views as account_views
 from apps.common import views as common_views
 
 urlpatterns = [
     path("admin/", admin.site.urls),
-    # The pages a supervisor reads, and the sign-in they go through. Django
-    # ships the login, so there was nothing to build but the route. The review
-    # pages are the whole product as far as a supervisor is concerned, so the
-    # root opens them rather than returning a 404.
-    path("", RedirectView.as_view(pattern_name="review:screenshots", permanent=False)),
+    # Signing in lands here, and where it goes next depends on the role: a
+    # supervisor monitors, an administrator manages accounts, and sending
+    # either of them to the other's page would answer 403 on the first screen
+    # after sign-in.
+    path("", account_views.home, name="home"),
     path("review/", include("apps.review.urls")),
     # Administration of who is who. Separate from /review/ because it is not
     # something a supervisor reads, and the view refuses them.

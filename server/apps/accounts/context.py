@@ -1,9 +1,9 @@
 """What every page needs to know about who is reading it.
 
-Only one thing so far, and it exists because the navigation rail is in the
-shared layout. Without this, every view that renders a page would have to
-remember to say whether this person is an administrator, and the first one
-that forgot would quietly hide the People link from somebody who has it.
+Which role, and it exists because the navigation rail is in the shared
+layout. Without this, every view that renders a page would have to remember to
+say what this person is, and the first one that forgot would quietly hide a
+link from somebody who has it.
 
 Deliberately not read from Django's is_staff flag in the template. That flag
 follows the Oversee role for anyone who has a profile, but a superuser made
@@ -17,8 +17,9 @@ from typing import Any
 
 from django.http import HttpRequest
 
-from apps.accounts.services import is_admin
+from apps.accounts.services import is_admin, is_supervisor
 
 
 def roles(request: HttpRequest) -> dict[str, Any]:
-    return {"is_admin": is_admin(getattr(request, "user", None))}
+    who = getattr(request, "user", None)
+    return {"is_admin": is_admin(who), "is_supervisor": is_supervisor(who)}

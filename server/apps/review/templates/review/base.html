@@ -403,13 +403,22 @@
         Oversee
       </a>
 
+      {% comment %}
+        Two roles that do not overlap, so the rail is not one menu with some
+        items hidden: it is two menus. A supervisor monitors. An administrator
+        manages who can sign in and never sees anybody's screen.
+      {% endcomment %}
       <nav>
-        {% with here=request.resolver_match.namespace %}
-          <a href="{% url 'review:screenshots' %}"
-             {% if here == 'review' %}class="here" aria-current="page"{% endif %}>Screenshots</a>
+        {% with here=request.resolver_match.url_name %}
+          {% if is_supervisor %}
+            <a href="{% url 'review:screenshots' %}"
+               {% if here == 'screenshots' %}class="here" aria-current="page"{% endif %}>Screenshots</a>
+            <a href="{% url 'review:workstations' %}"
+               {% if here == 'workstations' %}class="here" aria-current="page"{% endif %}>Workstations</a>
+          {% endif %}
           {% if is_admin %}
             <a href="{% url 'accounts:people' %}"
-               {% if here == 'accounts' %}class="here" aria-current="page"{% endif %}>People</a>
+               {% if here == 'people' or here == 'account' %}class="here" aria-current="page"{% endif %}>Accounts</a>
           {% endif %}
         {% endwith %}
       </nav>

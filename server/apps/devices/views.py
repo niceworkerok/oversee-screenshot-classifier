@@ -167,7 +167,7 @@ class IdentityView(AgentAPIView):
                 ErrorCode.PERMISSION_DENIED,
                 detail=(
                     "This computer is already registered to "
-                    f"{device.registered_username}. Only an administrator can change that."
+                    f"{device.registered_username}. Only a supervisor can change that."
                 ),
             )
 

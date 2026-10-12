@@ -97,7 +97,7 @@
 {% endblock %}
 
 {% block content %}
-  <a class="back" href="{% url 'accounts:people' %}">&larr; All people</a>
+  <a class="back" href="{% url 'accounts:people' %}">&larr; All accounts</a>
 
   <div class="head">
     <span class="face {% if is_me %}self{% endif %}" aria-hidden="true">
@@ -133,9 +133,10 @@
     <section class="card">
       <h2>Role and timezone</h2>
       <p class="why">
-        An administrator manages people and may open the Django admin site. A supervisor
-        reads screenshots and nothing else. The timezone only changes how times are shown
-        to this person; what is stored stays UTC.
+        An administrator manages accounts and may open the Django admin site, and never
+        sees anybody's screen. A supervisor does the monitoring: reads screenshots and
+        names the workstations. The timezone only changes how times are shown to this
+        person; what is stored stays UTC.
       </p>
       <form method="post">
         {% csrf_token %}
