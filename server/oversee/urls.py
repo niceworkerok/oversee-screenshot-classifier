@@ -22,6 +22,9 @@ urlpatterns = [
     # root opens them rather than returning a 404.
     path("", RedirectView.as_view(pattern_name="review:screenshots", permanent=False)),
     path("review/", include("apps.review.urls")),
+    # Administration of who is who. Separate from /review/ because it is not
+    # something a supervisor reads, and the view refuses them.
+    path("people/", include("apps.accounts.urls")),
     path(
         "login/",
         auth_views.LoginView.as_view(template_name="review/login.html"),

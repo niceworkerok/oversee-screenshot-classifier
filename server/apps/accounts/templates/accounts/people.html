@@ -1,0 +1,275 @@
+{% extends "review/base.html" %}
+{% load humanize %}
+
+{% block title %}People — Oversee{% endblock %}
+
+{% block style %}
+  /* Two tables rather than two grids of cards. Every row answers the same
+     few questions, which is exactly when a table beats a card: the eye can
+     run down one column and compare, instead of hunting the same field in
+     eight different boxes. */
+  .intro {
+    max-width: 62ch;
+    color: var(--dim);
+    line-height: 1.6;
+    margin: 0 0 26px;
+  }
+
+  .note {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 20px;
+    padding: 11px 14px;
+    border-radius: 9px;
+    border: 1px solid var(--edge);
+    background: var(--panel);
+    font-size: 14px;
+  }
+  .note.ok { border-color: rgba(53, 230, 255, .45); box-shadow: var(--glow); }
+  .note.bad { border-color: rgba(255, 79, 178, .5); }
+
+  .group { margin-bottom: 38px; }
+  .group h2 {
+    font-size: 17px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    margin: 0 0 4px;
+  }
+  .group p.why {
+    margin: 0 0 14px;
+    color: var(--faint);
+    font-size: 13px;
+    max-width: 60ch;
+  }
+
+  .slab {
+    border: 1px solid var(--edge);
+    border-radius: 13px;
+    background: var(--panel);
+    overflow: hidden;
+  }
+  /* The one place this page scrolls sideways. A narrow window should move
+     the table, never the page. */
+  .slab-scroll { overflow-x: auto; }
+
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  thead th {
+    text-align: left;
+    font-weight: 500;
+    font-size: 12px;
+    color: var(--faint);
+    padding: 11px 16px;
+    border-bottom: 1px solid var(--edge);
+    white-space: nowrap;
+  }
+  tbody td {
+    padding: 13px 16px;
+    border-bottom: 1px solid rgba(35, 41, 67, .6);
+    vertical-align: middle;
+  }
+  tbody tr:last-child td { border-bottom: none; }
+  tbody tr:hover { background: rgba(255, 255, 255, .02); }
+
+  .who-cell { display: flex; align-items: center; gap: 11px; }
+  .pip {
+    width: 30px; height: 30px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--raise);
+    border: 1px solid var(--edge-2);
+    color: var(--dim);
+    font-size: 13px;
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+  .who-cell .pip.self { background: var(--cyan); border-color: var(--cyan); color: var(--void); }
+  .who-name { font-weight: 500; }
+  .who-sub { display: block; font-size: 12px; color: var(--faint); }
+
+  .chip {
+    display: inline-block;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    border: 1px solid currentColor;
+    white-space: nowrap;
+  }
+  .chip.admin { color: var(--cyan); }
+  .chip.supervisor { color: var(--violet); }
+  .chip.active { color: var(--cyan); }
+  .chip.pending_consent { color: #ffd166; }
+  .chip.revoked { color: var(--magenta); }
+  .chip.decommissioned { color: var(--faint); }
+  .chip.off { color: var(--magenta); }
+
+  .mono { font-family: var(--mono); font-size: 13px; color: var(--dim); white-space: nowrap; }
+  .ago { color: var(--dim); white-space: nowrap; }
+  .never { color: var(--faint); }
+
+  /* Editing in the row it belongs to. A separate edit screen for one field
+     would be three clicks to change a word. */
+  .rename { display: flex; gap: 7px; align-items: center; }
+  .rename input {
+    width: 190px;
+    min-height: 34px;
+    padding: 0 11px;
+    font: inherit;
+    font-size: 14px;
+    color: var(--text);
+    background: var(--void);
+    border: 1px solid var(--edge);
+    border-radius: 7px;
+  }
+  .rename input::placeholder { color: var(--faint); }
+  .rename input:focus { border-color: var(--cyan); outline: none; box-shadow: var(--glow); }
+  .rename button {
+    min-height: 34px;
+    padding: 0 13px;
+    font: inherit;
+    font-size: 13px;
+    color: var(--text);
+    background: var(--raise);
+    border: 1px solid var(--edge);
+    border-radius: 7px;
+    cursor: pointer;
+    transition: border-color .15s, color .15s;
+  }
+  .rename button:hover { border-color: var(--cyan); color: var(--cyan); }
+
+  .none { padding: 24px 16px; color: var(--faint); }
+
+  @media (max-width: 640px) {
+    .rename input { width: 140px; }
+  }
+{% endblock %}
+
+{% block topbar %}
+  <div class="topbar">
+    <strong style="font-size: 16px;">People</strong>
+  </div>
+{% endblock %}
+
+{% block content %}
+  <p class="intro">
+    Two different things are listed here. An account is somebody who signs in to Oversee.
+    A workstation is a machine being monitored, and the name beside it is whatever the
+    person at that keyboard typed when the agent first ran — a claim, not an account.
+  </p>
+
+  {% for message in messages %}
+    <div class="note {% if message.tags == 'error' %}bad{% else %}ok{% endif %}">{{ message }}</div>
+  {% endfor %}
+
+  <section class="group">
+    <h2>Accounts</h2>
+    <p class="why">
+      An administrator manages this page; a supervisor only reads screenshots.
+    </p>
+
+    <div class="slab slab-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Name</th>
+            <th scope="col">Role</th>
+            <th scope="col">Timezone</th>
+            <th scope="col">Last signed in</th>
+            <th scope="col">State</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for account in accounts %}
+            <tr>
+              <td>
+                <div class="who-cell">
+                  <span class="pip {% if account.pk == me.pk %}self{% endif %}" aria-hidden="true">
+                    {{ account.user.get_username|slice:":1" }}
+                  </span>
+                  <span>
+                    <span class="who-name">{{ account.user.get_username }}</span>
+                    {% if account.pk == me.pk %}<span class="who-sub">This is you</span>{% endif %}
+                  </span>
+                </div>
+              </td>
+              <td><span class="chip {{ account.role }}">{{ account.get_role_display }}</span></td>
+              <td class="mono">{{ account.display_timezone }}</td>
+              <td class="ago">
+                {% if account.user.last_login %}
+                  {{ account.user.last_login|naturaltime }}
+                {% else %}
+                  <span class="never">Never</span>
+                {% endif %}
+              </td>
+              <td>
+                {% if account.is_enabled %}
+                  <span class="chip active">Enabled</span>
+                {% else %}
+                  <span class="chip off">Disabled</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td class="none" colspan="5">No accounts yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section class="group">
+    <h2>Workstations</h2>
+    <p class="why">
+      The agent asks for a name once and will not change it afterwards, so this is the
+      only place it can be corrected. Every change is written to the audit log with who
+      made it. Leave it empty and the machine reads as its hostname.
+    </p>
+
+    <div class="slab slab-scroll">
+      <table>
+        <thead>
+          <tr>
+            <th scope="col">Shown as</th>
+            <th scope="col">Machine</th>
+            <th scope="col">Windows account</th>
+            <th scope="col">Status</th>
+            <th scope="col">Last heard from</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for device in devices %}
+            <tr>
+              <td>
+                <form class="rename" method="post" action="{% url 'accounts:people' %}">
+                  {% csrf_token %}
+                  <input type="hidden" name="device" value="{{ device.pk }}">
+                  <label class="visually-hidden" for="name-{{ device.pk }}">
+                    Name shown for {{ device.hostname }}
+                  </label>
+                  <input id="name-{{ device.pk }}" name="registered_username" maxlength="100"
+                         value="{{ device.registered_username }}"
+                         placeholder="{{ device.hostname }}">
+                  <button type="submit">Save</button>
+                </form>
+              </td>
+              <td class="mono">{{ device.hostname }}</td>
+              <td class="mono">{{ device.os_username|default:"—" }}</td>
+              <td><span class="chip {{ device.status }}">{{ device.get_status_display }}</span></td>
+              <td class="ago">
+                {% if device.last_heartbeat_at %}
+                  {{ device.last_heartbeat_at|naturaltime }}
+                {% else %}
+                  <span class="never">Never</span>
+                {% endif %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td class="none" colspan="5">No workstations have enrolled yet.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </section>
+{% endblock %}

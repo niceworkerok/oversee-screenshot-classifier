@@ -207,6 +207,14 @@
     }
     .signout:hover { color: var(--cyan); }
 
+    /* A label that only a screen reader reads. Needed wherever a control
+       is obvious by position but has no visible text of its own. */
+    .visually-hidden {
+      position: absolute; width: 1px; height: 1px;
+      margin: -1px; padding: 0; overflow: hidden;
+      clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+    }
+
     /* ---- the sheet --------------------------------------------------- */
 
     .sheet { flex: 1; min-width: 0; padding-bottom: 64px; }
@@ -331,7 +339,14 @@
       </a>
 
       <nav>
-        <a class="here" href="{% url 'review:screenshots' %}">Screenshots</a>
+        {% with here=request.resolver_match.namespace %}
+          <a href="{% url 'review:screenshots' %}"
+             {% if here == 'review' %}class="here" aria-current="page"{% endif %}>Screenshots</a>
+          {% if is_admin %}
+            <a href="{% url 'accounts:people' %}"
+               {% if here == 'accounts' %}class="here" aria-current="page"{% endif %}>People</a>
+          {% endif %}
+        {% endwith %}
       </nav>
 
       <div class="whoami">

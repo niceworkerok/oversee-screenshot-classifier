@@ -35,6 +35,8 @@ INSTALLED_APPS = [
     "django.contrib.contenttypes",
     "django.contrib.sessions",
     "django.contrib.messages",
+    # naturaltime, for "now" rather than "0 minutes ago" on the People page.
+    "django.contrib.humanize",
     "django.contrib.staticfiles",
     "rest_framework",
     "axes",
@@ -90,6 +92,8 @@ TEMPLATES = [
                 "django.template.context_processors.request",
                 "django.contrib.auth.context_processors.auth",
                 "django.contrib.messages.context_processors.messages",
+                # Whether this person may see the People link in the rail.
+                "apps.accounts.context.roles",
             ],
         },
     },
