@@ -17,6 +17,12 @@ urlpatterns = [
     # question is always "who, on what day" and never "which device id".
     path("", views.screenshots, name="screenshots"),
     path("wall/", views.live_wall, name="wall"),
+    # Two small reads the page makes of itself: which days of a month hold
+    # anything, and how much today holds right now. Both exist so the page
+    # can stay current without re-fetching two hundred frames to find out
+    # that nothing changed.
+    path("days/", views.day_counts, name="day-counts"),
+    path("pulse/", views.pulse, name="pulse"),
     # A separate route from the screenshots below because it is a separate
     # stream: never part of history, and logged as watching rather than as
     # opening a record.

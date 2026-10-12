@@ -79,27 +79,107 @@
       box-shadow: 0 0 9px rgba(255, 79, 178, .7);
     }
 
-    .when-form { display: flex; }
+    /* A calendar of our own. The native <input type="date"> styled fine as a
+       box, but the panel it drops is the browser's — light, system-shaped,
+       and not themeable at all, so it landed in the middle of a dark page
+       looking like somebody else's software. */
+    .when-form { display: flex; position: relative; }
     .daypick {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
       font: inherit;
       font-family: var(--mono);
       font-size: 15px;
       min-height: 38px;
-      padding: 0 12px;
+      padding: 0 13px;
       color: var(--text);
       background: var(--panel);
       border: 1px solid var(--edge);
       border-radius: 7px;
       cursor: pointer;
+      transition: border-color .15s, box-shadow .15s;
     }
-    .daypick:hover { border-color: var(--cyan); box-shadow: var(--glow); }
-    /* The native picker's icon is near-black on a dark field by default. */
-    .daypick::-webkit-calendar-picker-indicator {
-      filter: invert(1) brightness(1.4);
+    .daypick:hover,
+    .daypick[aria-expanded="true"] { border-color: var(--cyan); box-shadow: var(--glow); }
+    .daypick svg { color: var(--dim); }
+
+    .calendar {
+      position: absolute;
+      top: calc(100% + 9px);
+      left: 0;
+      z-index: 6;
+      width: 288px;
+      padding: 14px;
+      background: var(--panel);
+      border: 1px solid var(--edge);
+      border-radius: 12px;
+      box-shadow: 0 18px 44px rgba(0, 0, 0, .6), var(--glow);
+    }
+    .calendar[hidden] { display: none; }
+
+    .cal-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .cal-month { flex: 1; text-align: center; font-weight: 500; letter-spacing: -0.01em; }
+    .cal-step {
+      width: 30px; height: 30px;
+      border: 1px solid var(--edge);
+      border-radius: 7px;
+      background: transparent;
+      color: var(--text);
+      font: inherit;
       cursor: pointer;
-      opacity: .75;
     }
-    .daypick::-webkit-calendar-picker-indicator:hover { opacity: 1; }
+    .cal-step:hover { border-color: var(--cyan); color: var(--cyan); }
+
+    .cal-week, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
+    .cal-week { margin-bottom: 5px; }
+    .cal-week span { text-align: center; font-size: 11px; color: var(--faint); }
+
+    .cal-day {
+      position: relative;
+      height: 34px;
+      border: 1px solid transparent;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--text);
+      font: inherit;
+      font-family: var(--mono);
+      font-size: 13px;
+      cursor: pointer;
+    }
+    .cal-day:hover:not(:disabled) { border-color: var(--edge-2); background: var(--raise); }
+    .cal-day:disabled { color: #343a5c; cursor: default; }
+    .cal-day.spill { visibility: hidden; }
+    .cal-day.today { border-color: var(--edge-2); }
+    .cal-day.chosen {
+      background: var(--cyan);
+      color: var(--void);
+      font-weight: 700;
+      box-shadow: var(--glow);
+    }
+    /* A dot for a day that holds something. Without it, choosing a date was
+       guesswork — an empty Tuesday and a full one looked identical. */
+    .cal-day .cal-dot {
+      position: absolute;
+      left: 50%;
+      bottom: 4px;
+      transform: translateX(-50%);
+      width: 4px; height: 4px;
+      border-radius: 50%;
+      background: var(--cyan);
+    }
+    .cal-day.chosen .cal-dot { background: var(--void); }
+
+    .cal-foot {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      margin-top: 12px;
+      padding-top: 11px;
+      border-top: 1px solid var(--edge);
+    }
+    .cal-hint { flex: 1; font-size: 11px; color: var(--faint); }
+    .cal-today { font-size: 12px; }
 
     .visually-hidden {
       position: absolute; width: 1px; height: 1px;
@@ -372,14 +452,33 @@
        {% if not next_query %}aria-disabled="true"{% endif %}
        title="Next day" aria-label="Next day">&rarr;</a>
 
-    <form class="when-form" method="get">
-      <input type="hidden" name="device" value="{{ sheet.device.id }}">
-      <label class="visually-hidden" for="day">Day</label>
-      <input class="daypick" type="date" id="day" name="day"
-             value="{{ sheet.day|date:'Y-m-d' }}" max="{{ today|date:'Y-m-d' }}"
-             onchange="this.form.submit()">
-      <noscript><button class="jump" type="submit">Show</button></noscript>
-    </form>
+    <div class="when-form">
+      <button class="daypick" id="daypick" type="button"
+              aria-haspopup="dialog" aria-expanded="false">
+        <span id="daypick-label">{{ sheet.day|date:"D j M Y" }}</span>
+        <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
+          <path d="M3 3h10v10H3z" fill="none" stroke="currentColor" stroke-width="1.4"/>
+          <path d="M3 6.5h10M6 2v2.5M10 2v2.5" stroke="currentColor" stroke-width="1.4"/>
+        </svg>
+      </button>
+
+      <div class="calendar" id="calendar" hidden role="dialog" aria-label="Choose a day">
+        <div class="cal-head">
+          <button class="cal-step" id="cal-back" type="button" aria-label="Previous month">&larr;</button>
+          <span class="cal-month" id="cal-month"></span>
+          <button class="cal-step" id="cal-on" type="button" aria-label="Next month">&rarr;</button>
+        </div>
+        <div class="cal-week" aria-hidden="true">
+          <span>Mo</span><span>Tu</span><span>We</span><span>Th</span>
+          <span>Fr</span><span>Sa</span><span>Su</span>
+        </div>
+        <div class="cal-grid" id="cal-grid"></div>
+        <div class="cal-foot">
+          <span class="cal-hint">A dot marks a day with screenshots</span>
+          <a class="cal-today" href="?{{ today_query }}">Today</a>
+        </div>
+      </div>
+    </div>
 
     <a class="jump" href="?{{ today_query }}">Today</a>
 
@@ -400,7 +499,7 @@
 {% endblock %}
 
 {% block content %}
-  <section class="day">
+  <section class="day" id="day-card">
     <div class="figures">
       <div>
         <div class="big">{{ sheet.worked }}</div>
@@ -447,6 +546,7 @@
     </div>
   </section>
 
+  <div id="sheet-body">
   {% if sheet.captures or sheet.suppressed %}
     {% for hour in hours %}
       <section class="hour">
@@ -524,6 +624,129 @@
     </div>
 
     {% comment %}
+      The calendar. Days with screenshots are marked, which needs the counts
+      for whichever month is on screen, so it asks for them when it opens and
+      again whenever the month changes.
+    {% endcomment %}
+    <script>
+      (function () {
+        var button = document.getElementById("daypick");
+        var panel = document.getElementById("calendar");
+        if (!button || !panel) { return; }
+
+        var grid = document.getElementById("cal-grid");
+        var title = document.getElementById("cal-month");
+        var device = "{{ sheet.device.id }}";
+        var chosen = "{{ sheet.day|date:'Y-m-d' }}";
+        var today = "{{ today|date:'Y-m-d' }}";
+        var showing = new Date(chosen + "T00:00:00");
+        var counts = {};
+
+        var MONTHS = ["January", "February", "March", "April", "May", "June",
+                      "July", "August", "September", "October", "November", "December"];
+
+        function key(date) {
+          return date.getFullYear() + "-" +
+                 String(date.getMonth() + 1).padStart(2, "0") + "-" +
+                 String(date.getDate()).padStart(2, "0");
+        }
+
+        function month(date) {
+          return date.getFullYear() + "-" + String(date.getMonth() + 1).padStart(2, "0");
+        }
+
+        function draw() {
+          title.textContent = MONTHS[showing.getMonth()] + " " + showing.getFullYear();
+          grid.textContent = "";
+
+          var first = new Date(showing.getFullYear(), showing.getMonth(), 1);
+          // Monday-first, which is what a working week means here.
+          var lead = (first.getDay() + 6) % 7;
+          var days = new Date(showing.getFullYear(), showing.getMonth() + 1, 0).getDate();
+
+          for (var slot = 0; slot < lead; slot++) {
+            var blank = document.createElement("button");
+            blank.className = "cal-day spill";
+            blank.type = "button";
+            blank.disabled = true;
+            grid.appendChild(blank);
+          }
+
+          for (var day = 1; day <= days; day++) {
+            var on = new Date(showing.getFullYear(), showing.getMonth(), day);
+            var stamp = key(on);
+            var cell = document.createElement("button");
+            cell.type = "button";
+            cell.className = "cal-day";
+            cell.textContent = String(day);
+
+            if (stamp === chosen) { cell.classList.add("chosen"); }
+            else if (stamp === today) { cell.classList.add("today"); }
+
+            if (stamp > today) {
+              // A day that has not happened holds nothing, and offering it
+              // would only ever lead to an empty page.
+              cell.disabled = true;
+            } else {
+              if (counts[stamp]) {
+                var dot = document.createElement("span");
+                // Not "mark": the rail's brand block already owns that name.
+                dot.className = "cal-dot";
+                cell.appendChild(dot);
+                cell.title = counts[stamp] + " screenshot" + (counts[stamp] === 1 ? "" : "s");
+              }
+              cell.addEventListener("click", function (stampFor) {
+                return function () {
+                  window.location.search = "?device=" + device + "&day=" + stampFor;
+                };
+              }(stamp));
+            }
+
+            grid.appendChild(cell);
+          }
+        }
+
+        function load() {
+          draw();
+          fetch("{% url 'review:day-counts' %}?device=" + device + "&month=" + month(showing),
+                { headers: { "X-Requested-With": "fetch" } })
+            .then(function (reply) { return reply.ok ? reply.json() : null; })
+            .then(function (body) {
+              if (!body) { return; }
+              counts = body.days || {};
+              draw();
+            })
+            .catch(function () { /* The calendar still works without marks. */ });
+        }
+
+        function open(yes) {
+          panel.hidden = !yes;
+          button.setAttribute("aria-expanded", yes ? "true" : "false");
+          if (yes) { load(); }
+        }
+
+        button.addEventListener("click", function () { open(panel.hidden); });
+        document.getElementById("cal-back").addEventListener("click", function () {
+          showing = new Date(showing.getFullYear(), showing.getMonth() - 1, 1);
+          load();
+        });
+        document.getElementById("cal-on").addEventListener("click", function () {
+          showing = new Date(showing.getFullYear(), showing.getMonth() + 1, 1);
+          load();
+        });
+
+        document.addEventListener("click", function (event) {
+          if (!panel.hidden && !panel.contains(event.target) && !button.contains(event.target)) {
+            open(false);
+          }
+        });
+        document.addEventListener("keydown", function (event) {
+          if (event.key === "Escape" && !panel.hidden) { open(false); button.focus(); }
+        });
+      })();
+    </script>
+
+    {% comment %}
       About sixty lines and no library. The thumbnails already carry
       everything the viewer needs, so this reads them rather than being
       handed a second copy of the day that could fall out of step with the
@@ -535,8 +758,12 @@
     {% endcomment %}
     <script>
       (function () {
-        var shots = Array.prototype.slice.call(document.querySelectorAll("a.shot"));
-        if (!shots.length) { return; }
+        // Read fresh every time rather than cached once. The page inserts
+        // new frames while it is open, and a list captured at load would
+        // make those unclickable and miscount "n of N".
+        function frames() {
+          return Array.prototype.slice.call(document.querySelectorAll("a.shot"));
+        }
 
         var box = document.getElementById("viewer");
         var img = document.getElementById("v-img");
@@ -548,8 +775,10 @@
         var back = document.getElementById("v-back");
         var on = document.getElementById("v-on");
         var here = 0;
+        var showing = null;
 
         function show(index) {
+          var shots = frames();
           var link = shots[index];
           if (!link) { return; }
           here = index;
@@ -561,6 +790,7 @@
           dot.style.background = link.dataset.colour;
           app.textContent = link.dataset.app || "";
           count.textContent = (index + 1) + " of " + shots.length;
+          showing = link.getAttribute("href");
 
           back.disabled = index === 0;
           on.disabled = index === shots.length - 1;
@@ -579,19 +809,33 @@
           document.body.style.overflow = "";
           // Back to the thumbnail that was opened, so the keyboard does not
           // lose its place and the page does not jump.
-          shots[here].focus({ preventScroll: true });
+          var link = frames()[here];
+          if (link) { link.focus({ preventScroll: true }); }
+          showing = null;
         }
 
         function step(by) {
           var next = here + by;
-          if (next >= 0 && next < shots.length) { show(next); }
+          if (next >= 0 && next < frames().length) { show(next); }
         }
 
-        shots.forEach(function (link, index) {
-          link.addEventListener("click", function (event) {
-            event.preventDefault();
-            open(index);
+        // Delegated, so frames inserted after load behave like the rest.
+        document.addEventListener("click", function (event) {
+          var link = event.target.closest ? event.target.closest("a.shot") : null;
+          if (!link) { return; }
+          event.preventDefault();
+          open(frames().indexOf(link));
+        });
+
+        // New frames are prepended, so every index below the insertion point
+        // shifts. Re-found by href, which keeps the reader on the picture
+        // they were actually looking at.
+        window.addEventListener("oversee:frames-changed", function () {
+          if (box.hidden || !showing) { return; }
+          var moved = frames().findIndex(function (link) {
+            return link.getAttribute("href") === showing;
           });
+          if (moved >= 0) { show(moved); }
         });
 
         document.getElementById("v-stage").addEventListener("click", close);
@@ -624,5 +868,65 @@
         set up yet. Try another day, or check the machine.
       </p>
     </div>
+  {% endif %}
+  </div>
+
+  {% comment %}
+    Staying current without reloading. A capture lands every minute and the
+    page was a snapshot, so anything that arrived after you opened it was
+    invisible until you pressed refresh.
+
+    It polls a tiny count rather than itself: re-fetching two hundred frames
+    every half minute to discover that nothing changed is most of the cost
+    for none of the benefit. Only when the count moves does it fetch the page
+    and swap the two regions that can change, which keeps your scroll
+    position, your place in the viewer, and the open calendar.
+
+    Today only. A past day cannot change, so polling one is pure traffic.
+  {% endcomment %}
+  {% if is_today %}
+    <script>
+      (function () {
+        var EVERY = 30000;
+        var known = {{ sheet.captures }};
+        var where = "{% url 'review:pulse' %}?device={{ sheet.device.id }}&day={{ sheet.day|date:'Y-m-d' }}";
+        var busy = false;
+
+        function swap() {
+          busy = true;
+          fetch(window.location.href, { headers: { "X-Requested-With": "fetch" } })
+            .then(function (reply) { return reply.ok ? reply.text() : null; })
+            .then(function (html) {
+              if (!html) { return; }
+              var fresh = new DOMParser().parseFromString(html, "text/html");
+              var card = fresh.getElementById("day-card");
+              var body = fresh.getElementById("sheet-body");
+              if (!card || !body) { return; }
+
+              document.getElementById("day-card").replaceWith(card);
+              document.getElementById("sheet-body").replaceWith(body);
+
+              // Lets an open viewer re-find the picture being read, whose
+              // position in the list moved when newer frames went above it.
+              window.dispatchEvent(new CustomEvent("oversee:frames-changed"));
+            })
+            .catch(function () { /* Try again on the next tick. */ })
+            .then(function () { busy = false; });
+        }
+
+        setInterval(function () {
+          if (busy || document.hidden) { return; }
+          fetch(where, { headers: { "X-Requested-With": "fetch" } })
+            .then(function (reply) { return reply.ok ? reply.json() : null; })
+            .then(function (body) {
+              if (body && body.captures !== known) {
+                known = body.captures;
+                swap();
+              }
+            })
+            .catch(function () { /* A server that is down is not an error here. */ });
+        }, EVERY);
+      })();
+    </script>
   {% endif %}
 {% endblock %}

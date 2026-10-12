@@ -16,7 +16,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 
 from django.contrib.auth.decorators import login_required
-from django.http import FileResponse, Http404, HttpRequest, HttpResponse
+from django.http import FileResponse, Http404, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import render
 from django.utils import timezone
 from django.utils.timesince import timesince
@@ -87,6 +87,9 @@ def screenshots(request: HttpRequest) -> HttpResponse:
             # Caps the date picker, so nobody can navigate into a day that
             # has not happened.
             "today": today,
+            # Only today can gain frames while somebody is reading it, so
+            # only today polls.
+            "is_today": day == today,
         },
     )
 
@@ -116,6 +119,68 @@ def _name_of(device: Device) -> str:
 
 def _query(device: Device, day: date) -> str:
     return f"device={device.pk}&day={day.isoformat()}"
+
+
+@login_required
+def day_counts(request: HttpRequest) -> JsonResponse:
+    """How many screenshots each day of a month holds, for the calendar.
+
+    The calendar marks the days that have something, because choosing a date
+    was guesswork otherwise: an empty Tuesday and a full one looked identical
+    until you landed on them.
+
+    Counted in the organization's timezone, which is the one the rest of the
+    page reads in, so a capture near midnight is on the day the page would
+    put it.
+    """
+    device = _chosen_device(request, list(_visible_devices(request)))
+    first = _parse_month(request.GET.get("month")) or timezone.localdate().replace(day=1)
+    last = (first + timedelta(days=32)).replace(day=1)
+
+    since = timezone.make_aware(datetime.combine(first, time.min), timezone.get_current_timezone())
+    until = timezone.make_aware(datetime.combine(last, time.min), timezone.get_current_timezone())
+
+    counts: dict[str, int] = {}
+    rows = Screenshot.objects.filter(
+        device=device, captured_at__gte=since, captured_at__lt=until
+    ).values_list("captured_at", flat=True)
+    for moment in rows:
+        key = timezone.localtime(moment).date().isoformat()
+        counts[key] = counts.get(key, 0) + 1
+
+    return JsonResponse({"month": first.isoformat(), "days": counts})
+
+
+@login_required
+def pulse(request: HttpRequest) -> JsonResponse:
+    """How much this day holds right now, in as few bytes as possible.
+
+    The page polls this rather than itself. A sheet of two hundred frames is
+    a large document to re-fetch every thirty seconds on the chance that
+    nothing has changed, and nothing changes on most polls.
+    """
+    device = _chosen_device(request, list(_visible_devices(request)))
+    day = _parse_day(request.GET.get("day")) or timezone.localdate()
+    since = timezone.make_aware(datetime.combine(day, time.min), timezone.get_current_timezone())
+
+    captures = Screenshot.objects.filter(
+        device=device, captured_at__gte=since, captured_at__lt=since + timedelta(days=1)
+    ).count()
+
+    return JsonResponse({"captures": captures})
+
+
+def _parse_month(month: str | None) -> date | None:
+    """The first of a month from `YYYY-MM`, or None for this one."""
+    if not month:
+        return None
+    try:
+        # Parsed by hand rather than with strptime, which ruff reads as a
+        # naive-datetime trap. A month is a date, not an instant.
+        year, number = (int(part) for part in month.split("-", 1))
+        return date(year, number, 1)
+    except (ValueError, TypeError):
+        return None
 
 
 def _visible_devices(request: HttpRequest) -> Any:
