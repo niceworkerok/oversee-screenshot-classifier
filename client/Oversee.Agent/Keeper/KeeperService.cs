@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Security.Principal;
 using Microsoft.Extensions.Hosting;
@@ -27,8 +28,14 @@ internal sealed class KeeperService : BackgroundService
     private static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(60);
     private const int TicksBetweenStatus = 300;
 
+    // The supervisor's stop and resume do not need to land instantly, so the
+    // server is asked every ten seconds rather than every one. That is the
+    // whole network cost of the feature: one tiny request every ten seconds.
+    private const int TicksBetweenStatePolls = 10;
+
     private readonly ILogger<KeeperService> _log;
     private readonly SessionAgent _agent;
+    private readonly KeeperStateClient _state;
 
     private IntPtr _process = IntPtr.Zero;
     private uint _session = NativeMethods.InvalidSession;
@@ -36,12 +43,14 @@ internal sealed class KeeperService : BackgroundService
     private int _quickExits;
     private DateTimeOffset _nextAttempt = DateTimeOffset.MinValue;
     private int _ticks;
+    private RunState _wanted = RunState.Run;
 
     public KeeperService(ILogger<KeeperService> log)
     {
         _log = log;
         // The keeper and the agent are the same executable; relaunch this one.
         _agent = new SessionAgent(log, Environment.ProcessPath ?? string.Empty);
+        _state = new KeeperStateClient(log);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -54,7 +63,7 @@ internal sealed class KeeperService : BackgroundService
         {
             try
             {
-                Supervise();
+                await SuperviseAsync(stoppingToken).ConfigureAwait(false);
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -66,22 +75,48 @@ internal sealed class KeeperService : BackgroundService
         while (await TickAsync(timer, stoppingToken).ConfigureAwait(false));
 
         DropHandle();
+        _state.Dispose();
         ServiceLog.Write("keeper stopping");
     }
 
-    private void Supervise()
+    private async Task SuperviseAsync(CancellationToken token)
     {
-        if (++_ticks % TicksBetweenStatus == 0)
+        _ticks++;
+
+        if (_ticks % TicksBetweenStatus == 0)
         {
             ServiceLog.Write(_process != IntPtr.Zero
                 ? $"watching agent in session {_session}"
                 : "no agent to watch yet");
         }
 
+        // Ask the server what the supervisor wants, starting on the first tick
+        // so a machine that booted while paused does not flash the agent up
+        // before it learns it should be stopped.
+        if (_ticks % TicksBetweenStatePolls == 1)
+        {
+            var polled = await _state.FetchAsync(token).ConfigureAwait(false);
+            if (polled != RunState.Unknown && polled != _wanted)
+            {
+                _wanted = polled;
+                ServiceLog.Write(_wanted == RunState.Stopped
+                    ? "supervisor paused this machine; stopping the agent"
+                    : "supervisor resumed this machine; starting the agent");
+            }
+        }
+
         var active = NativeMethods.WTSGetActiveConsoleSessionId();
         if (active == NativeMethods.InvalidSession)
         {
             DropHandle();
+            return;
+        }
+
+        // Paused by a supervisor. Keep the agent stopped — end it if it is
+        // running, and relaunch nothing — until the state flips back.
+        if (_wanted == RunState.Stopped)
+        {
+            StopAgentsInSession(active);
             return;
         }
 
@@ -153,6 +188,43 @@ internal sealed class KeeperService : BackgroundService
             _process = IntPtr.Zero;
             _session = NativeMethods.InvalidSession;
         }
+    }
+
+    /// <summary>
+    /// End any agent in the session and stop tracking it, for a supervisor's pause.
+    /// </summary>
+    /// <remarks>
+    /// A hard termination, which for a deliberate pause is the right cost: every
+    /// screenshot already taken is in the spool on disk and uploads when the
+    /// machine resumes, so nothing captured is lost. The one thing that does not
+    /// survive is the activity interval open at the moment of the pause, and a
+    /// truncated interval at the point someone chose to stop is exactly what
+    /// happened. Run every tick while paused, so an agent started by any other
+    /// means is taken back down too.
+    /// </remarks>
+    private void StopAgentsInSession(uint session)
+    {
+        foreach (var process in Process.GetProcessesByName("Oversee.Agent"))
+        {
+            try
+            {
+                if ((uint)process.SessionId == session)
+                {
+                    process.Kill();
+                }
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or Win32Exception)
+            {
+                // Already gone, or could not be ended. Nothing to do: the next
+                // tick looks again.
+            }
+            finally
+            {
+                process.Dispose();
+            }
+        }
+
+        DropHandle();
     }
 
     private static bool AgentAlreadyInSession(uint session)
