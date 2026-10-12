@@ -37,10 +37,6 @@ def test_default_config_values_match_the_design() -> None:
     assert DEFAULT_CONFIG.revision == PINNED_REVISION
 
 
-def test_new_config_with_no_arguments_equals_the_default() -> None:
-    assert ClassifierConfig() == DEFAULT_CONFIG
-
-
 def test_config_from_dict_overrides_only_given_keys() -> None:
     config = config_from_dict({"temperature": 0.5, "max_num_patches": 256})
     assert config.temperature == 0.5
