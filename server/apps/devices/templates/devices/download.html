@@ -131,7 +131,7 @@
 
     <section class="get">
       {% if agent %}
-        <a class="btn" href="{% url 'agent-download' kind='agent' %}">
+        <a class="btn" href="{% url 'agent-download' %}">
           Download the agent &middot; {{ agent.size_mb }} MB
         </a>
         <p class="how">

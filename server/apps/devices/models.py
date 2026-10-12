@@ -57,6 +57,20 @@ class DeviceStatus(models.TextChoices):
     DECOMMISSIONED = "decommissioned", "Decommissioned"
 
 
+class AgentRunState(models.TextChoices):
+    """Whether a supervisor wants this machine's agent running right now.
+
+    Separate from status, which is the device's lifecycle. This is a reversible
+    pause a supervisor controls from the Workstations page: STOPPED tells the
+    keeper to stop the agent and not relaunch it, RUN tells it to bring the
+    agent back. A revoked device stops for good through status instead; this is
+    "pause this person's monitoring for a while" without decommissioning them.
+    """
+
+    RUN = "run", "Running"
+    STOPPED = "stopped", "Stopped by a supervisor"
+
+
 class Device(models.Model):
     """One enrolled Windows workstation."""
 
@@ -120,6 +134,14 @@ class Device(models.Model):
         # 2026-10-11. PENDING_CONSENT remains a valid choice so rows written
         # before that still read back as what they were.
         default=DeviceStatus.ACTIVE,
+    )
+    # A supervisor's reversible pause, polled by the keeper a few times a
+    # minute. Distinct from status: an active device can be momentarily stopped
+    # and resumed without changing what it is.
+    run_state = models.CharField(
+        max_length=20,
+        choices=AgentRunState.choices,
+        default=AgentRunState.RUN,
     )
     enrolled_at = models.DateTimeField(default=timezone.now, editable=False)
     revoked_at = models.DateTimeField(null=True, blank=True)
@@ -388,22 +410,13 @@ class Heartbeat(models.Model):
         return abs(self.clock_offset_ms) > SUSPICIOUS_CLOCK_OFFSET_MS
 
 
-class AgentReleaseKind(models.TextChoices):
-    """Which program a release is.
-
-    Two, and they are opposites. The agent starts monitoring; the stopper ends
-    it. They are kept in one table because everything about publishing them is
-    the same — a file, a checksum, a version, and exactly one of each that is
-    current — and because a reader who finds one should find the other beside
-    it rather than wonder whether a second mechanism exists somewhere.
-    """
-
-    AGENT = "agent", "Monitoring agent"
-    STOPPER = "stopper", "Stop tool"
-
-
 class AgentRelease(models.Model):
-    """One published build that a workstation can download.
+    """One published build of the agent that a workstation can download.
+
+    There is one kind of download: the agent, which is also its own installer
+    and keeper. A separate stop tool was planned and then dropped — stopping is
+    controlled from the server now, not by anything a developer runs — so this
+    no longer carries a "kind".
 
     The file is stored outside MEDIA_ROOT and served by a view, for the same
     reason screenshots are: a directory that a web server hands out directly
@@ -415,11 +428,6 @@ class AgentRelease(models.Model):
     investigating a workstation later can tell which build it was.
     """
 
-    kind = models.CharField(
-        max_length=20,
-        choices=AgentReleaseKind.choices,
-        default=AgentReleaseKind.AGENT,
-    )
     version = models.CharField(
         max_length=40,
         help_text="As reported by the built file, so it matches what the agent sends.",
@@ -436,24 +444,21 @@ class AgentRelease(models.Model):
     is_current = models.BooleanField(default=False)
 
     class Meta:
-        ordering: ClassVar[list[str]] = ["kind", "-published_at"]
+        ordering: ClassVar[list[str]] = ["-published_at"]
         constraints: ClassVar[list] = [
             models.UniqueConstraint(
-                fields=["kind"],
+                fields=["is_current"],
                 condition=Q(is_current=True),
-                name="one_current_release_per_kind",
+                name="one_current_release",
             ),
             # The same bytes published twice is the same release. Re-running a
             # build that changed nothing should not create a second row.
-            models.UniqueConstraint(
-                fields=["kind", "sha256"],
-                name="one_release_per_digest_per_kind",
-            ),
+            models.UniqueConstraint(fields=["sha256"], name="one_release_per_digest"),
         ]
 
     def __str__(self) -> str:
         suffix = " (current)" if self.is_current else ""
-        return f"{self.get_kind_display()} {self.version}{suffix}"
+        return f"Agent {self.version}{suffix}"
 
     @property
     def size_mb(self) -> float:

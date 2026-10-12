@@ -1,4 +1,4 @@
-"""Put a built agent, or the stop tool, where workstations can download it.
+"""Put a built agent where workstations can download it.
 
 Run after building the client:
 
@@ -29,7 +29,7 @@ from django.conf import settings
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from apps.devices.models import AgentRelease, AgentReleaseKind
+from apps.devices.models import AgentRelease
 
 # Read in blocks rather than whole: a self-contained build is tens of
 # megabytes and there is no reason to hold one in memory.
@@ -37,16 +37,10 @@ BLOCK = 1024 * 1024
 
 
 class Command(BaseCommand):
-    help = "Publish a built agent or stop tool for download."
+    help = "Publish a built agent for download."
 
     def add_arguments(self, parser: Any) -> None:
         parser.add_argument("--file", required=True, help="Path to the built .exe.")
-        parser.add_argument(
-            "--kind",
-            default=AgentReleaseKind.AGENT,
-            choices=[kind.value for kind in AgentReleaseKind],
-            help="What this program is. Defaults to the monitoring agent.",
-        )
         # Not --version: every Django command already has one, and adding a
         # second is an argparse conflict at startup rather than at use.
         parser.add_argument(
@@ -67,13 +61,12 @@ class Command(BaseCommand):
 
         digest = _digest_of(source)
         size = source.stat().st_size
-        kind = options["kind"]
         version = options["release_version"] or "unknown"
         name = options["name"] or source.name
 
         root = Path(settings.AGENT_DIST_ROOT)
         root.mkdir(parents=True, exist_ok=True)
-        stored = root / f"{kind}-{digest}{source.suffix}"
+        stored = root / f"{digest}{source.suffix}"
         if not stored.exists():
             # Copied beside and renamed, so a reader never sees a half-written
             # file at the final path.
@@ -83,7 +76,6 @@ class Command(BaseCommand):
 
         with transaction.atomic():
             release, made = AgentRelease.objects.get_or_create(
-                kind=kind,
                 sha256=digest,
                 defaults={
                     "version": version,
@@ -91,9 +83,9 @@ class Command(BaseCommand):
                     "size_bytes": size,
                 },
             )
-            # Deactivate first: the constraint allows one current release per
-            # kind, so the other order would fail.
-            AgentRelease.objects.filter(kind=kind, is_current=True).exclude(pk=release.pk).update(
+            # Deactivate first: the constraint allows one current release, so
+            # the other order would fail.
+            AgentRelease.objects.filter(is_current=True).exclude(pk=release.pk).update(
                 is_current=False
             )
             if not release.is_current:
@@ -103,7 +95,7 @@ class Command(BaseCommand):
         word = "Published" if made else "Re-marked current"
         self.stdout.write(
             self.style.SUCCESS(
-                f"{word} {release.get_kind_display().lower()} {release.version} "
+                f"{word} agent {release.version} "
                 f"as {name}, {release.size_mb} MB, sha256 {digest[:16]}…"
             )
         )

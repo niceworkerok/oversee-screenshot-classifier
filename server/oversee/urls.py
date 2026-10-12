@@ -33,7 +33,7 @@ urlpatterns = [
     # accounts, and enrolment is already open, so this adds no door that was
     # not already there.
     path("download/", downloads.download_page, name="agent-download-page"),
-    path("download/<str:kind>/", downloads.download_file, name="agent-download"),
+    path("download/agent/", downloads.download_file, name="agent-download"),
     path(
         "login/",
         # redirect_authenticated_user, because the default is to show the form

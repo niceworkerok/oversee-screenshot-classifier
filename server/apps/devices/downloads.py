@@ -26,15 +26,15 @@ from django.conf import settings
 from django.http import FileResponse, Http404, HttpRequest, HttpResponse
 from django.shortcuts import render
 
-from apps.devices.models import AgentRelease, AgentReleaseKind
+from apps.devices.models import AgentRelease
 
 
 def download_page(request: HttpRequest) -> HttpResponse:
     """What is on offer, and what it will do once it runs."""
-    return render(request, "devices/download.html", {"agent": _current(AgentReleaseKind.AGENT)})
+    return render(request, "devices/download.html", {"agent": _current()})
 
 
-def download_file(request: HttpRequest, kind: str) -> FileResponse:
+def download_file(request: HttpRequest) -> FileResponse:
     """Send the current build of one program, with its configuration.
 
     A zip rather than the bare executable, because the agent will not start
@@ -48,7 +48,7 @@ def download_file(request: HttpRequest, kind: str) -> FileResponse:
     download is anonymous. The release row records which build is current, and
     a device's own agent_version says which one ended up running.
     """
-    release = _current(kind)
+    release = _current()
     if release is None:
         raise Http404("Nothing published for download yet.")
 
@@ -87,7 +87,7 @@ def _bundle_for(release: AgentRelease, exe: Path, server_url: str) -> Path:
     hostname produces a different file rather than a stale one.
     """
     key = hashlib.sha256(f"{release.sha256}|{server_url}".encode()).hexdigest()[:16]
-    bundle = Path(settings.AGENT_DIST_ROOT) / f"{release.kind}-{release.sha256}-{key}.zip"
+    bundle = Path(settings.AGENT_DIST_ROOT) / f"{release.sha256}-{key}.zip"
     if bundle.is_file():
         return bundle
 
@@ -104,8 +104,8 @@ def _bundle_for(release: AgentRelease, exe: Path, server_url: str) -> Path:
     return bundle
 
 
-def _current(kind: str) -> AgentRelease | None:
-    return AgentRelease.objects.filter(kind=kind, is_current=True).first()
+def _current() -> AgentRelease | None:
+    return AgentRelease.objects.filter(is_current=True).first()
 
 
 def _path_of(release: AgentRelease) -> Path:
@@ -115,4 +115,4 @@ def _path_of(release: AgentRelease) -> Path:
     link cannot change after somebody has been given it.
     """
     suffix = Path(release.filename).suffix
-    return Path(settings.AGENT_DIST_ROOT) / f"{release.kind}-{release.sha256}{suffix}"
+    return Path(settings.AGENT_DIST_ROOT) / f"{release.sha256}{suffix}"
