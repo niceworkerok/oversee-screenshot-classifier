@@ -51,6 +51,15 @@ so they do not mix with the classifier's `T-` tasks.
   a saved SQS event that points to a local test file (or a fake S3).
   Done: the handler returns a correct result inside the container with the network turned off.
   Covers FR-A9, NFR-A7.
+- [ ] **A-10a Offline end-to-end test without the container.** A slow test runs the handler
+  module with the real model and the network blocked: importing it with
+  `AWS_LAMBDA_FUNCTION_NAME` set loads the model, as Lambda's init phase does, then `process()`
+  handles a saved SQS event with a fake S3 and a recording callback.
+  Done: `pytest -m slow` passes; the callback is `done` and its scores equal calling
+  `screen_classifier.classify()` directly on the same bytes. Added because A-09 and A-10 need
+  Docker, which the development machine does not have. It does not replace A-10: it says
+  nothing about the image building, the model being inside it, or Lambda's read-only
+  filesystem. Covers NFR-A7, part of FR-A9.
 
 ## Phase 3 — Deploy to the dev account
 
