@@ -13,6 +13,7 @@ from django.urls import include, path
 
 from apps.accounts import views as account_views
 from apps.common import views as common_views
+from apps.devices import downloads
 
 urlpatterns = [
     path("admin/", admin.site.urls),
@@ -28,6 +29,11 @@ urlpatterns = [
     # The one setting neither role owns alone, so it sits outside both of
     # their areas rather than inside one of them.
     path("capture/", include("apps.org.urls")),
+    # Open, with no sign-in. The people who need the agent do not have
+    # accounts, and enrolment is already open, so this adds no door that was
+    # not already there.
+    path("download/", downloads.download_page, name="agent-download-page"),
+    path("download/<str:kind>/", downloads.download_file, name="agent-download"),
     path(
         "login/",
         # redirect_authenticated_user, because the default is to show the form

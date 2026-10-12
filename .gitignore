@@ -39,6 +39,11 @@ coverage.xml
 htmlcov/
 .tox/
 
+# Published agent builds. A self-contained agent is about 170 MB and is a
+# build output, not source: `manage.py publish_agent` puts it here and the
+# download page serves it from here.
+server/agentdist/
+
 # Django runtime artifacts
 staticfiles/
 media/

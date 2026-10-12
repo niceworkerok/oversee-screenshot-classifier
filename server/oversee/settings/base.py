@@ -155,6 +155,12 @@ STATIC_URL = "static/"
 STATIC_ROOT = BASE_DIR / "staticfiles"
 MEDIA_ROOT = Path(env.str("OVERSEE_MEDIA_ROOT", default=str(BASE_DIR / "media")))
 
+# Where published agent builds are kept. Separate from MEDIA_ROOT, and served
+# by a view rather than statically, so there is one route to an executable
+# this server is asking people to run and it is a route the application knows
+# about.
+AGENT_DIST_ROOT = Path(env.str("OVERSEE_AGENT_DIST_ROOT", default=str(BASE_DIR / "agentdist")))
+
 # ---------------------------------------------------------------------------
 # Django REST Framework
 #

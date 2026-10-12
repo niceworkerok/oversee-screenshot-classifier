@@ -87,6 +87,19 @@
 
   .none { padding: 24px 16px; color: var(--faint); }
 
+  .share {
+    max-width: 64ch;
+    margin: 0 0 22px;
+    padding: 12px 15px;
+    border: 1px solid var(--edge);
+    border-left: 2px solid var(--cyan);
+    border-radius: 10px;
+    background: var(--panel);
+    font-size: 13px;
+    color: var(--dim);
+    overflow-wrap: anywhere;
+  }
+
   @media (max-width: 640px) {
     .rename input { width: 140px; }
   }
@@ -105,6 +118,12 @@
     their screenshots are filed under. The agent asks once and will not change it
     afterwards, so this is where it gets corrected. Leave it empty and the machine reads
     as its hostname.
+  </p>
+
+  <p class="share">
+    New machines get the agent from
+    <a href="{% url 'agent-download-page' %}">{{ request.scheme }}://{{ request.get_host }}{% url 'agent-download-page' %}</a>.
+    That page needs no sign-in, so it is the link to send somebody on their first day.
   </p>
 
   {% for message in messages %}

@@ -76,6 +76,25 @@ who can see it, and never asks them. `constitution.md` P1 is amended accordingly
 amendment is the one entry in the log without the legal review the constitution requires for a
 P1 change — get it before running this on anybody else's machine.
 
+**Giving developers the agent.** They do not get a copy by hand; they download it from the
+server. Build a self-contained single file and publish it:
+
+```
+dotnet publish client\Oversee.Agent\Oversee.Agent.csproj -c Release -r win-x64 `
+  --self-contained true -p:PublishSingleFile=true --artifacts-path build\agent -o build\agent\out
+cd server
+uv run python manage.py publish_agent --file ..\build\agent\out\Oversee.Agent.exe --release-version 0.1.0
+```
+
+`--artifacts-path` keeps the build away from `client\Oversee.Agent\bin`, so publishing works
+while an agent is running from there. The result is about 170 MB because it carries its own .NET
+runtime; nobody has to install one.
+
+Then send the developer <http://127.0.0.1:8000/download/>, which needs no sign-in. They get a zip
+holding the program and an `oversee.config.json` written for whichever address they downloaded
+from — the one on the build machine says `127.0.0.1` and would point every workstation at itself,
+so it is never shipped.
+
 **What to open**, signed in as the account `setup` made:
 
 | Page | What it is |

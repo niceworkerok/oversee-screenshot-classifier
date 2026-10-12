@@ -386,3 +386,75 @@ class Heartbeat(models.Model):
     def has_suspicious_clock(self) -> bool:
         """Whether this agent's clock is far enough out to distrust its times."""
         return abs(self.clock_offset_ms) > SUSPICIOUS_CLOCK_OFFSET_MS
+
+
+class AgentReleaseKind(models.TextChoices):
+    """Which program a release is.
+
+    Two, and they are opposites. The agent starts monitoring; the stopper ends
+    it. They are kept in one table because everything about publishing them is
+    the same — a file, a checksum, a version, and exactly one of each that is
+    current — and because a reader who finds one should find the other beside
+    it rather than wonder whether a second mechanism exists somewhere.
+    """
+
+    AGENT = "agent", "Monitoring agent"
+    STOPPER = "stopper", "Stop tool"
+
+
+class AgentRelease(models.Model):
+    """One published build that a workstation can download.
+
+    The file is stored outside MEDIA_ROOT and served by a view, for the same
+    reason screenshots are: a directory that a web server hands out directly
+    is a second way in that skips everything this application knows about.
+
+    The digest is recorded because this is an executable that people are being
+    asked to run on their own machine. Somebody who wants to check that what
+    they downloaded is what the server meant to publish can, and somebody
+    investigating a workstation later can tell which build it was.
+    """
+
+    kind = models.CharField(
+        max_length=20,
+        choices=AgentReleaseKind.choices,
+        default=AgentReleaseKind.AGENT,
+    )
+    version = models.CharField(
+        max_length=40,
+        help_text="As reported by the built file, so it matches what the agent sends.",
+    )
+    filename = models.CharField(
+        max_length=200,
+        help_text="What the download is called when it reaches the workstation.",
+    )
+    sha256 = models.CharField(max_length=64, help_text="Of the file as published.")
+    size_bytes = models.PositiveBigIntegerField()
+    published_at = models.DateTimeField(default=timezone.now, editable=False)
+    # Set by the publish command rather than chosen in a form: the current
+    # build is whichever was published last and not superseded.
+    is_current = models.BooleanField(default=False)
+
+    class Meta:
+        ordering: ClassVar[list[str]] = ["kind", "-published_at"]
+        constraints: ClassVar[list] = [
+            models.UniqueConstraint(
+                fields=["kind"],
+                condition=Q(is_current=True),
+                name="one_current_release_per_kind",
+            ),
+            # The same bytes published twice is the same release. Re-running a
+            # build that changed nothing should not create a second row.
+            models.UniqueConstraint(
+                fields=["kind", "sha256"],
+                name="one_release_per_digest_per_kind",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        suffix = " (current)" if self.is_current else ""
+        return f"{self.get_kind_display()} {self.version}{suffix}"
+
+    @property
+    def size_mb(self) -> float:
+        return round(self.size_bytes / 1_048_576, 1)
