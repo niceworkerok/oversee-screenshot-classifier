@@ -99,7 +99,7 @@ def handler(event, context):
                 data = read_object(record, max_bytes=50 * 2**20)    # into memory only (NFR-A4)
                 result = screen_classifier.classify(data)
                 send_callback(record, status="done", result=result)
-            except (screen_classifier.InvalidImageError, TooLargeError) as e:
+            except (screen_classifier.InvalidImageError, TooLargeError, MissingObjectError) as e:
                 send_callback(record, status="failed", error=str(e))  # FR-A4: no retry
             except Exception:
                 logger.exception("classification failed", extra={"message_id": message["messageId"]})
@@ -195,6 +195,10 @@ The endpoint is built in the main Django project. Its schema goes into the main 
 The Lambda's role may only:
 
 - `s3:GetObject` on `arn:aws:s3:::<bucket>/<originals prefix>*`
+- `s3:ListBucket` on `arn:aws:s3:::<bucket>`, limited by an `s3:prefix` condition to the
+  originals prefix. Without it, S3 answers a missing object with `AccessDenied` instead of
+  `NoSuchKey`, and the Lambda cannot tell a deleted screenshot (reported as `failed`, FR-A4)
+  from a real permission problem (retried, FR-A5).
 - `secretsmanager:GetSecretValue` on its one secret
 - `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:GetQueueAttributes` on its queue
 - write its own CloudWatch logs

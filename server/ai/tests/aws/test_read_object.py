@@ -1,8 +1,8 @@
 import pytest
 
 from aws.events import S3Record
-from aws.handler import TooLargeError, read_object
-from tests.aws.fakes import FakeS3, NoSuchKey
+from aws.handler import MissingObjectError, TooLargeError, read_object
+from tests.aws.fakes import FakeClientError, FakeS3
 
 BUCKET = "oversee-screenshots"
 KEY = "assets/ab/cd/abcd.png"
@@ -49,9 +49,17 @@ def test_too_large_message_does_not_name_the_key() -> None:
     assert KEY not in str(info.value)
 
 
-def test_missing_object_error_is_passed_on() -> None:
-    with pytest.raises(NoSuchKey):
+def test_missing_object_raises_missing_object_error() -> None:
+    with pytest.raises(MissingObjectError) as info:
         read_object(FakeS3(), record(10), max_bytes=LIMIT)
+    assert KEY not in str(info.value)
+
+
+def test_other_s3_errors_are_passed_on() -> None:
+    denied = FakeClientError("AccessDenied")
+    with pytest.raises(FakeClientError) as info:
+        read_object(FakeS3(errors={(BUCKET, KEY): denied}), record(10), max_bytes=LIMIT)
+    assert info.value is denied
 
 
 def test_default_limit_is_50_mb() -> None:

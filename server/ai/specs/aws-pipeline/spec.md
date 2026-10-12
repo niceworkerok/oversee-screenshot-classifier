@@ -61,8 +61,8 @@ classifier package itself does not change.
 7. If something fails for a short-lived reason, the message goes back to the queue and is tried
    again later. It keeps being retried until the queue's retention period ends, then SQS
    deletes it. An alarm fires when a message has been waiting too long.
-8. If the image itself is bad (broken, empty, too large), retrying cannot help. The Lambda tells
-   Django the image failed and does not retry.
+8. If the image itself is bad (broken, empty, too large) or no longer exists in S3, retrying
+   cannot help. The Lambda tells Django the image failed and does not retry.
 
 ## 5. Input
 
@@ -115,9 +115,10 @@ Rules:
   `screen_classifier.classify()`. The result format is unchanged.
 - **FR-A3 Report.** The result is sent to Django in the format of §6, over HTTPS, with the
   secret token.
-- **FR-A4 Bad images.** A bad image (classifier `InvalidImageError`, or over 50 MB) is reported
+- **FR-A4 Bad images.** A bad image (classifier `InvalidImageError`, or over 50 MB) or a missing
+  object (S3 `NoSuchKey`, for example deleted by retention before it was classified) is reported
   to Django as `failed` and is not retried.
-- **FR-A5 Retries.** Any other failure (S3 read, network, Django error, timeout) is retried
+- **FR-A5 Retries.** Any other failure (other S3 errors, network, Django error, timeout) is retried
   until the queue's retention period ends (4 days). After that, SQS deletes the message and that
   image is not classified. There is no dead-letter queue. An alarm is raised when the oldest
   message in the queue has waited longer than a set time, so a lasting failure is noticed before
