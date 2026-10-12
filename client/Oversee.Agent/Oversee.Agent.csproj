@@ -5,6 +5,12 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- Lets this one exe also run as a Windows service: AddWindowsService and
+         the IsWindowsService check the keeper mode depends on. -->
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.12" />
+  </ItemGroup>
+
+  <ItemGroup>
     <!-- The server address, read from beside the executable at startup. Copied
          rather than compiled in, so an administrator can point a machine at a
          different server without a rebuild. -->
@@ -26,6 +32,10 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!-- Our own Main, because the process must decide whether it is a service,
+         the installer or the agent before WPF would otherwise start pumping
+         messages. The generated App.Main is left unused. -->
+    <StartupObject>Oversee.Agent.EntryPoint</StartupObject>
     <UseWPF>true</UseWPF>
     <!-- For the tray icon. WPF has no notification-area API, and WinForms's
          NotifyIcon re-registers itself when Explorer restarts, which is

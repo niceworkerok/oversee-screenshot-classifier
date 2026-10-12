@@ -1,18 +1,14 @@
-namespace Oversee.Service;
+namespace Oversee.Agent.Keeper;
 
 /// <summary>
-/// The names this service is known by, in one place.
+/// The names the keeper service is known by, in one place.
 /// </summary>
 /// <remarks>
-/// The install command, the Service Control Manager registration and the host
-/// all read these, so the name in services.msc, the name the installer creates
-/// and the name the host answers to can never drift apart.
-///
 /// Named plainly and described honestly. Hiding what this is would be the line
-/// between workplace monitoring and spyware, and <c>specs/constitution.md</c>
-/// makes identifiable monitoring a requirement. Anyone opening services.msc
-/// sees exactly what it is; they simply cannot stop it without being an
-/// administrator.
+/// between workplace monitoring and spyware, which the constitution forbids,
+/// and a random name defeats no administrator who can already list every
+/// service in full. Anyone opening services.msc sees exactly what it is; they
+/// simply cannot stop it without being an administrator.
 /// </remarks>
 internal static class ServiceIdentity
 {

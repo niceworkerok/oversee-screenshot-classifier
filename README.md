@@ -64,6 +64,15 @@ dotnet build -c Release
 .\Oversee.Agent\bin\Release\net10.0-windows\Oversee.Agent.exe
 ```
 
+One exe, three jobs. Run with no argument and it installs itself: it asks Windows for permission
+once (a UAC prompt), copies itself into `Program Files\Oversee`, and registers a LocalSystem
+service called "Oversee Agent". Run with `agent` and it is the tray agent that captures — this is
+how the service launches it into the person's session. Started by the Service Control Manager it
+is the keeper, which relaunches the agent within a second whenever it is closed, so a developer
+ending it in Task Manager cannot stop the monitoring; only a local administrator can, because
+nothing on Windows is beyond an administrator. `Oversee.Agent.exe uninstall` removes it, elevating
+the same way. The keeper writes `C:\ProgramData\Oversee\Service\service.log`.
+
 The agent joins the server on its own and starts capturing straight away. On first run it offers
 one window asking who is using the computer, which can be dismissed and reopened later from
 "Register username…" in its tray menu; the name shows beside the machine on the review pages and
@@ -88,7 +97,8 @@ uv run python manage.py publish_agent --file ..\build\agent\out\Oversee.Agent.ex
 
 `--artifacts-path` keeps the build away from `client\Oversee.Agent\bin`, so publishing works
 while an agent is running from there. The result is about 170 MB because it carries its own .NET
-runtime; nobody has to install one.
+runtime; nobody has to install one. It is the whole product in one file — agent, keeper service
+and installer — so there is nothing else to ship.
 
 Then send the developer <http://127.0.0.1:8000/download/>, which needs no sign-in. They get a zip
 holding the program and an `oversee.config.json` written for whichever address they downloaded

@@ -116,6 +116,8 @@
     <section class="plainly">
       <h2>What it does once you run it</h2>
       <ul>
+        <li>When you first run it, Windows asks for permission to install it. Choose Yes;
+          it needs that to set itself up to keep running.</li>
         <li>It takes a picture of your screen on a schedule your supervisor sets, and sends
           each one to this server, where your supervisor can see it.</li>
         <li>It asks you for a name once, the first time it runs. After that only a
@@ -135,7 +137,8 @@
         <p class="how">
           You will get a zip holding <code>{{ agent.filename }}</code> and a small file that
           tells it which server to use. Unzip both into the same folder, keep them together,
-          and run the program.
+          and run the program. It installs itself and keeps running from then on — there is
+          nothing else to set up.
         </p>
         <dl>
           <dt>Version</dt><dd>{{ agent.version }}</dd>

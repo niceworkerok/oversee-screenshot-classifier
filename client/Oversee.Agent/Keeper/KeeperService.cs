@@ -2,37 +2,29 @@ using System.Diagnostics;
 using System.Security.Principal;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
-using Oversee.Service.Interop;
 
-namespace Oversee.Service;
+namespace Oversee.Agent.Keeper;
 
 /// <summary>
 /// Keeps the agent running in the person's session, and cannot be ended by them.
 /// </summary>
 /// <remarks>
-/// This is the self-heal. The service runs as LocalSystem, which a standard
-/// user cannot stop, and every second it checks that the agent is present in
-/// the active desktop session. When the person ends the agent in Task Manager,
-/// it is back within a second or two; when they log in, it starts; after a
-/// reboot the service starts itself and does the same. The only thing they can
-/// kill — the agent — simply reappears, and the thing that brings it back is
-/// out of their reach.
+/// The self-heal. The service runs as LocalSystem, which a standard user
+/// cannot stop, and every second it checks that the agent is present in the
+/// active desktop session. End the agent in Task Manager and it is back within
+/// a second or two; log in and it starts; after a reboot the service starts
+/// itself and does the same. The only thing the person can kill — the agent —
+/// reappears, and what brings it back is out of their reach.
 ///
-/// It does not kill the agent when the service itself stops. Stopping the
-/// service is a reboot or an administrator's decision, and ending the agent
-/// then would only create a gap that the next boot immediately heals anyway.
+/// It does not kill the agent when the service itself stops, because that is a
+/// reboot or an administrator's action, and ending the agent then would only
+/// open a gap the next boot immediately closes.
 /// </remarks>
 internal sealed class KeeperService : BackgroundService
 {
     private static readonly TimeSpan Poll = TimeSpan.FromSeconds(1);
-
-    // An agent that dies within this long of starting is treated as a failed
-    // start rather than a kill, so a crash loop backs off instead of spinning.
     private static readonly TimeSpan QuickExit = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan MaxBackoff = TimeSpan.FromSeconds(60);
-
-    // A quiet "still here" line now and then, so a healthy log is not silent
-    // for hours and a stopped loop is visible by its absence.
     private const int TicksBetweenStatus = 300;
 
     private readonly ILogger<KeeperService> _log;
@@ -48,13 +40,14 @@ internal sealed class KeeperService : BackgroundService
     public KeeperService(ILogger<KeeperService> log)
     {
         _log = log;
-        _agent = new SessionAgent(log, SessionAgent.DefaultAgentPath());
+        // The keeper and the agent are the same executable; relaunch this one.
+        _agent = new SessionAgent(log, Environment.ProcessPath ?? string.Empty);
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        _log.LogInformation("Keeper started as {Identity}, watching {Agent}.", CurrentIdentity(), _agent.AgentPath);
-        ServiceLog.Write($"keeper started as {CurrentIdentity()}; watching {_agent.AgentPath}");
+        _log.LogInformation("Keeper started as {Identity}, watching {Agent}.", CurrentIdentity(), _agent.AgentExe);
+        ServiceLog.Write($"keeper started as {CurrentIdentity()}; watching {_agent.AgentExe}");
 
         using var timer = new PeriodicTimer(Poll);
         do
@@ -72,7 +65,6 @@ internal sealed class KeeperService : BackgroundService
         }
         while (await TickAsync(timer, stoppingToken).ConfigureAwait(false));
 
-        // Let the agent keep running; just stop holding its handle.
         DropHandle();
         ServiceLog.Write("keeper stopping");
     }
@@ -89,15 +81,12 @@ internal sealed class KeeperService : BackgroundService
         var active = NativeMethods.WTSGetActiveConsoleSessionId();
         if (active == NativeMethods.InvalidSession)
         {
-            // No console session at all (rare — e.g. during switching). Nothing
-            // to do until one appears.
             DropHandle();
             return;
         }
 
-        // The console moved to a different session (a second user signed in, or
-        // a fast switch). Our handle is for the old one; forget it and let the
-        // dup guard below decide whether the new session needs an agent.
+        // The console moved to a different session; our handle is for the old
+        // one. Forget it and let the dup guard decide on the new session.
         if (_process != IntPtr.Zero && _session != active)
         {
             DropHandle();
@@ -132,8 +121,8 @@ internal sealed class KeeperService : BackgroundService
             return;
         }
 
-        // Do not start a second one. The agent may already be in this session
-        // from before a switch, or have been started some other way.
+        // Do not start a second one. Only count agents in the active session,
+        // which excludes this service's own process in session 0.
         if (AgentAlreadyInSession(active))
         {
             return;

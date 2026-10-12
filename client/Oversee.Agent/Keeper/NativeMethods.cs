@@ -1,10 +1,10 @@
 using System.Runtime.InteropServices;
 
-namespace Oversee.Service.Interop;
+namespace Oversee.Agent.Keeper;
 
 /// <summary>
-/// The Win32 calls needed to start a program in the interactive user's session
-/// from a service that has no desktop of its own.
+/// The Win32 calls needed to start the agent in the interactive user's session
+/// from the service, which has no desktop of its own.
 /// </summary>
 /// <remarks>
 /// A service runs in session 0, which no one sees. To put the agent in front
@@ -13,9 +13,8 @@ namespace Oversee.Service.Interop;
 /// is what WTSQueryUserToken, DuplicateTokenEx and CreateProcessAsUser do
 /// together; there is no managed API for it.
 ///
-/// Plain DllImport rather than the source-generated LibraryImport, matching
-/// the rest of the solution: LibraryImport needs AllowUnsafeBlocks across the
-/// whole project, which is the wrong trade for a handful of stubs.
+/// Plain DllImport rather than LibraryImport, matching the rest of the
+/// solution, which would need AllowUnsafeBlocks for a handful of stubs.
 /// </remarks>
 internal static class NativeMethods
 {
@@ -23,8 +22,6 @@ internal static class NativeMethods
     internal const uint InvalidSession = 0xFFFFFFFF;
     internal const uint WaitTimeout = 0x00000102;
 
-    // Rights DuplicateTokenEx needs to make a primary token that
-    // CreateProcessAsUser will accept.
     internal const uint TokenDuplicate = 0x0002;
     internal const uint TokenQuery = 0x0008;
     internal const uint TokenAssignPrimary = 0x0001;
