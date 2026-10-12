@@ -164,10 +164,13 @@ RUN pip install .
 ENV HF_HOME=/opt/hf
 RUN python -m screen_classifier --download
 
-COPY aws/handler.py aws/events.py aws/callback.py ${LAMBDA_TASK_ROOT}/
+COPY aws/handler.py aws/events.py aws/callback.py ${LAMBDA_TASK_ROOT}/aws/
 ENV HF_HUB_OFFLINE=1
-CMD ["handler.handler"]
+CMD ["aws.handler.handler"]
 ```
+
+The handler files are copied as an `aws` package, not flat, because they import each other as
+`aws.events` and `aws.callback`.
 
 The image is built and pushed to ECR by `sam build` and `sam deploy`.
 
