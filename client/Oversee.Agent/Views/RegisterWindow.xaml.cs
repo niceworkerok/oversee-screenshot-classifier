@@ -41,6 +41,12 @@ public partial class RegisterWindow : Window
             WindowChrome.UseDarkTitleBar(this);
             NameBox.Focus();
         };
+
+        // Save is the only way out. Closing the window any other way — the
+        // title bar's close button, Alt+F4 — is refused, because the agent
+        // asks for a name once and a machine left unnamed has no second chance
+        // from here.
+        Closing += OnClosing;
     }
 
     private void OnFieldFocus(object sender, KeyboardFocusChangedEventArgs e) =>
@@ -50,24 +56,36 @@ public partial class RegisterWindow : Window
         FieldShell.BorderBrush = new SolidColorBrush(System.Windows.Media.Color.FromRgb(0x23, 0x29, 0x43));
 
     /// <summary>
-    /// The name that was given, or null when the person chose not to answer.
+    /// The name that was given. Always set by the time the window closes,
+    /// because Save is the only way to close it.
     /// </summary>
-    /// <remarks>
-    /// Null and empty mean different things to the caller: null is "leave
-    /// whatever the server already has", empty is "clear it". Collapsing them
-    /// would make "Not now" quietly erase a name somebody set last week.
-    /// </remarks>
-    public string? RegisteredName { get; private set; }
+    public string RegisteredName { get; private set; } = string.Empty;
 
     private void OnSave(object sender, RoutedEventArgs e)
     {
-        RegisteredName = NameBox.Text.Trim();
+        var name = NameBox.Text.Trim();
+        if (name.Length == 0)
+        {
+            // Nothing to save. Keep the window open and draw the eye to the
+            // field rather than letting an empty name through: naming the
+            // machine is the one thing this window exists to do.
+            FieldShell.BorderBrush =
+                new SolidColorBrush(System.Windows.Media.Color.FromRgb(0xFF, 0x4F, 0xB2));
+            NameBox.Focus();
+            return;
+        }
+
+        RegisteredName = name;
         DialogResult = true;
     }
 
-    private void OnLater(object sender, RoutedEventArgs e)
+    private void OnClosing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
-        RegisteredName = null;
-        DialogResult = false;
+        // Allow the close only once Save has set the result; otherwise hold the
+        // window open so the machine cannot be left unnamed.
+        if (DialogResult != true)
+        {
+            e.Cancel = true;
+        }
     }
 }

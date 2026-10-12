@@ -89,34 +89,6 @@
             </Setter>
         </Style>
 
-        <Style x:Key="Ghost" TargetType="Button">
-            <Setter Property="FontFamily" Value="Segoe UI Variable Text, Segoe UI" />
-            <Setter Property="FontSize" Value="14" />
-            <Setter Property="Foreground" Value="{StaticResource Dim}" />
-            <Setter Property="Cursor" Value="Hand" />
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="Button">
-                        <Border x:Name="Shell"
-                                Background="{StaticResource Panel}"
-                                BorderBrush="{StaticResource Edge}"
-                                BorderThickness="1"
-                                CornerRadius="8"
-                                Padding="20,10">
-                            <ContentPresenter HorizontalAlignment="Center"
-                                              VerticalAlignment="Center" />
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsMouseOver" Value="True">
-                                <Setter TargetName="Shell" Property="BorderBrush"
-                                        Value="{StaticResource Faint}" />
-                                <Setter Property="Foreground" Value="{StaticResource Text}" />
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
     </Window.Resources>
 
     <Grid Margin="30,26,30,24">
@@ -182,11 +154,6 @@
         <StackPanel Grid.Row="4"
                     Orientation="Horizontal"
                     HorizontalAlignment="Right">
-            <Button Content="Not now"
-                    Style="{StaticResource Ghost}"
-                    Margin="0,0,10,0"
-                    IsCancel="True"
-                    Click="OnLater" />
             <Button Content="Save"
                     Style="{StaticResource Primary}"
                     IsDefault="True"

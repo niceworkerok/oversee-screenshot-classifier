@@ -259,18 +259,16 @@ public partial class App : Application
     /// administrator placed beside the executable, so installing the agent is
     /// copying a folder and running it.
     ///
-    /// Exactly one thing is offered to the person here: their name, before the
-    /// machine joins. It can be dismissed — the agent starts either way, and
-    /// a machine with no name beside it reads as "not given" rather than
-    /// pretending. The one thing they are genuinely asked is the monitoring
-    /// notice, which comes next and which nothing is captured before
-    /// (specs/constitution.md P1).
+    /// Exactly one thing is asked of the person here: their name, before the
+    /// machine joins. The window has only a Save button and cannot be closed
+    /// any other way, so a name is always given — the machine is named once,
+    /// and after this only an administrator can change it.
     /// </remarks>
     private async Task<string?> SetUpAsync(AgentConfiguration configuration, ILogger log)
     {
         var registration = new RegisterWindow(Environment.UserName);
         registration.ShowDialog();
-        _registeredName = registration.RegisteredName ?? string.Empty;
+        _registeredName = registration.RegisteredName;
 
         var outcome = await _enroller!
             .EnrolAsync(
