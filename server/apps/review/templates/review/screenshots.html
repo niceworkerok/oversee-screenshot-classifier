@@ -3,23 +3,6 @@
 {% block title %}{{ person }}, {{ sheet.day|date:"j M" }} — Oversee{% endblock %}
 
 {% block style %}
-    /* A note explaining a deliberate gap: the machine was paused by a
-       supervisor, so missing frames are a decision, not a failure. */
-    .pauses {
-      margin: 0 0 22px;
-      padding: 14px 18px;
-      border: 1px solid var(--edge);
-      border-left: 2px solid #ffd166;
-      border-radius: 11px;
-      background: var(--panel);
-      max-width: 640px;
-    }
-    .pauses h2 { font-size: 14px; font-weight: 600; margin: 0 0 8px; }
-    .pauses ul { margin: 0 0 8px; padding-left: 18px; }
-    .pauses li { margin-bottom: 3px; font-size: 14px; }
-    .pauses li b { font-family: var(--mono); color: var(--text); }
-    .pauses p { margin: 0; font-size: 13px; color: var(--faint); line-height: 1.5; }
-
     /* ---- the day, in one band --------------------------------------- */
 
     .day {
@@ -612,21 +595,6 @@
   </section>
 
   <div id="sheet-body">
-  {% if pauses %}
-    <section class="pauses">
-      <h2>Monitoring was paused</h2>
-      <ul>
-        {% for p in pauses %}
-          <li><b>{{ p.at|date:"H:i" }}</b> — a supervisor
-            {% if p.paused %}paused{% else %}resumed{% endif %} monitoring</li>
-        {% endfor %}
-      </ul>
-      <p>
-        Frames may be missing around these times because the agent was stopped on purpose,
-        not because anything went wrong.
-      </p>
-    </section>
-  {% endif %}
   {% if sheet.captures or sheet.suppressed %}
     {% for hour in hours %}
       <section class="hour">

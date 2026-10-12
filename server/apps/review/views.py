@@ -67,9 +67,6 @@ def screenshots(request: HttpRequest) -> HttpResponse:
         "review/screenshots.html",
         {
             "sheet": sheet,
-            # So a gap where a supervisor paused the machine reads as a decision
-            # rather than as the agent falling over or the person doing nothing.
-            "pauses": _pauses_on(chosen, since),
             # Newest hour first. The question a supervisor opens this page
             # with is "what is happening now", so the latest frame should be
             # the first thing on the page rather than the last. The band at
@@ -286,33 +283,6 @@ def workstations(request: HttpRequest) -> HttpResponse:
             ),
         },
     )
-
-
-def _pauses_on(device: Device, since: datetime) -> list[dict[str, Any]]:
-    """When a supervisor paused or resumed this machine during the day.
-
-    Read from the audit log, which already records every stop and resume with
-    its time, rather than stored a second time. Each entry is shown on the day
-    so a gap in the frames is explained — "paused at 14:30" — instead of
-    reading as the agent having failed or the person having done nothing.
-    """
-    until = since + timedelta(days=1)
-    zone = timezone.get_current_timezone()
-    changes = AuditEvent.objects.filter(
-        action="device.run_state_changed",
-        target_type=device._meta.label,
-        target_id=str(device.pk),
-        occurred_at__gte=since,
-        occurred_at__lt=until,
-    ).order_by("occurred_at")
-
-    return [
-        {
-            "at": change.occurred_at.astimezone(zone),
-            "paused": change.detail.get("to") == AgentRunState.STOPPED,
-        }
-        for change in changes
-    ]
 
 
 def _set_run_state(request: HttpRequest, profile: Any, *, stop: bool) -> HttpResponse:
