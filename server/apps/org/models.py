@@ -41,7 +41,13 @@ DEFAULT_WEBP_QUALITY = 70
 DEFAULT_MAX_IMAGE_BYTES = 1_500_000
 DEFAULT_MAX_SPOOL_MB = 2048
 DEFAULT_HEARTBEAT_INTERVAL_SECONDS = 60
-DEFAULT_POLICY_POLL_INTERVAL_SECONDS = 300
+# One minute, not five. The agent pulls its rules on this schedule — there is
+# no push channel — so this is the worst-case delay before a change an
+# administrator or supervisor makes on the Capture page reaches a workstation.
+# Five minutes made a settings change look like it had done nothing; for a
+# fleet of five to ten machines, polling every minute costs almost nothing and
+# makes the controls feel like they work.
+DEFAULT_POLICY_POLL_INTERVAL_SECONDS = 60
 DEFAULT_RETENTION_DAYS = 30
 
 # A title pattern longer than this is almost certainly a mistake, and long

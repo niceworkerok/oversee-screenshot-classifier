@@ -24,7 +24,7 @@ from django.shortcuts import redirect, render
 from apps.accounts.models import UserProfile
 from apps.accounts.permissions import admin_or_supervisor
 from apps.accounts.services import profile_of
-from apps.org.models import CapturePolicy
+from apps.org.models import DEFAULT_POLICY_POLL_INTERVAL_SECONDS, CapturePolicy
 from apps.org.services import NoActivePolicyError, active_policy_for, clone_to_new_version
 
 # The same bounds the model enforces. Repeated here so the form refuses a bad
@@ -90,15 +90,25 @@ def _publish(
     if asked == policy.capture_interval_seconds:
         return redirect("org:capture")
 
+    # Bring the poll cadence down to the current default at the same time, so a
+    # fleet still on the old five-minute poll converges to a fast one the first
+    # time anyone touches capture settings. Only ever lowered, never raised —
+    # the point is that a change made here is felt soon, and the agent cannot
+    # feel it until its next poll.
+    poll = min(policy.policy_poll_interval_seconds, DEFAULT_POLICY_POLL_INTERVAL_SECONDS)
+
     made = clone_to_new_version(
         policy,
         created_by=profile,
         activate=True,
         capture_interval_seconds=asked,
+        policy_poll_interval_seconds=poll,
     )
+    minutes = max(1, round(poll / 60))
     messages.success(
         request,
         f"Capturing every {asked} seconds from policy version {made.version}. "
-        "Each agent will pick it up at its next check.",
+        f"Each agent applies it at its next check, within about {minutes} "
+        f"minute{'s' if minutes != 1 else ''}.",
     )
     return redirect("org:capture")
