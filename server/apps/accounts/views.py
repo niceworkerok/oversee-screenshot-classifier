@@ -8,6 +8,8 @@ not overlap, so neither page offers a way into the other's work.
 
 from __future__ import annotations
 
+from typing import Any
+
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
@@ -97,15 +99,13 @@ def account(request: HttpRequest, pk: int) -> HttpResponse:
     if subject is None:
         raise Http404("No such account in this organization.")
 
-    details = ProfileForm(
-        initial={"role": subject.role, "display_timezone": subject.display_timezone}
-    )
+    details = _details_form(subject, me)
     password = NewPasswordForm()
 
     if request.method == "POST":
         action = request.POST.get("action", "")
         if action == "details":
-            details = ProfileForm(request.POST)
+            details = _details_form(subject, me, request.POST)
             if details.is_valid():
                 return _save_details(request, me, subject, details)
         elif action == "password":
@@ -128,6 +128,26 @@ def account(request: HttpRequest, pk: int) -> HttpResponse:
     )
 
 
+def _details_form(subject: UserProfile, me: UserProfile, data: Any = None) -> ProfileForm:
+    """The role and timezone form, with your own role locked.
+
+    Locked in the form rather than only refused on submit. Finding out that a
+    dropdown was never going to work by using it and reading an error is a
+    worse way to learn a rule than seeing it beside the control. Django's
+    disabled field also ignores whatever is posted and keeps the initial
+    value, so re-enabling it in the browser changes nothing.
+    """
+    form = ProfileForm(
+        data,
+        initial={"role": subject.role, "display_timezone": subject.display_timezone},
+    )
+    if subject.pk == me.pk:
+        role = form.fields["role"]
+        role.disabled = True
+        role.help_text = "Your own role can only be changed from another administrator's account."
+    return form
+
+
 def _save_details(
     request: HttpRequest, me: UserProfile, subject: UserProfile, form: ProfileForm
 ) -> HttpResponse:
@@ -140,6 +160,9 @@ def _save_details(
     role = form.cleaned_data["role"]
     zone = form.cleaned_data["display_timezone"]
 
+    # Kept as a backstop. The form's disabled field already makes this
+    # impossible, but the rule matters more than the mechanism that enforces
+    # it, and a later change to the form should not quietly repeal it.
     if subject.pk == me.pk and role != subject.role:
         messages.error(request, "Change your own role from another administrator's account.")
         return redirect("accounts:account", pk=subject.pk)

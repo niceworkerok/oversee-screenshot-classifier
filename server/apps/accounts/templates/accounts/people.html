@@ -89,6 +89,7 @@
   a.who-name { font-weight: 500; color: var(--text); text-decoration: none; }
   a.who-name:hover { color: var(--cyan); text-decoration: underline; text-underline-offset: 3px; }
   .who-sub { display: block; font-size: 12px; color: var(--faint); }
+  .doing { text-align: right; white-space: nowrap; }
 
   .chip {
     display: inline-block;
@@ -163,6 +164,7 @@
             <th scope="col">Timezone</th>
             <th scope="col">Last signed in</th>
             <th scope="col">State</th>
+            <th scope="col"><span class="visually-hidden">Actions</span></th>
           </tr>
         </thead>
         <tbody>
@@ -196,9 +198,12 @@
                   <span class="chip off">Disabled</span>
                 {% endif %}
               </td>
+              <td class="doing">
+                <a class="btn small" href="{% url 'accounts:account' pk=account.pk %}">Edit</a>
+              </td>
             </tr>
           {% empty %}
-            <tr><td class="none" colspan="5">No accounts yet.</td></tr>
+            <tr><td class="none" colspan="6">No accounts yet.</td></tr>
           {% endfor %}
         </tbody>
       </table>

@@ -27,7 +27,13 @@ urlpatterns = [
     path("people/", include("apps.accounts.urls")),
     path(
         "login/",
-        auth_views.LoginView.as_view(template_name="review/login.html"),
+        # redirect_authenticated_user, because the default is to show the form
+        # to somebody who is already signed in. They would type a password they
+        # did not need, and a wrong one would log them out of a working session.
+        auth_views.LoginView.as_view(
+            template_name="review/login.html",
+            redirect_authenticated_user=True,
+        ),
         name="login",
     ),
     path("logout/", auth_views.LogoutView.as_view(), name="logout"),
