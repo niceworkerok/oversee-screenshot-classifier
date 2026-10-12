@@ -8,6 +8,7 @@ secrets with no default and django-environ raises ImproperlyConfigured.
 
 from __future__ import annotations
 
+from datetime import timedelta
 from pathlib import Path
 
 import environ
@@ -77,6 +78,37 @@ AUTHENTICATION_BACKENDS = [
     "axes.backends.AxesStandaloneBackend",
     "django.contrib.auth.backends.ModelBackend",
 ]
+
+# ---------------------------------------------------------------------------
+# Lockout after repeated failed sign-ins
+#
+# Every value here overrides a django-axes default, and each default was a
+# separate way to brick the only account on a one-administrator server.
+#
+# Three attempts was the default and is simply too few for a person typing a
+# password they rarely use. Worse, the count never reset on success, so three
+# typos spread over three weeks locked the account on the third.
+#
+# No cool-off at all was the default, which made every lockout permanent and
+# recoverable only by somebody with a shell on the server — who, here, is the
+# person locked out. A lockout should expire on its own.
+#
+# Locking by IP address alone was the default, so one person's bad typing shut
+# out everybody behind the same office address. Locking on the pair means a
+# wrong password for one account leaves the others alone.
+#
+# And a failed attempt during a lockout restarted the clock by default, so
+# anybody who kept trying never got out. The wait now runs down regardless.
+# ---------------------------------------------------------------------------
+AXES_FAILURE_LIMIT = env.int("OVERSEE_LOCKOUT_ATTEMPTS", default=10)
+AXES_COOLOFF_TIME = timedelta(minutes=env.int("OVERSEE_LOCKOUT_MINUTES", default=15))
+AXES_RESET_ON_SUCCESS = True
+AXES_LOCKOUT_PARAMETERS = [["username", "ip_address"]]
+AXES_RESET_COOL_OFF_ON_FAILURE_DURING_LOCKOUT = False
+# Says how long is left. The default response tells people to contact an
+# administrator, which is wrong twice over: the lockout clears itself, and on
+# this server the administrator is usually the person reading it.
+AXES_LOCKOUT_TEMPLATE = "review/locked.html"
 
 ROOT_URLCONF = "oversee.urls"
 WSGI_APPLICATION = "oversee.wsgi.application"

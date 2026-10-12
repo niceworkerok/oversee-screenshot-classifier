@@ -6,6 +6,8 @@ why production lives in a separate module that shares no defaults with this one.
 
 from __future__ import annotations
 
+from datetime import timedelta
+
 from .base import *
 
 DEBUG = True
@@ -27,3 +29,10 @@ CSRF_TRUSTED_ORIGINS = [
 ]
 
 EMAIL_BACKEND = "django.core.mail.backends.console.EmailBackend"
+
+# Lockout, loosened for development. The production values in base.py are
+# deliberate; these exist because the person typing here is also the person
+# who would have to unlock it, and a fifteen-minute wait while testing a login
+# page is time spent waiting for your own software.
+AXES_FAILURE_LIMIT = 25
+AXES_COOLOFF_TIME = timedelta(minutes=1)
