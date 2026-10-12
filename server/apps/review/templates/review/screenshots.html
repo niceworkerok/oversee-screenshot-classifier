@@ -83,7 +83,7 @@
        box, but the panel it drops is the browser's — light, system-shaped,
        and not themeable at all, so it landed in the middle of a dark page
        looking like somebody else's software. */
-    .when-form { display: flex; position: relative; }
+    .when-form { display: flex; }
     .daypick {
       display: inline-flex;
       align-items: center;
@@ -104,36 +104,77 @@
     .daypick[aria-expanded="true"] { border-color: var(--cyan); box-shadow: var(--glow); }
     .daypick svg { color: var(--dim); }
 
+    /* Glass, not another opaque card. The panel floats over the day's chart
+       and the hours below it, and letting that show through blurred is what
+       says "this is temporary, your page is still underneath". Three layers
+       make it read as glass rather than as grey: a cyan and violet wash so
+       the pane picks up the room it is in, a lit top rim where light would
+       catch the edge, and a deep shadow so it sits above the page instead
+       of in it. */
     .calendar {
-      position: absolute;
-      top: calc(100% + 9px);
-      left: 0;
-      z-index: 6;
-      width: 288px;
-      padding: 14px;
-      background: var(--panel);
-      border: 1px solid var(--edge);
-      border-radius: 12px;
-      box-shadow: 0 18px 44px rgba(0, 0, 0, .6), var(--glow);
+      /* Fixed, and moved onto <body> when it opens. The topbar has a
+         backdrop-filter of its own, which makes it a backdrop root: a child
+         inside it can only blur what the topbar itself painted, and below
+         the bar that is nothing. Leaving the panel there gave a pane that
+         was see-through but not frosted. */
+      position: fixed;
+      z-index: 60;
+      width: 300px;
+      max-width: calc(100vw - 32px);
+      padding: 16px;
+      border-radius: 16px;
+      border: 1px solid rgba(190, 210, 255, .16);
+      background:
+        radial-gradient(120% 90% at 10% -15%, rgba(53, 230, 255, .17), transparent 58%),
+        radial-gradient(110% 85% at 105% 115%, rgba(139, 123, 255, .15), transparent 60%),
+        linear-gradient(168deg, rgba(196, 214, 255, .12), rgba(8, 11, 24, .60));
+      /* saturate, or the colours behind the pane turn to ash on a dark page.
+         brightness is the load-bearing one: the bar above is sticky, so once
+         you scroll, the pane floats over screenshot thumbnails, and a white
+         screenshot behind plain frosted glass turned it pale grey and took
+         the weekday row with it. Darkening the backdrop before it is blurred
+         keeps the pane readable whatever is underneath, and costs nothing
+         over the chart, which is already nearly black. */
+      backdrop-filter: blur(26px) saturate(170%) brightness(.42);
+      -webkit-backdrop-filter: blur(26px) saturate(170%) brightness(.42);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, .16),
+        inset 0 -1px 0 rgba(0, 0, 0, .35),
+        0 26px 64px rgba(0, 0, 0, .66),
+        0 6px 34px rgba(53, 230, 255, .12);
+    }
+    /* Without a blur the pane would be nearly transparent text on a chart,
+       which is unreadable. Firefox before 103 and anything older falls back
+       to the solid card. */
+    @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+      .calendar { background: var(--panel); border-color: var(--edge); }
     }
     .calendar[hidden] { display: none; }
 
-    .cal-head { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+    .cal-head { display: flex; align-items: center; gap: 8px; margin-bottom: 13px; }
     .cal-month { flex: 1; text-align: center; font-weight: 500; letter-spacing: -0.01em; }
+    /* Small panes of the same glass, so the controls belong to the surface
+       they sit on rather than being stamped onto it. */
     .cal-step {
       width: 30px; height: 30px;
-      border: 1px solid var(--edge);
-      border-radius: 7px;
-      background: transparent;
+      border: 1px solid rgba(190, 210, 255, .14);
+      border-radius: 9px;
+      background: rgba(255, 255, 255, .05);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .10);
       color: var(--text);
       font: inherit;
       cursor: pointer;
+      transition: background .15s, border-color .15s, color .15s;
     }
-    .cal-step:hover { border-color: var(--cyan); color: var(--cyan); }
+    .cal-step:hover {
+      border-color: rgba(53, 230, 255, .55);
+      background: rgba(53, 230, 255, .12);
+      color: var(--cyan);
+    }
 
     .cal-week, .cal-grid { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; }
     .cal-week { margin-bottom: 5px; }
-    .cal-week span { text-align: center; font-size: 11px; color: var(--faint); }
+    .cal-week span { text-align: center; font-size: 11px; color: rgba(232, 236, 251, .50); }
 
     .cal-day {
       position: relative;
@@ -147,38 +188,51 @@
       font-size: 13px;
       cursor: pointer;
     }
-    .cal-day:hover:not(:disabled) { border-color: var(--edge-2); background: var(--raise); }
-    .cal-day:disabled { color: #343a5c; cursor: default; }
+    .cal-day:hover:not(:disabled) {
+      border-color: rgba(190, 210, 255, .20);
+      background: rgba(255, 255, 255, .07);
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, .10);
+    }
+    /* Dimmer than the text around it, but still legible: a future date is
+       not available, it is not a secret. */
+    .cal-day:disabled { color: rgba(232, 236, 251, .30); cursor: default; }
     .cal-day.spill { visibility: hidden; }
-    .cal-day.today { border-color: var(--edge-2); }
+    .cal-day.today { border-color: rgba(190, 210, 255, .22); }
+    /* The one opaque thing on the pane. A chosen day has to win against a
+       blurred chart showing through, and frosted cyan would not. */
     .cal-day.chosen {
-      background: var(--cyan);
-      color: var(--void);
+      background: linear-gradient(170deg, #6ff0ff, var(--cyan));
+      border-color: rgba(255, 255, 255, .45);
+      color: #04121a;
       font-weight: 700;
-      box-shadow: var(--glow);
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, .55),
+        0 2px 10px rgba(0, 0, 0, .35),
+        var(--glow-strong);
     }
     /* A dot for a day that holds something. Without it, choosing a date was
        guesswork — an empty Tuesday and a full one looked identical. */
     .cal-day .cal-dot {
       position: absolute;
       left: 50%;
-      bottom: 4px;
+      bottom: 5px;
       transform: translateX(-50%);
       width: 4px; height: 4px;
       border-radius: 50%;
       background: var(--cyan);
+      box-shadow: 0 0 6px rgba(53, 230, 255, .9);
     }
-    .cal-day.chosen .cal-dot { background: var(--void); }
+    .cal-day.chosen .cal-dot { background: #04121a; box-shadow: none; }
 
     .cal-foot {
       display: flex;
       align-items: center;
       gap: 10px;
       margin-top: 12px;
-      padding-top: 11px;
-      border-top: 1px solid var(--edge);
+      padding-top: 12px;
+      border-top: 1px solid rgba(190, 210, 255, .13);
     }
-    .cal-hint { flex: 1; font-size: 11px; color: var(--faint); }
+    .cal-hint { flex: 1; font-size: 11px; color: rgba(232, 236, 251, .50); }
     .cal-today { font-size: 12px; }
 
     .visually-hidden {
@@ -719,11 +773,28 @@
             .catch(function () { /* The calendar still works without marks. */ });
         }
 
+        // Put it under the button and keep it on screen. Measured rather
+        // than offset in CSS, because the panel no longer shares a parent
+        // with the button it belongs to.
+        function place() {
+          var rect = button.getBoundingClientRect();
+          var room = document.documentElement.clientWidth - panel.offsetWidth - 16;
+          panel.style.left = Math.max(16, Math.min(rect.left, room)) + "px";
+          panel.style.top = (rect.bottom + 10) + "px";
+        }
+
         function open(yes) {
+          if (yes && panel.parentNode !== document.body) {
+            document.body.appendChild(panel);
+          }
           panel.hidden = !yes;
           button.setAttribute("aria-expanded", yes ? "true" : "false");
-          if (yes) { load(); }
+          if (yes) { place(); load(); }
         }
+
+        window.addEventListener("resize", function () {
+          if (!panel.hidden) { place(); }
+        });
 
         button.addEventListener("click", function () { open(panel.hidden); });
         document.getElementById("cal-back").addEventListener("click", function () {
