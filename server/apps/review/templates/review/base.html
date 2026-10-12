@@ -207,6 +207,71 @@
     }
     .signout:hover { color: var(--cyan); }
 
+    /* ---- forms -------------------------------------------------------
+       Shared, because more than one page asks an administrator to type
+       something and three different-looking text boxes would read as three
+       different products. */
+
+    .field { display: grid; gap: 6px; align-content: start; }
+    .field > label { font-size: 12px; color: var(--dim); }
+    .field input,
+    .field select {
+      min-height: 38px;
+      padding: 0 11px;
+      font: inherit;
+      font-size: 14px;
+      color: var(--text);
+      background: var(--void);
+      border: 1px solid var(--edge);
+      border-radius: 7px;
+      appearance: none;
+    }
+    .field select {
+      /* The arrow, drawn rather than left to the platform, which paints a
+         light one that disappears on this background. */
+      background-image: linear-gradient(45deg, transparent 50%, var(--dim) 50%),
+                        linear-gradient(135deg, var(--dim) 50%, transparent 50%);
+      background-position: right 15px center, right 10px center;
+      background-size: 5px 5px, 5px 5px;
+      background-repeat: no-repeat;
+      padding-right: 30px;
+    }
+    .field input:focus,
+    .field select:focus { border-color: var(--cyan); outline: none; box-shadow: var(--glow); }
+    .field input::placeholder { color: var(--faint); }
+    .field .hint { font-size: 11px; color: var(--faint); }
+    .field .bad { font-size: 12px; color: var(--magenta); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 7px;
+      min-height: 38px;
+      padding: 0 15px;
+      font: inherit;
+      font-size: 14px;
+      color: var(--text);
+      background: var(--raise);
+      border: 1px solid var(--edge);
+      border-radius: 7px;
+      text-decoration: none;
+      cursor: pointer;
+      transition: border-color .15s, color .15s, background .15s, box-shadow .15s;
+    }
+    .btn:hover { border-color: var(--cyan); color: var(--cyan); }
+    .btn.go {
+      background: var(--cyan);
+      border-color: var(--cyan);
+      color: var(--void);
+      font-weight: 500;
+    }
+    .btn.go:hover { color: var(--void); box-shadow: var(--glow-strong); }
+    /* For the one button on a page that takes something away. */
+    .btn.undo { color: var(--magenta); border-color: rgba(255, 79, 178, .45); }
+    .btn.undo:hover { border-color: var(--magenta); color: var(--magenta); }
+    .btn.small { min-height: 34px; padding: 0 12px; font-size: 13px; }
+
     /* A label that only a screen reader reads. Needed wherever a control
        is obvious by position but has no visible text of its own. */
     .visually-hidden {

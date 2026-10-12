@@ -1,0 +1,201 @@
+{% extends "review/base.html" %}
+{% load humanize %}
+
+{% block title %}{{ subject.user.get_username }} — Oversee{% endblock %}
+
+{% block style %}
+  .back {
+    display: inline-block;
+    margin-bottom: 18px;
+    font-size: 13px;
+    color: var(--dim);
+    text-decoration: none;
+  }
+  .back:hover { color: var(--cyan); }
+
+  .head {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    margin-bottom: 8px;
+  }
+  .face {
+    width: 46px; height: 46px;
+    flex: none;
+    display: grid;
+    place-items: center;
+    border-radius: 50%;
+    background: var(--raise);
+    border: 1px solid var(--edge-2);
+    font-size: 19px;
+    font-weight: 600;
+    color: var(--dim);
+    text-transform: uppercase;
+  }
+  .face.self { background: var(--cyan); border-color: var(--cyan); color: var(--void); }
+  .head h1 { font-size: 24px; font-weight: 600; letter-spacing: -0.02em; margin: 0; }
+  .head .tags { display: flex; gap: 7px; margin-top: 5px; }
+
+  .chip {
+    display: inline-block;
+    padding: 3px 9px;
+    border-radius: 999px;
+    font-size: 12px;
+    border: 1px solid currentColor;
+    white-space: nowrap;
+  }
+  .chip.admin { color: var(--cyan); }
+  .chip.supervisor { color: var(--violet); }
+  .chip.on { color: var(--cyan); }
+  .chip.off { color: var(--magenta); }
+
+  .since { color: var(--faint); font-size: 13px; margin: 0 0 26px; }
+
+  .note {
+    margin-bottom: 20px;
+    padding: 11px 14px;
+    border-radius: 9px;
+    border: 1px solid var(--edge);
+    background: var(--panel);
+    font-size: 14px;
+    max-width: 640px;
+  }
+  .note.ok { border-color: rgba(53, 230, 255, .45); box-shadow: var(--glow); }
+  .note.bad { border-color: rgba(255, 79, 178, .5); }
+
+  /* Three cards because these are three separate decisions, not three parts
+     of one. Changing a timezone and cutting off someone's access should not
+     share a Save button. */
+  .cards {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    align-items: start;
+    gap: 18px;
+    max-width: 1000px;
+  }
+  .card {
+    padding: 20px;
+    border: 1px solid var(--edge);
+    border-radius: 13px;
+    background: var(--panel);
+  }
+  .card h2 { font-size: 15px; font-weight: 600; margin: 0 0 5px; }
+  .card p.why {
+    margin: 0 0 16px;
+    font-size: 13px;
+    color: var(--faint);
+    line-height: 1.55;
+  }
+  .card .field { margin-bottom: 14px; }
+  .card .btn { width: 100%; }
+{% endblock %}
+
+{% block topbar %}
+  <div class="topbar">
+    <strong style="font-size: 16px;">{{ subject.user.get_username }}</strong>
+  </div>
+{% endblock %}
+
+{% block content %}
+  <a class="back" href="{% url 'accounts:people' %}">&larr; All people</a>
+
+  <div class="head">
+    <span class="face {% if is_me %}self{% endif %}" aria-hidden="true">
+      {{ subject.user.get_username|slice:":1" }}
+    </span>
+    <div>
+      <h1>{{ subject.user.get_username }}{% if is_me %} <span style="color: var(--faint); font-weight: 400; font-size: 15px;">(you)</span>{% endif %}</h1>
+      <div class="tags">
+        <span class="chip {{ subject.role }}">{{ subject.get_role_display }}</span>
+        {% if subject.is_enabled %}
+          <span class="chip on">Can sign in</span>
+        {% else %}
+          <span class="chip off">Signed out for good</span>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <p class="since">
+    Account made {{ subject.created_at|naturaltime }}.
+    {% if subject.user.last_login %}
+      Last signed in {{ subject.user.last_login|naturaltime }}.
+    {% else %}
+      Has never signed in.
+    {% endif %}
+  </p>
+
+  {% for message in messages %}
+    <div class="note {% if message.tags == 'error' %}bad{% else %}ok{% endif %}">{{ message }}</div>
+  {% endfor %}
+
+  <div class="cards">
+    <section class="card">
+      <h2>Role and timezone</h2>
+      <p class="why">
+        An administrator manages people and may open the Django admin site. A supervisor
+        reads screenshots and nothing else. The timezone only changes how times are shown
+        to this person; what is stored stays UTC.
+      </p>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="details">
+        {% for field in details %}
+          <div class="field">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.help_text %}<span class="hint">{{ field.help_text }}</span>{% endif %}
+            {% for problem in field.errors %}<span class="bad">{{ problem }}</span>{% endfor %}
+          </div>
+        {% endfor %}
+        <button class="btn go" type="submit">Save changes</button>
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Access</h2>
+      <p class="why">
+        {% if subject.is_enabled %}
+          Turning this off stops them signing in. The account is kept rather than deleted,
+          because every screenshot they opened is logged against it and that record has to
+          keep naming somebody after they leave.
+        {% else %}
+          This account cannot sign in. Everything it did is still on record.
+        {% endif %}
+      </p>
+      <form method="post">
+        {% csrf_token %}
+        {% if subject.is_enabled %}
+          <input type="hidden" name="action" value="disable">
+          <button class="btn undo" type="submit" {% if is_me %}disabled title="You cannot disable the account you are signed in with"{% endif %}>
+            Stop {{ subject.user.get_username }} signing in
+          </button>
+        {% else %}
+          <input type="hidden" name="action" value="enable">
+          <button class="btn go" type="submit">Let {{ subject.user.get_username }} sign in</button>
+        {% endif %}
+      </form>
+    </section>
+
+    <section class="card">
+      <h2>Password</h2>
+      <p class="why">
+        Sets a new one straight away; there is no email in this product to send a link to,
+        so pass it on yourself. Their existing sessions are left alone — to cut somebody
+        off now, use Access.
+      </p>
+      <form method="post">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="password">
+        {% for field in password %}
+          <div class="field">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% for problem in field.errors %}<span class="bad">{{ problem }}</span>{% endfor %}
+          </div>
+        {% endfor %}
+        <button class="btn" type="submit">Set password</button>
+      </form>
+    </section>
+  </div>
+{% endblock %}

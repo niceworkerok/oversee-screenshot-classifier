@@ -86,7 +86,8 @@
     text-transform: uppercase;
   }
   .who-cell .pip.self { background: var(--cyan); border-color: var(--cyan); color: var(--void); }
-  .who-name { font-weight: 500; }
+  a.who-name { font-weight: 500; color: var(--text); text-decoration: none; }
+  a.who-name:hover { color: var(--cyan); text-decoration: underline; text-underline-offset: 3px; }
   .who-sub { display: block; font-size: 12px; color: var(--faint); }
 
   .chip {
@@ -125,21 +126,33 @@
   }
   .rename input::placeholder { color: var(--faint); }
   .rename input:focus { border-color: var(--cyan); outline: none; box-shadow: var(--glow); }
-  .rename button {
-    min-height: 34px;
-    padding: 0 13px;
-    font: inherit;
-    font-size: 13px;
-    color: var(--text);
-    background: var(--raise);
-    border: 1px solid var(--edge);
-    border-radius: 7px;
-    cursor: pointer;
-    transition: border-color .15s, color .15s;
-  }
-  .rename button:hover { border-color: var(--cyan); color: var(--cyan); }
-
   .none { padding: 24px 16px; color: var(--faint); }
+
+  /* Folded away by default. Reading who is here is the common errand;
+     adding somebody is the rare one, and an open form at the top of a list
+     makes the list look like an afterthought. */
+  .adder { margin-top: 14px; }
+  .adder summary {
+    display: inline-block;
+    cursor: pointer;
+    font-size: 14px;
+    color: var(--cyan);
+    padding: 6px 2px;
+  }
+  .adder summary:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .adder form {
+    margin-top: 12px;
+    padding: 18px;
+    border: 1px solid var(--edge);
+    border-radius: 13px;
+    background: var(--panel);
+  }
+  .adder-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+    gap: 15px;
+    margin-bottom: 16px;
+  }
 
   @media (max-width: 640px) {
     .rename input { width: 140px; }
@@ -189,7 +202,8 @@
                     {{ account.user.get_username|slice:":1" }}
                   </span>
                   <span>
-                    <span class="who-name">{{ account.user.get_username }}</span>
+                    <a class="who-name" href="{% url 'accounts:account' pk=account.pk %}">
+                      {{ account.user.get_username }}</a>
                     {% if account.pk == me.pk %}<span class="who-sub">This is you</span>{% endif %}
                   </span>
                 </div>
@@ -217,6 +231,25 @@
         </tbody>
       </table>
     </div>
+
+    <details class="adder" {% if adding_open %}open{% endif %}>
+      <summary>Add someone</summary>
+      <form method="post" action="{% url 'accounts:people' %}">
+        {% csrf_token %}
+        <input type="hidden" name="action" value="create">
+        <div class="adder-grid">
+          {% for field in adding %}
+            <div class="field">
+              <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+              {{ field }}
+              {% if field.help_text %}<span class="hint">{{ field.help_text }}</span>{% endif %}
+              {% for problem in field.errors %}<span class="bad">{{ problem }}</span>{% endfor %}
+            </div>
+          {% endfor %}
+        </div>
+        <button class="btn go" type="submit">Create account</button>
+      </form>
+    </details>
   </section>
 
   <section class="group">
@@ -244,6 +277,7 @@
               <td>
                 <form class="rename" method="post" action="{% url 'accounts:people' %}">
                   {% csrf_token %}
+                  <input type="hidden" name="action" value="rename">
                   <input type="hidden" name="device" value="{{ device.pk }}">
                   <label class="visually-hidden" for="name-{{ device.pk }}">
                     Name shown for {{ device.hostname }}
@@ -251,7 +285,7 @@
                   <input id="name-{{ device.pk }}" name="registered_username" maxlength="100"
                          value="{{ device.registered_username }}"
                          placeholder="{{ device.hostname }}">
-                  <button type="submit">Save</button>
+                  <button class="btn small" type="submit">Save</button>
                 </form>
               </td>
               <td class="mono">{{ device.hostname }}</td>

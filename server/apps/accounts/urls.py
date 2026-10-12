@@ -14,4 +14,7 @@ app_name = "accounts"
 
 urlpatterns = [
     path("", views.people, name="people"),
+    # One account, because its four decisions are separate and two of them
+    # are hard to undo. A row of a table is the wrong place for that.
+    path("<int:pk>/", views.account, name="account"),
 ]

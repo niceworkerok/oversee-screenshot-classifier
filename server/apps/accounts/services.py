@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 import structlog
-from django.contrib.auth.models import AbstractBaseUser, AnonymousUser
+from django.contrib.auth.models import AbstractBaseUser, AnonymousUser, User
 from django.db import transaction
 
 from apps.accounts.models import ADMIN_SITE_ROLES, Role, UserProfile
@@ -99,6 +99,9 @@ def set_role(profile: UserProfile, role: Role | str) -> UserProfile:
     Doing both together is the point. If the role changed without the Django
     flag following, a demoted administrator would keep the admin site open.
     """
+    if str(role) != str(Role.ADMIN):
+        _refuse_if_last_admin(profile)
+
     previous = str(profile.role)
     profile.role = role
     profile.full_clean()
@@ -111,6 +114,82 @@ def set_role(profile: UserProfile, role: Role | str) -> UserProfile:
         previous_role=previous,
         new_role=str(profile.role),
     )
+    return profile
+
+
+class LastAdministratorError(Exception):
+    """Raised by a change that would leave an organization with no way in.
+
+    An organization with no enabled administrator cannot create one: the only
+    page that makes accounts is the one this guards. The recovery would be a
+    shell on the server, which is not a thing to leave somebody needing
+    because a dropdown was one click away from it.
+    """
+
+
+def enabled_admin_count(organization: Organization, *, excluding: int | None = None) -> int:
+    """How many administrators could sign in and manage this organization.
+
+    Counted from the database rather than tracked, because the answer has to
+    be right at the moment of the change and nothing else writes it.
+    """
+    found = UserProfile.objects.filter(
+        organization=organization, role=Role.ADMIN, user__is_active=True
+    )
+    if excluding is not None:
+        found = found.exclude(pk=excluding)
+    return found.count()
+
+
+def _refuse_if_last_admin(profile: UserProfile) -> None:
+    """Stop a change that removes the last administrator who can sign in."""
+    if profile.role != Role.ADMIN or not profile.is_enabled:
+        return
+    if enabled_admin_count(profile.organization, excluding=profile.pk) == 0:
+        raise LastAdministratorError(
+            "This is the only administrator who can sign in. "
+            "Add another one before changing this account."
+        )
+
+
+@transaction.atomic
+def create_account(
+    *,
+    username: str,
+    password: str,
+    organization: Organization,
+    role: Role | str,
+    display_timezone: str = "UTC",
+) -> UserProfile:
+    """Make a Django user and give it an Oversee role, or neither.
+
+    One transaction, because a user with no profile is a person who can sign
+    in and then be told they are nobody, and a profile with no user is a row
+    that cannot be used or found.
+    """
+    user = User(username=username)
+    user.set_password(password)
+    user.full_clean()
+    user.save()
+    return create_profile(user, organization, role, display_timezone=display_timezone)
+
+
+@transaction.atomic
+def set_enabled(profile: UserProfile, enabled: bool) -> UserProfile:
+    """Let somebody sign in, or stop them.
+
+    Disabling rather than deleting. A deleted user takes their audit rows'
+    attribution with them, and "who looked at this screenshot" has to keep
+    answering after somebody leaves.
+    """
+    if not enabled:
+        _refuse_if_last_admin(profile)
+
+    user = profile.user
+    if user.is_active != enabled:
+        user.is_active = enabled
+        user.save(update_fields=["is_active"])
+        logger.info("profile_enabled_changed", user_id=user.pk, enabled=enabled)
     return profile
 
 

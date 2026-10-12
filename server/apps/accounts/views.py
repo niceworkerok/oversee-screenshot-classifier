@@ -24,11 +24,19 @@ from typing import Any
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.http import HttpRequest, HttpResponse
+from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import redirect, render
 
+from apps.accounts.forms import NewAccountForm, NewPasswordForm, ProfileForm
 from apps.accounts.models import UserProfile
-from apps.accounts.services import is_admin, profile_of
+from apps.accounts.services import (
+    LastAdministratorError,
+    create_account,
+    is_admin,
+    profile_of,
+    set_enabled,
+    set_role,
+)
 from apps.audit.models import AuditEvent
 from apps.devices.models import Device
 
@@ -63,8 +71,14 @@ def people(request: HttpRequest) -> HttpResponse:
     if profile is None:
         raise PermissionDenied("This account has no Oversee profile.")
 
+    adding = NewAccountForm()
     if request.method == "POST":
-        return _rename(request, profile)
+        if request.POST.get("action") == "create":
+            adding = NewAccountForm(request.POST)
+            if adding.is_valid():
+                return _create(request, profile, adding)
+        else:
+            return _rename(request, profile)
 
     accounts = (
         UserProfile.objects.filter(organization=profile.organization)
@@ -82,8 +96,159 @@ def people(request: HttpRequest) -> HttpResponse:
             "accounts": accounts,
             "devices": devices,
             "me": profile,
+            "adding": adding,
+            # The form only reappears open when it has something to say.
+            # Otherwise it stays folded away and the page leads with the list.
+            "adding_open": adding.is_bound,
         },
     )
+
+
+def _create(request: HttpRequest, profile: UserProfile, form: NewAccountForm) -> HttpResponse:
+    """Make an account. The audit row comes from the profile signal."""
+    made = create_account(
+        username=form.cleaned_data["username"],
+        password=form.cleaned_data["password"],
+        organization=profile.organization,
+        role=form.cleaned_data["role"],
+        display_timezone=form.cleaned_data["display_timezone"],
+    )
+    messages.success(
+        request,
+        f"{made.user.get_username()} can now sign in as a {made.get_role_display().lower()}.",
+    )
+    return redirect("accounts:people")
+
+
+@admin_only
+def account(request: HttpRequest, pk: int) -> HttpResponse:
+    """One account: its role, its timezone, whether it works, its password.
+
+    A page of its own rather than four forms crammed into a table row. These
+    are separate decisions and two of them are hard to undo, so each gets its
+    own button and its own confirmation message.
+    """
+    me = profile_of(request.user)
+    if me is None:
+        raise PermissionDenied("This account has no Oversee profile.")
+
+    subject = (
+        UserProfile.objects.filter(pk=pk, organization=me.organization)
+        .select_related("user", "organization")
+        .first()
+    )
+    if subject is None:
+        raise Http404("No such account in this organization.")
+
+    details = ProfileForm(
+        initial={"role": subject.role, "display_timezone": subject.display_timezone}
+    )
+    password = NewPasswordForm()
+
+    if request.method == "POST":
+        action = request.POST.get("action", "")
+        if action == "details":
+            details = ProfileForm(request.POST)
+            if details.is_valid():
+                return _save_details(request, me, subject, details)
+        elif action == "password":
+            password = NewPasswordForm(request.POST)
+            if password.is_valid():
+                return _set_password(request, subject, password)
+        elif action in {"enable", "disable"}:
+            return _set_enabled(request, me, subject, enabled=action == "enable")
+
+    return render(
+        request,
+        "accounts/account.html",
+        {
+            "subject": subject,
+            "me": me,
+            "details": details,
+            "password": password,
+            "is_me": subject.pk == me.pk,
+        },
+    )
+
+
+def _save_details(
+    request: HttpRequest, me: UserProfile, subject: UserProfile, form: ProfileForm
+) -> HttpResponse:
+    """Change a role and a timezone, refusing to lock everybody out.
+
+    Changing your own role is refused outright. Even with another
+    administrator present it is a click away from losing this page, and an
+    administrator who means to step down can be stepped down by the other one.
+    """
+    role = form.cleaned_data["role"]
+    zone = form.cleaned_data["display_timezone"]
+
+    if subject.pk == me.pk and role != subject.role:
+        messages.error(request, "Change your own role from another administrator's account.")
+        return redirect("accounts:account", pk=subject.pk)
+
+    try:
+        if role != subject.role:
+            set_role(subject, role)
+    except LastAdministratorError as refusal:
+        messages.error(request, str(refusal))
+        return redirect("accounts:account", pk=subject.pk)
+
+    if zone != subject.display_timezone:
+        subject.display_timezone = zone
+        subject.save(update_fields=["display_timezone"])
+
+    messages.success(request, f"Saved {subject.user.get_username()}.")
+    return redirect("accounts:account", pk=subject.pk)
+
+
+def _set_enabled(
+    request: HttpRequest, me: UserProfile, subject: UserProfile, *, enabled: bool
+) -> HttpResponse:
+    """Let somebody sign in, or stop them."""
+    if subject.pk == me.pk and not enabled:
+        messages.error(request, "You cannot disable the account you are signed in with.")
+        return redirect("accounts:account", pk=subject.pk)
+
+    try:
+        set_enabled(subject, enabled)
+    except LastAdministratorError as refusal:
+        messages.error(request, str(refusal))
+        return redirect("accounts:account", pk=subject.pk)
+
+    # Not covered by the profile signal: this writes to the Django user, and
+    # losing or regaining access is exactly the kind of thing the log is for.
+    AuditEvent.objects.record(
+        "profile.access_changed",
+        target=subject,
+        detail={"username": str(subject.user), "enabled": enabled},
+    )
+    word = "can sign in again" if enabled else "can no longer sign in"
+    messages.success(request, f"{subject.user.get_username()} {word}.")
+    return redirect("accounts:account", pk=subject.pk)
+
+
+def _set_password(
+    request: HttpRequest, subject: UserProfile, form: NewPasswordForm
+) -> HttpResponse:
+    """Set somebody's password.
+
+    The new password is never written to the log, only the fact that it
+    changed. Sessions are deliberately not ended here: Django's session
+    invalidation on password change applies to the person doing the changing,
+    and cutting somebody off mid-view is what disabling is for.
+    """
+    user = subject.user
+    user.set_password(form.cleaned_data["password"])
+    user.save(update_fields=["password"])
+
+    AuditEvent.objects.record(
+        "profile.password_reset",
+        target=subject,
+        detail={"username": str(user)},
+    )
+    messages.success(request, f"New password set for {user.get_username()}.")
+    return redirect("accounts:account", pk=subject.pk)
 
 
 def _rename(request: HttpRequest, profile: UserProfile) -> HttpResponse:
