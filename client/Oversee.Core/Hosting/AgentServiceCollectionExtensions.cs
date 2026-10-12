@@ -95,7 +95,6 @@ public static class AgentServiceCollectionExtensions
         services.AddHostedService<ActivityWorker>();
         services.AddHostedService<CaptureWorker>();
         services.AddHostedService<UploadWorker>();
-        services.AddHostedService<LiveFrameWorker>();
         services.AddHostedService<TelemetryWorker>();
 
         return services;

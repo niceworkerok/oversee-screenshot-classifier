@@ -16,7 +16,6 @@ screenshots expire; the record of who looked at them does not.
 
 from __future__ import annotations
 
-from datetime import timedelta
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from django.db import models
@@ -29,9 +28,6 @@ if TYPE_CHECKING:
     from apps.accounts.models import UserProfile
 
 SYSTEM_ACTOR_LABEL = "system"
-
-# How much watching one live-frame row stands for. See record_live_view.
-LIVE_VIEW_WINDOW = timedelta(minutes=1)
 
 
 class _FromRequestContext:
@@ -178,6 +174,9 @@ class AuditEvent(models.Model):
 
 class AccessTarget(models.TextChoices):
     SCREENSHOT = "screenshot", "Retained screenshot"
+    # Historical. The live wall was removed on 2026-10-12; no new row uses
+    # this, but access-log rows from when it existed still carry it, and the
+    # choice is kept so they read back as what they were.
     LIVE_FRAME = "live_frame", "Live preview frame"
 
 
@@ -193,6 +192,8 @@ class ImageVariant(models.TextChoices):
     THUMB = "thumb", "Thumbnail"
     PREVIEW = "preview", "Preview"
     FULL = "full", "Full resolution"
+    # Historical, like AccessTarget.LIVE_FRAME: kept for rows written while the
+    # live wall existed.
     LIVE = "live", "Live frame"
 
 
@@ -215,63 +216,21 @@ class AccessLogManager(models.Manager.from_queryset(AppendOnlyQuerySet)):  # typ
         context = current_audit_context()
         effective_actor = context.actor if isinstance(actor, _FromRequestContext) else actor
 
-        if screenshot is not None:
-            target_kind = AccessTarget.SCREENSHOT
-            device = device or screenshot.device
-            captured_at = captured_at or screenshot.captured_at
-            screenshot_id = str(screenshot.pk)
-        else:
-            target_kind = AccessTarget.LIVE_FRAME
-            screenshot_id = ""
+        device = device or screenshot.device
+        captured_at = captured_at or screenshot.captured_at
 
         return self.create(
             actor=effective_actor,
             actor_label=describe_actor(effective_actor),
             device=device,
             device_label=str(getattr(device, "hostname", "") or ""),
-            target_kind=target_kind,
+            target_kind=AccessTarget.SCREENSHOT,
             screenshot=screenshot,
-            screenshot_id_text=screenshot_id,
+            screenshot_id_text=str(screenshot.pk),
             captured_at=captured_at,
             variant=variant,
             source_ip=context.source_ip,
             request_id=context.request_id,
-        )
-
-    def record_live_view(self, *, device: Any, captured_at: Any = None) -> AccessLog | None:
-        """Record that somebody is watching this device's screen right now.
-
-        The live wall is not a click, it is a stare: a tile refreshes every
-        fifteen seconds for as long as the page is open, so logging each fetch
-        would write a few thousand identical rows a day per machine and bury
-        the deliberate views in F1 that the log exists to surface.
-
-        So a row means "this person was watching this machine during this
-        minute", and a minute of watching writes one. Nothing is lost by it:
-        you cannot watch a minute without producing a row, and four rows
-        reading 10:00:00, 10:00:15, 10:00:30 and 10:00:45 answer no question
-        that one row reading 10:00:00 does not. The run of rows still shows how
-        long somebody watched and when they stopped (specs/constitution.md P2).
-
-        Returns the row, or None when this minute is already recorded.
-        """
-        context = current_audit_context()
-        actor = context.actor
-
-        already = self.filter(
-            actor=actor,
-            device=device,
-            target_kind=AccessTarget.LIVE_FRAME,
-            accessed_at__gte=timezone.now() - LIVE_VIEW_WINDOW,
-        ).exists()
-        if already:
-            return None
-
-        return self.record_view(
-            variant=ImageVariant.LIVE,
-            device=device,
-            captured_at=captured_at,
-            actor=actor,
         )
 
 

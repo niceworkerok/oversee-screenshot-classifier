@@ -1,6 +1,6 @@
 """Screenshots, and the moments they were taken.
 
-Four models, and the distinctions between them matter.
+Three models, and the distinctions between them matter.
 
 An `ImageAsset` is bytes. It is keyed by digest, so two devices showing the same
 thing — or one device showing it for an hour — share a single row and a single
@@ -13,11 +13,6 @@ whether it was suppressed instead of taken.
 A `Screenshot` is one display within that moment. A developer with two monitors
 produces one group and two screenshots, which is what lets a reviewer see both
 halves of what the person was actually looking at.
-
-A `LiveFrame` is deliberately none of the above. It is the newest small frame
-from a device, overwritten each time and never retained. It exists so the live
-wall can feel live without keeping a month of 15-second captures, and it is
-kept apart from history so it can never be mistaken for evidence.
 """
 
 from __future__ import annotations
@@ -215,45 +210,6 @@ class Screenshot(models.Model):
 
     def __str__(self) -> str:
         return f"{self.device_id} display {self.display_index} at {self.captured_at:%H:%M:%S}"
-
-
-class LiveFrame(models.Model):
-    """The newest preview frame from a device, overwritten each time.
-
-    Kept apart from `Screenshot` on purpose, in three ways. There is exactly one
-    row per device, enforced by making the device the primary key. The file is
-    stored under the device id rather than a content digest, so replacing it
-    cannot interfere with a retained capture that happens to be identical. And
-    it is never part of history, so nothing that reads the timeline can pick it
-    up and present it as a record of what happened.
-
-    It is still a picture of somebody's screen, so viewing one is still logged.
-    """
-
-    device = models.OneToOneField(
-        "devices.Device",
-        on_delete=models.CASCADE,
-        primary_key=True,
-        related_name="live_frame",
-    )
-
-    captured_at = models.DateTimeField(help_text="When the agent took this frame, in UTC.")
-    received_at = models.DateTimeField(default=timezone.now)
-    byte_size = models.PositiveIntegerField()
-    width = models.PositiveIntegerField()
-    height = models.PositiveIntegerField()
-
-    def __str__(self) -> str:
-        return f"Live frame for {self.device_id} at {self.captured_at:%H:%M:%S}"
-
-    def is_stale(self, *, after: timedelta = timedelta(seconds=60)) -> bool:
-        """Whether this frame is too old to present as current.
-
-        The live wall must show a stale frame as stale. A frozen picture
-        presented as live would have a reviewer drawing conclusions about a
-        machine that stopped reporting an hour ago.
-        """
-        return timezone.now() - self.received_at > after
 
 
 class CaptureGap(models.Model):

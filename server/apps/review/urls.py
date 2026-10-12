@@ -16,7 +16,6 @@ urlpatterns = [
     # The product. Person and day come from the query string, because the
     # question is always "who, on what day" and never "which device id".
     path("", views.screenshots, name="screenshots"),
-    path("wall/", views.live_wall, name="wall"),
     # The supervisor says what each machine is called, because that name is
     # the label on somebody's working day.
     path("workstations/", views.workstations, name="workstations"),
@@ -26,10 +25,6 @@ urlpatterns = [
     # that nothing changed.
     path("days/", views.day_counts, name="day-counts"),
     path("pulse/", views.pulse, name="pulse"),
-    # A separate route from the screenshots below because it is a separate
-    # stream: never part of history, and logged as watching rather than as
-    # opening a record.
-    path("device/<uuid:device_id>/live/", views.live_frame_image, name="live-frame"),
     # The only route to a screenshot's bytes. MEDIA_ROOT is not served, so
     # there is no second way in that skips the access log.
     path(

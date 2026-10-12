@@ -7,12 +7,8 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.request import Request
 from rest_framework.response import Response
 
-from apps.captures.serializers import (
-    CaptureUploadSerializer,
-    LiveFrameUploadSerializer,
-)
+from apps.captures.serializers import CaptureUploadSerializer
 from apps.captures.services import (
-    MAX_LIVE_FRAME_BYTES,
     DigestMismatchError,
     GroupBelongsToAnotherDeviceError,
     ImageTooLargeError,
@@ -20,7 +16,6 @@ from apps.captures.services import (
     UnsupportedImageError,
     record_suppressed_capture,
     store_capture,
-    store_live_frame,
 )
 from apps.common.errors import ErrorCode, OverseeAPIError
 from apps.devices.api import CapturingAgentAPIView
@@ -138,60 +133,4 @@ class CaptureUploadView(CapturingAgentAPIView):
                 "suppressed": group.suppressed,
             },
             status=status.HTTP_201_CREATED if created else status.HTTP_200_OK,
-        )
-
-
-class LiveFrameView(CapturingAgentAPIView):
-    """Accept the newest preview frame from a device.
-
-    PUT rather than POST, because there is exactly one frame per device and
-    sending another replaces it. Repeating the request is harmless by
-    construction, which is the behaviour an agent on a flaky network needs
-    without any client-chosen identifier to arrange it.
-
-    """
-
-    parser_classes = (MultiPartParser, FormParser)
-    serializer_class = LiveFrameUploadSerializer
-
-    # Multipart only, for the reason given on the capture endpoint above: a
-    # live frame is always an image, and advertising a body shape that cannot
-    # carry one is how the generated client ended up unable to send it.
-    def put(self, request: Request) -> Response:
-        device = request.device  # type: ignore[attr-defined]
-
-        serializer = LiveFrameUploadSerializer(data=request.data)
-        serializer.is_valid(raise_exception=True)
-        data = serializer.validated_data
-
-        upload = data["image"]
-        # Checked before reading, so an oversized frame is refused without
-        # pulling it into memory.
-        if upload.size > MAX_LIVE_FRAME_BYTES:
-            raise OverseeAPIError(
-                ErrorCode.IMAGE_TOO_LARGE,
-                detail=(
-                    f"The frame is {upload.size} bytes; a live frame may be at most "
-                    f"{MAX_LIVE_FRAME_BYTES}."
-                ),
-            )
-
-        try:
-            frame = store_live_frame(
-                device,
-                image_data=upload.read(),
-                declared_sha256=data["sha256"],
-                captured_at=data["captured_at"],
-            )
-        except tuple(CAPTURE_ERROR_CODES) as exc:
-            raise OverseeAPIError(CAPTURE_ERROR_CODES[type(exc)], detail=str(exc)) from exc
-
-        return Response(
-            {
-                "received_at": frame.received_at,
-                "width": frame.width,
-                "height": frame.height,
-                "byte_size": frame.byte_size,
-            },
-            status=status.HTTP_200_OK,
         )

@@ -217,32 +217,6 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
             .ConfigureAwait(false);
     }
 
-    /// <summary>Replace the preview frame behind the live wall.</summary>
-    /// <remarks>Hand-built for the same reason as the capture upload above.</remarks>
-    public async Task SendLiveFrameAsync(
-        EncodedImage frame,
-        DateTimeOffset capturedAt,
-        CancellationToken cancellationToken)
-    {
-        ArgumentNullException.ThrowIfNull(frame);
-
-        await FormAsync(
-                HttpMethod.Put,
-                "/api/v1/agent/live-frame",
-                () =>
-                {
-                    var form = new MultipartFormDataContent();
-
-                    Field(form, "captured_at", Stamp(capturedAt));
-                    File(form, "image", "frame.webp", frame.Bytes);
-                    Field(form, "sha256", frame.Sha256);
-
-                    return form;
-                },
-                cancellationToken)
-            .ConfigureAwait(false);
-    }
-
     /// <summary>
     /// Send a multipart form body, with the token attached and refusals typed.
     /// </summary>

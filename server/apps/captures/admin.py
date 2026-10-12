@@ -3,11 +3,11 @@
 Only `CaptureGap` is registered, and that is a deliberate boundary rather than
 an accident of what has been built so far.
 
-`Screenshot`, `ImageAsset` and `LiveFrame` must never appear here. Every look at
-an image has to pass through the dashboard view that records the access first,
-and a model registered on the admin site would be a second, unaudited way to
-see one (specs/constitution.md P2). `CaptureGap` is safe because it is a record
-of images that no longer exist.
+`Screenshot` and `ImageAsset` must never appear here. Every look at an image has
+to pass through the dashboard view that records the access first, and a model
+registered on the admin site would be a second, unaudited way to see one
+(specs/constitution.md P2). `CaptureGap` is safe because it is a record of
+images that no longer exist.
 """
 
 from __future__ import annotations

@@ -10,5 +10,4 @@ app_name = "captures"
 
 urlpatterns = [
     path("captures", views.CaptureUploadView.as_view(), name="upload"),
-    path("live-frame", views.LiveFrameView.as_view(), name="live_frame"),
 ]

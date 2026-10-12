@@ -20,23 +20,18 @@ from django.core.exceptions import ValidationError
 from django.http import FileResponse, Http404, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
-from django.utils.timesince import timesince
 
 from apps.accounts.permissions import supervisor_only
 from apps.accounts.services import profile_of
 from apps.audit.models import AccessLog, AuditEvent, ImageVariant
 from apps.captures.models import Screenshot
 from apps.common.blobstore import get_blob_store
-from apps.devices.models import AgentRunState, Device, DeviceStatus
+from apps.devices.models import AgentRunState, Device
 from apps.review.contactsheet import sheet_for
 
 # Which stored rendering each page asks for. A thumbnail is a glance while
 # scrolling; the full image is a deliberate look at somebody's screen. The
 # access log keeps them apart for that reason.
-# How often the wall asks each tile for a newer picture. The agent sends a
-# live frame every fifteen seconds, so asking faster only costs requests.
-REFRESH_SECONDS = 15
-
 VARIANT_FOR = {
     ImageVariant.THUMB: "thumb",
     ImageVariant.FULL: "original",
@@ -72,6 +67,9 @@ def screenshots(request: HttpRequest) -> HttpResponse:
         "review/screenshots.html",
         {
             "sheet": sheet,
+            # So a gap where a supervisor paused the machine reads as a decision
+            # rather than as the agent falling over or the person doing nothing.
+            "pauses": _pauses_on(chosen, since),
             # Newest hour first. The question a supervisor opens this page
             # with is "what is happening now", so the latest frame should be
             # the first thing on the page rather than the last. The band at
@@ -202,63 +200,6 @@ def _visible_devices(request: HttpRequest) -> Any:
 
 
 @supervisor_only
-def live_wall(request: HttpRequest) -> HttpResponse:
-    """Every machine's screen as it is now, not as it was.
-
-    A tile whose frame has gone stale shows that it has gone stale. It never
-    keeps displaying the last picture it had, because a frozen screen presented
-    as live is how a reviewer ends up drawing conclusions about a machine that
-    stopped reporting an hour ago.
-    """
-    devices = _visible_devices(request).select_related("live_frame").order_by("hostname")
-
-    tiles = [
-        {
-            "device": device,
-            "frame": frame if frame is not None and not frame.is_stale() else None,
-            # Why there is no picture, in words. "Quiet", "never enrolled" and
-            # "revoked" all look identical as an empty rectangle.
-            "quiet": _why_quiet(device, frame),
-        }
-        for device in devices
-        for frame in [getattr(device, "live_frame", None)]
-    ]
-
-    return render(
-        request,
-        "review/wall.html",
-        {"tiles": tiles, "refresh_seconds": REFRESH_SECONDS},
-    )
-
-
-@supervisor_only
-def live_frame_image(request: HttpRequest, device_id: str) -> FileResponse:
-    """Serve one device's current frame, and record that it was watched.
-
-    A stale frame is a 404 rather than a picture. There is then exactly one
-    answer in the product to "is this current", and a reviewer who types the
-    URL directly cannot get a stale screen with no context around it.
-    """
-    device = _visible_devices(request).select_related("live_frame").filter(pk=device_id).first()
-    if device is None:
-        raise Http404("No such device.")
-
-    frame = getattr(device, "live_frame", None)
-    if frame is None or frame.is_stale():
-        raise Http404("No current picture for that machine.")
-
-    store = get_blob_store()
-    path = store.live_frame_path(device.pk)
-    if not path.exists():
-        raise Http404("No current picture for that machine.")
-
-    # Before the bytes, like every other image route.
-    AccessLog.objects.record_live_view(device=device, captured_at=frame.captured_at)
-
-    return FileResponse(path.open("rb"), content_type="image/webp")
-
-
-@supervisor_only
 def screenshot_image(request: HttpRequest, screenshot_id: str, variant: str) -> FileResponse:
     """Serve one screenshot, and record that it was served.
 
@@ -294,24 +235,6 @@ def screenshot_image(request: HttpRequest, screenshot_id: str, variant: str) -> 
     return FileResponse(
         store.open(screenshot.asset.sha256, stored_variant),
         content_type="image/webp",
-    )
-
-
-def _why_quiet(device: Device, frame: Any) -> str:
-    """The sentence under a tile with no picture.
-
-    Each of these means something different to whoever reads the wall, and an
-    empty rectangle means all of them at once.
-    """
-    if device.status == DeviceStatus.PENDING_CONSENT:
-        return "Waiting for the person at this machine to accept the monitoring notice."
-    if device.status != DeviceStatus.ACTIVE:
-        return f"{device.get_status_display()}. This machine is not being monitored."
-    if frame is None:
-        return "No preview has arrived from this machine yet."
-    return (
-        "Not reporting. The last preview arrived "
-        f"{timesince(frame.received_at)} ago, so this is not what is on the screen now."
     )
 
 
@@ -363,6 +286,33 @@ def workstations(request: HttpRequest) -> HttpResponse:
             ),
         },
     )
+
+
+def _pauses_on(device: Device, since: datetime) -> list[dict[str, Any]]:
+    """When a supervisor paused or resumed this machine during the day.
+
+    Read from the audit log, which already records every stop and resume with
+    its time, rather than stored a second time. Each entry is shown on the day
+    so a gap in the frames is explained — "paused at 14:30" — instead of
+    reading as the agent having failed or the person having done nothing.
+    """
+    until = since + timedelta(days=1)
+    zone = timezone.get_current_timezone()
+    changes = AuditEvent.objects.filter(
+        action="device.run_state_changed",
+        target_type=device._meta.label,
+        target_id=str(device.pk),
+        occurred_at__gte=since,
+        occurred_at__lt=until,
+    ).order_by("occurred_at")
+
+    return [
+        {
+            "at": change.occurred_at.astimezone(zone),
+            "paused": change.detail.get("to") == AgentRunState.STOPPED,
+        }
+        for change in changes
+    ]
 
 
 def _set_run_state(request: HttpRequest, profile: Any, *, stop: bool) -> HttpResponse:

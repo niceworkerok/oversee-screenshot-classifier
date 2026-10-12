@@ -59,12 +59,6 @@ public interface IOverseeServer
         byte[]? image,
         CancellationToken cancellationToken);
 
-    /// <summary>Replace the preview frame behind the live wall.</summary>
-    Task SendLiveFrameAsync(
-        EncodedImage frame,
-        DateTimeOffset capturedAt,
-        CancellationToken cancellationToken);
-
     /// <summary>
     /// Report observed intervals. Returns the ones the server accepted or
     /// already had, which are the ones the agent may stop sending.

@@ -27,7 +27,6 @@ import re
 import shutil
 import tempfile
 import time
-import uuid
 from collections.abc import Iterator
 from contextlib import suppress
 from pathlib import Path
@@ -129,14 +128,6 @@ class BlobStore(Protocol):
 
     def temporary_path(self, suffix: str = "") -> Path: ...
 
-    # The preview stream. Addressed by device rather than by digest, so it is
-    # part of what storage must provide rather than a detail of one backend.
-    def live_frame_path(self, device_id: uuid.UUID | str) -> Path: ...
-
-    def store_live_frame(self, data: bytes, device_id: uuid.UUID | str) -> Path: ...
-
-    def delete_live_frame(self, device_id: uuid.UUID | str) -> bool: ...
-
 
 class LocalFileSystemBlobStore:
     """Blobs under a directory, fanned out two levels deep.
@@ -225,49 +216,6 @@ class LocalFileSystemBlobStore:
     def delete_all_variants(self, digest: str) -> int:
         """Remove every variant of a blob. Used by retention."""
         return sum(1 for variant in VARIANTS if self.delete(digest, variant))
-
-    def live_frame_path(self, device_id: uuid.UUID | str) -> Path:
-        """Where a device's newest preview frame sits.
-
-        Keyed by device, not by content digest, and so deliberately outside the
-        content-addressed tree. A live frame is replaced constantly, and if it
-        shared a path with a retained capture that happened to be identical,
-        overwriting or deleting one would damage the other.
-        """
-        return self.root / "live" / f"{self._device_key(device_id)}.webp"
-
-    def store_live_frame(self, data: bytes, device_id: uuid.UUID | str) -> Path:
-        """Replace a device's preview frame."""
-        temporary = self.temporary_path(suffix=".live")
-        try:
-            temporary.write_bytes(data)
-            return self._move_into_place(temporary, self.live_frame_path(device_id))
-        finally:
-            # Cleanup must not raise. A scratch file still held by a scanner is
-            # untidiness that the reaper clears; an exception here would turn a
-            # stored capture into a failed request.
-            with suppress(OSError):
-                temporary.unlink(missing_ok=True)
-
-    def delete_live_frame(self, device_id: uuid.UUID | str) -> bool:
-        path = self.live_frame_path(device_id)
-        try:
-            path.unlink()
-        except FileNotFoundError:
-            return False
-        return True
-
-    @staticmethod
-    def _device_key(device_id: uuid.UUID | str) -> str:
-        """A device id reduced to bare hex.
-
-        Parsed as a UUID rather than trusted as a string, for the same reason
-        digests are validated: this value ends up in a path.
-        """
-        try:
-            return uuid.UUID(str(device_id)).hex
-        except (ValueError, AttributeError, TypeError) as exc:
-            raise InvalidDeviceIdError(f"{device_id!r} is not a device id") from exc
 
     def iter_digests(self) -> Iterator[str]:
         """Every original blob present on disk.
