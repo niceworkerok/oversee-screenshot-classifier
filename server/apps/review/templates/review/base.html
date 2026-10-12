@@ -420,6 +420,10 @@
             <a href="{% url 'accounts:people' %}"
                {% if here == 'people' or here == 'account' %}class="here" aria-current="page"{% endif %}>Accounts</a>
           {% endif %}
+          {% if is_admin or is_supervisor %}
+            <a href="{% url 'org:capture' %}"
+               {% if here == 'capture' %}class="here" aria-current="page"{% endif %}>Capture</a>
+          {% endif %}
         {% endwith %}
       </nav>
 

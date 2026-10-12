@@ -25,6 +25,9 @@ urlpatterns = [
     # Administration of who is who. Separate from /review/ because it is not
     # something a supervisor reads, and the view refuses them.
     path("people/", include("apps.accounts.urls")),
+    # The one setting neither role owns alone, so it sits outside both of
+    # their areas rather than inside one of them.
+    path("capture/", include("apps.org.urls")),
     path(
         "login/",
         # redirect_authenticated_user, because the default is to show the form

@@ -1,0 +1,117 @@
+{% extends "review/base.html" %}
+{% load humanize %}
+
+{% block title %}Capture — Oversee{% endblock %}
+
+{% block style %}
+  .intro {
+    max-width: 64ch;
+    color: var(--dim);
+    line-height: 1.6;
+    margin: 0 0 24px;
+  }
+
+  .note {
+    margin-bottom: 20px;
+    padding: 11px 14px;
+    border-radius: 9px;
+    border: 1px solid var(--edge);
+    background: var(--panel);
+    font-size: 14px;
+    max-width: 640px;
+  }
+  .note.ok { border-color: rgba(53, 230, 255, .45); box-shadow: var(--glow); }
+  .note.bad { border-color: rgba(255, 79, 178, .5); }
+
+  .card {
+    max-width: 480px;
+    padding: 22px;
+    border: 1px solid var(--edge);
+    border-radius: 13px;
+    background: var(--panel);
+  }
+
+  /* The number is the page. Everything else on it explains or changes this
+     one value, so it is shown at the size of a headline rather than as a
+     field label somebody has to go looking for. */
+  .now {
+    display: flex;
+    align-items: baseline;
+    gap: 10px;
+    margin-bottom: 4px;
+  }
+  .now b {
+    font-family: var(--mono);
+    font-size: 40px;
+    font-weight: 500;
+    line-height: 1;
+    color: var(--cyan);
+    letter-spacing: -0.02em;
+  }
+  .now span { color: var(--dim); font-size: 15px; }
+  .ver { color: var(--faint); font-size: 13px; margin: 0 0 20px; }
+
+  .card .field { margin-bottom: 16px; }
+  .card .btn { width: 100%; }
+
+  .lag {
+    margin: 18px 0 0;
+    padding-top: 16px;
+    border-top: 1px solid var(--edge);
+    font-size: 13px;
+    color: var(--faint);
+    line-height: 1.55;
+  }
+{% endblock %}
+
+{% block topbar %}
+  <div class="topbar">
+    <strong style="font-size: 16px;">Capture</strong>
+  </div>
+{% endblock %}
+
+{% block content %}
+  {% if nothing %}
+    <div class="note bad">{{ nothing }}</div>
+  {% else %}
+    <p class="intro">
+      How often each agent takes a picture of the screen. The same setting applies to every
+      workstation in the organization. An administrator and a supervisor can both change it.
+    </p>
+
+    {% for message in messages %}
+      <div class="note {% if message.tags == 'error' %}bad{% else %}ok{% endif %}">{{ message }}</div>
+    {% endfor %}
+
+    <div class="card">
+      <div class="now">
+        <b>{{ policy.capture_interval_seconds }}</b>
+        <span>seconds between captures</span>
+      </div>
+      <p class="ver">
+        Policy version {{ policy.version }}, set {{ policy.created_at|naturaltime }}{% if policy.created_by %}
+        by {{ policy.created_by.user.get_username }}{% endif %}.
+      </p>
+
+      <form method="post">
+        {% csrf_token %}
+        {% for field in form %}
+          <div class="field">
+            <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+            {{ field }}
+            {% if field.help_text %}<span class="hint">{{ field.help_text }}</span>{% endif %}
+            {% for problem in field.errors %}<span class="bad">{{ problem }}</span>{% endfor %}
+          </div>
+        {% endfor %}
+        <button class="btn go" type="submit">Change the interval</button>
+      </form>
+
+      <p class="lag">
+        Changing this publishes a new policy version rather than editing the current one, so
+        a screenshot taken yesterday can still be explained by the rules that applied then.
+        Each agent asks for its policy on its own schedule, so the change reaches a
+        workstation within about {{ poll_minutes }} minute{{ poll_minutes|pluralize }}.
+      </p>
+    </div>
+  {% endif %}
+{% endblock %}

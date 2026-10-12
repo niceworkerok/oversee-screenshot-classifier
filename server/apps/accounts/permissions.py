@@ -58,3 +58,12 @@ def _only(allowed: Callable[[Any], bool], refusal: str) -> Callable[[View], View
 admin_only = _only(is_admin, "Only an administrator may manage accounts.")
 
 supervisor_only = _only(is_supervisor, "Only a supervisor may monitor workstations.")
+
+# The one thing both roles decide. How often the agent takes a picture is the
+# single setting that is simultaneously an operational question for whoever
+# watches the screens and a policy question for whoever runs the organization,
+# so neither role owns it alone.
+admin_or_supervisor = _only(
+    lambda user: is_admin(user) or is_supervisor(user),
+    "Only an administrator or a supervisor may change capture settings.",
+)
