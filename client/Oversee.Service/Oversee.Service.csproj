@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    The keeper service.
+
+    A Windows service under LocalSystem whose job is to keep the session agent
+    alive. It is a separate process from Oversee.Agent on purpose: a service
+    has no desktop, so it cannot show the tray icon or capture the screen, and
+    the agent, running in the person's own session, cannot survive them ending
+    it in Task Manager. Each does what the other cannot.
+
+    LocalSystem is the whole point. A standard user is refused when they try to
+    end a SYSTEM service, where they could end the agent itself in one click.
+    A local administrator can still stop it — nothing on Windows is beyond an
+    administrator — so this raises the wall as high as the operating system
+    allows and no higher.
+
+    No UseWPF and no UseWindowsForms: this process never draws anything. For
+    now it only proves it is alive; step 2 gives it its real job.
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <RootNamespace>Oversee.Service</RootNamespace>
+    <AssemblyName>Oversee.Service</AssemblyName>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.12" />
+    <PackageReference Include="Microsoft.Extensions.Hosting.WindowsServices" Version="10.0.12" />
+  </ItemGroup>
+
+</Project>
