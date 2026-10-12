@@ -90,9 +90,10 @@ server. Build a self-contained single file and publish it:
 
 ```
 dotnet publish client\Oversee.Agent\Oversee.Agent.csproj -c Release -r win-x64 `
-  --self-contained true -p:PublishSingleFile=true --artifacts-path build\agent -o build\agent\out
+  --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+  --artifacts-path build\agent -o build\agent\out
 cd server
-uv run python manage.py publish_agent --file ..\build\agent\out\Oversee.Agent.exe --release-version 0.1.0
+uv run python manage.py publish_agent --file ..\build\agent\out\Oversee.Agent.exe --release-version 1.0.0
 ```
 
 `--artifacts-path` keeps the build away from `client\Oversee.Agent\bin`, so publishing works

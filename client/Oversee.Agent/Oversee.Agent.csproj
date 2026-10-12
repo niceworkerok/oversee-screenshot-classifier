@@ -41,6 +41,14 @@
          NotifyIcon re-registers itself when Explorer restarts, which is
          exactly the failure the monitoring indicator must survive. -->
     <UseWindowsForms>true</UseWindowsForms>
+    <!-- The agent ships as one self-contained single file. WPF's native
+         libraries must be extracted at runtime for that to work; without this
+         the app dies with a DllNotFoundException inside HwndSubclass the moment
+         it creates its first window — no tray, no registration window. Baked in
+         here rather than left to the publish command, because a command that
+         forgets it produces a build that only fails once it is on somebody's
+         machine. Harmless for a normal (non-single-file) build. -->
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
 
 </Project>
