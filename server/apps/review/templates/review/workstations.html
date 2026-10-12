@@ -63,6 +63,11 @@
   .chip.pending_consent { color: #ffd166; }
   .chip.revoked { color: var(--magenta); }
   .chip.decommissioned { color: var(--faint); }
+  .chip.watching { color: var(--cyan); }
+  .chip.paused { color: #ffd166; }
+
+  .watch { display: flex; align-items: center; gap: 9px; white-space: nowrap; }
+  .watch form { margin: 0; }
 
   .mono { font-family: var(--mono); font-size: 13px; color: var(--dim); white-space: nowrap; }
   .ago { color: var(--dim); white-space: nowrap; }
@@ -139,6 +144,7 @@
           <th scope="col">Windows account</th>
           <th scope="col">Status</th>
           <th scope="col">Last heard from</th>
+          <th scope="col">Monitoring</th>
         </tr>
       </thead>
       <tbody>
@@ -167,9 +173,28 @@
                 <span class="never">Never</span>
               {% endif %}
             </td>
+            <td class="watch">
+              {% if device.run_state == "stopped" %}
+                <span class="chip paused">Paused</span>
+                <form method="post">
+                  {% csrf_token %}
+                  <input type="hidden" name="device" value="{{ device.pk }}">
+                  <input type="hidden" name="action" value="resume">
+                  <button class="btn small" type="submit">Resume</button>
+                </form>
+              {% else %}
+                <span class="chip watching">Watching</span>
+                <form method="post">
+                  {% csrf_token %}
+                  <input type="hidden" name="device" value="{{ device.pk }}">
+                  <input type="hidden" name="action" value="stop">
+                  <button class="btn small undo" type="submit">Stop</button>
+                </form>
+              {% endif %}
+            </td>
           </tr>
         {% empty %}
-          <tr><td class="none" colspan="5">No workstations have enrolled yet.</td></tr>
+          <tr><td class="none" colspan="6">No workstations have enrolled yet.</td></tr>
         {% endfor %}
       </tbody>
     </table>

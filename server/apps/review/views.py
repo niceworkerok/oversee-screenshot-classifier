@@ -27,7 +27,7 @@ from apps.accounts.services import profile_of
 from apps.audit.models import AccessLog, AuditEvent, ImageVariant
 from apps.captures.models import Screenshot
 from apps.common.blobstore import get_blob_store
-from apps.devices.models import Device, DeviceStatus
+from apps.devices.models import AgentRunState, Device, DeviceStatus
 from apps.review.contactsheet import sheet_for
 
 # Which stored rendering each page asks for. A thumbnail is a glance while
@@ -349,6 +349,9 @@ def workstations(request: HttpRequest) -> HttpResponse:
         raise Http404("This account has no Oversee profile.")
 
     if request.method == "POST":
+        action = request.POST.get("action", "rename")
+        if action in {"stop", "resume"}:
+            return _set_run_state(request, profile, stop=action == "stop")
         return _rename(request, profile)
 
     return render(
@@ -360,6 +363,41 @@ def workstations(request: HttpRequest) -> HttpResponse:
             ),
         },
     )
+
+
+def _set_run_state(request: HttpRequest, profile: Any, *, stop: bool) -> HttpResponse:
+    """Pause or resume a machine's monitoring.
+
+    Writes the wanted state and nothing else; the keeper on that machine reads
+    it at its next poll and acts, within about a minute. Reversible on purpose
+    — this is a pause, not a decommission, so the machine stays what it was and
+    can be resumed from here.
+    """
+    device = _device_in(request.POST.get("device", ""), profile)
+    if device is None:
+        messages.error(request, "That workstation is not one of yours.")
+        return redirect("review:workstations")
+
+    wanted = AgentRunState.STOPPED if stop else AgentRunState.RUN
+    if device.run_state == wanted:
+        return redirect("review:workstations")
+
+    device.run_state = wanted
+    device.save(update_fields=["run_state"])
+    AuditEvent.objects.record(
+        "device.run_state_changed",
+        target=device,
+        detail={"to": wanted, "by": "supervisor"},
+    )
+
+    name = device.registered_username or device.hostname
+    messages.success(
+        request,
+        f"{name} will stop within about a minute."
+        if stop
+        else f"{name} will start again within about a minute.",
+    )
+    return redirect("review:workstations")
 
 
 def _rename(request: HttpRequest, profile: Any) -> HttpResponse:

@@ -186,6 +186,21 @@ class IdentityView(AgentAPIView):
         )
 
 
+class StateView(AgentAPIView):
+    """What the keeper should do right now: run the agent, or hold it stopped.
+
+    The keeper — the SYSTEM service that keeps the agent alive — polls this a
+    few times a minute. It is its own endpoint rather than part of the
+    heartbeat because it answers one small question on a faster cadence and
+    writes nothing. A revoked device never reaches here; the permission refuses
+    it, so "run" from this endpoint can never contradict a revocation.
+    """
+
+    def get(self, request: Request) -> Response:
+        device = request.device  # type: ignore[attr-defined]
+        return Response({"run_state": device.run_state}, status=status.HTTP_200_OK)
+
+
 class HeartbeatView(AgentAPIView):
     """Record that an agent is alive, and tell it what to do next.
 
