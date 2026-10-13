@@ -21,6 +21,7 @@ import hashlib
 import io
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import batched
 from typing import Any
 
 import structlog
@@ -41,6 +42,12 @@ from apps.common.blobstore import get_blob_store
 from apps.devices.models import Device
 
 logger = structlog.get_logger("oversee.captures")
+
+# Ids are fed to the database in batches this size, well under SQLite's
+# 1000-deep expression limit, so deleting thousands of captures at once (an age
+# purge) never builds an IN list too large to run — the limit that crashed the
+# review page before it was paged.
+_IN_BATCH = 500
 
 # Formats an agent may send. WebP is what it should send; PNG and JPEG are
 # accepted so a fallback encoder does not block a capture entirely.
@@ -332,18 +339,22 @@ def delete_screenshots(screenshots: Any) -> int:
     with transaction.atomic():
         screenshots.delete()
 
-        # One query for every surviving asset's remaining count. An asset in
-        # asset_ids but absent from this result has nothing pointing at it now.
-        survivors = dict(
-            Screenshot.objects.filter(asset_id__in=asset_ids)
-            .values("asset_id")
-            .annotate(remaining=Count("pk"))
-            .values_list("asset_id", "remaining")
-        )
+        # Every surviving asset's remaining count. An asset in asset_ids but
+        # absent from this is now pointed at by nothing. Batched, because an age
+        # purge can touch thousands of assets at once.
+        survivors: dict[str, int] = {}
+        for batch in batched(asset_ids, _IN_BATCH):
+            survivors.update(
+                Screenshot.objects.filter(asset_id__in=batch)
+                .values("asset_id")
+                .annotate(remaining=Count("pk"))
+                .values_list("asset_id", "remaining")
+            )
         orphaned = [digest for digest in asset_ids if digest not in survivors]
         # Safe now: PROTECT only forbids deleting an asset a screenshot still
         # points at, and after the delete above none of these does.
-        ImageAsset.objects.filter(pk__in=orphaned).delete()
+        for batch in batched(orphaned, _IN_BATCH):
+            ImageAsset.objects.filter(pk__in=batch).delete()
         for digest, remaining in survivors.items():
             # Keep the counter honest, since retention reads it. Rare: two
             # screenshots sharing a digest is the exception.
@@ -352,13 +363,16 @@ def delete_screenshots(screenshots: Any) -> int:
         # Groups still holding a screenshot stay; the rest, if they held an
         # image (suppressed=""), are removed so an emptied moment does not
         # render as a "nothing recorded" frame.
-        kept = set(
-            Screenshot.objects.filter(group_id__in=group_ids)
-            .values_list("group_id", flat=True)
-            .distinct()
-        )
+        kept: set[Any] = set()
+        for batch in batched(group_ids, _IN_BATCH):
+            kept.update(
+                Screenshot.objects.filter(group_id__in=batch)
+                .values_list("group_id", flat=True)
+                .distinct()
+            )
         empty = [group_id for group_id in group_ids if group_id not in kept]
-        CaptureGroup.objects.filter(pk__in=empty, suppressed="").delete()
+        for batch in batched(empty, _IN_BATCH):
+            CaptureGroup.objects.filter(pk__in=batch, suppressed="").delete()
 
     store = get_blob_store()
     for digest in orphaned:

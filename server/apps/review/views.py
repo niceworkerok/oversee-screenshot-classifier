@@ -349,37 +349,55 @@ def screenshot_image(request: HttpRequest, screenshot_id: str, variant: str) -> 
     )
 
 
+# A supervisor-set retention has to name some age; a day is the smallest so
+# "older than 0" can never mean "everything", and ten years is past any real
+# policy, so a typo lands inside sane bounds rather than deleting a surprise.
+MAX_RETENTION_DAYS = 3650
+
+
+def _purge(device: Device, captures: Any, *, action: str, detail: dict[str, Any]) -> int:
+    """Audit then hard-delete a set of captures for one device; return the count.
+
+    The audit row is written before the pictures are removed, so the fact that
+    a supervisor deleted them outlives them (constitution P2). Shared by all
+    three delete paths, so the record is made the same way every time.
+    """
+    count = captures.count()
+    if count:
+        AuditEvent.objects.record(
+            action, target=device, detail={**detail, "count": count, "by": "supervisor"}
+        )
+        delete_screenshots(captures)
+    return count
+
+
+def _plural(count: int) -> str:
+    return "" if count == 1 else "s"
+
+
 @supervisor_only
 @require_POST
-def delete_capture(request: HttpRequest) -> HttpResponse:
-    """Delete one screenshot (FR-R8).
+def delete_captures(request: HttpRequest) -> HttpResponse:
+    """Delete one or several chosen screenshots (FR-R8).
 
-    The audit row is written before the picture is removed, so the fact that a
-    supervisor deleted it outlives the deletion (constitution P2). Scoped like
-    every read: a screenshot outside this supervisor's organization is a 404,
-    never a deletion.
+    The viewer's single Delete and the strip's multi-select both post here, so
+    one id or many is the same path. Scoped to one of this supervisor's own
+    devices; ids outside it are simply not matched, never a disclosure.
     """
-    screenshot = (
-        Screenshot.objects.filter(pk=request.POST.get("screenshot", ""))
-        .filter(device__in=_visible_devices(request))
-        .select_related("device")
-        .first()
-    )
-    if screenshot is None:
-        raise Http404("No such screenshot.")
+    profile = profile_of(request.user)
+    device = _device_in(request.POST.get("device", ""), profile) if profile else None
+    if device is None:
+        raise Http404("No such person.")
 
-    AuditEvent.objects.record(
-        "capture.deleted",
-        target=screenshot.device,
-        detail={
-            "screenshot": str(screenshot.pk),
-            "captured_at": screenshot.captured_at.isoformat(),
-            "by": "supervisor",
-        },
+    captures = Screenshot.objects.filter(
+        pk__in=request.POST.getlist("screenshot"), device=device
     )
-    delete_screenshots(Screenshot.objects.filter(pk=screenshot.pk))
-    messages.success(request, "Screenshot deleted.")
-    return _back_to_sheet(screenshot.device, _parse_day(request.POST.get("day")))
+    count = _purge(device, captures, action="capture.deleted", detail={})
+    if count:
+        messages.success(request, f"Deleted {count} screenshot{_plural(count)}.")
+    else:
+        messages.info(request, "Nothing selected to delete.")
+    return _back_to_sheet(device, _parse_day(request.POST.get("day")))
 
 
 @supervisor_only
@@ -396,20 +414,51 @@ def delete_day(request: HttpRequest) -> HttpResponse:
     captures = Screenshot.objects.filter(
         device=device, captured_at__gte=since, captured_at__lt=since + timedelta(days=1)
     )
-    count = captures.count()
+    count = _purge(device, captures, action="capture.day_deleted", detail={"day": day.isoformat()})
     if count:
-        AuditEvent.objects.record(
-            "capture.day_deleted",
-            target=device,
-            detail={"day": day.isoformat(), "count": count, "by": "supervisor"},
+        messages.success(
+            request, f"Deleted {count} screenshot{_plural(count)} from {day.isoformat()}."
         )
-        delete_screenshots(captures)
-        plural = "" if count == 1 else "s"
-        messages.success(request, f"Deleted {count} screenshot{plural} from {day.isoformat()}.")
     else:
         messages.info(request, f"Nothing to delete on {day.isoformat()}.")
-
     return _back_to_sheet(device, day)
+
+
+@supervisor_only
+@require_POST
+def delete_older(request: HttpRequest) -> HttpResponse:
+    """Delete every screenshot for one person older than N days (FR-R8).
+
+    The supervisor's own retention: older than thirty days, a week, or whatever
+    number they type. Guarded to at least one day, so this cannot be turned
+    into "delete everything" by typing a zero.
+    """
+    profile = profile_of(request.user)
+    device = _device_in(request.POST.get("device", ""), profile) if profile else None
+    if device is None:
+        raise Http404("No such person.")
+
+    try:
+        days = int(request.POST.get("days", ""))
+    except (TypeError, ValueError):
+        messages.error(request, "Enter a whole number of days.")
+        return _back_to_sheet(device, _parse_day(request.POST.get("day")))
+    if not 1 <= days <= MAX_RETENTION_DAYS:
+        messages.error(request, f"Days must be between 1 and {MAX_RETENTION_DAYS}.")
+        return _back_to_sheet(device, _parse_day(request.POST.get("day")))
+
+    cutoff = timezone.now() - timedelta(days=days)
+    captures = Screenshot.objects.filter(device=device, captured_at__lt=cutoff)
+    count = _purge(
+        device, captures, action="capture.purged_older", detail={"older_than_days": days}
+    )
+    if count:
+        messages.success(
+            request, f"Deleted {count} screenshot{_plural(count)} older than {days} days."
+        )
+    else:
+        messages.info(request, f"No screenshots older than {days} days.")
+    return _back_to_sheet(device, _parse_day(request.POST.get("day")))
 
 
 def _back_to_sheet(device: Device, day: date | None) -> HttpResponse:

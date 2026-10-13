@@ -281,7 +281,22 @@
       gap: 14px;
     }
 
-    .frame { min-width: 0; }
+    .frame { min-width: 0; position: relative; }
+
+    /* The select-to-delete checkbox, over the top-left of each thumbnail. A
+       sibling of the link, not inside it, so ticking it never opens the viewer. */
+    .pick {
+      position: absolute;
+      top: 8px; left: 8px;
+      z-index: 3;
+      width: 18px; height: 18px;
+      cursor: pointer;
+      accent-color: var(--magenta);
+      opacity: .55;
+      transition: opacity .12s;
+    }
+    .pick:hover, .pick:checked, .frame:hover .pick { opacity: 1; }
+    .frame:has(.pick:checked) .plate { outline: 2px solid var(--magenta); outline-offset: 2px; }
 
     /* A lit plate, not a card with a shadow. The pictures are the only
        photographic thing on the page, so they get the light. */
@@ -462,7 +477,63 @@
       cursor: pointer;
     }
     .viewer-del:hover { background: rgba(255, 79, 178, .12); box-shadow: 0 0 14px rgba(255, 79, 178, .35); }
-    .day-del { margin: 14px 0 0; }
+
+    /* The row of bulk-delete controls under the band. */
+    .manage {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 14px 20px;
+      margin: 0 0 26px;
+      padding: 14px 16px;
+      border: 1px solid var(--edge);
+      border-left: 2px solid var(--magenta);
+      border-radius: 11px;
+      background: var(--panel);
+      font-size: 13px;
+      color: var(--dim);
+    }
+    .manage form { display: flex; align-items: center; gap: 8px; margin: 0; flex-wrap: wrap; }
+    .manage input[type="number"] {
+      width: 68px;
+      min-height: 32px;
+      padding: 0 9px;
+      font: inherit;
+      color: var(--text);
+      background: var(--void);
+      border: 1px solid var(--edge);
+      border-radius: 7px;
+    }
+    .manage input[type="number"]:focus { border-color: var(--cyan); outline: none; box-shadow: var(--glow); }
+    .preset {
+      padding: 4px 9px;
+      font: inherit; font-size: 12px;
+      color: var(--dim);
+      background: var(--raise);
+      border: 1px solid var(--edge);
+      border-radius: 999px;
+      cursor: pointer;
+    }
+    .preset:hover { color: var(--cyan); border-color: var(--cyan); }
+
+    /* Floating bar when thumbnails are selected for deletion. */
+    .pickbar {
+      position: sticky;
+      bottom: 14px;
+      z-index: 15;
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      justify-content: center;
+      width: fit-content;
+      margin: 18px auto 0;
+      padding: 10px 18px;
+      background: var(--raise);
+      border: 1px solid var(--magenta);
+      border-radius: 11px;
+      box-shadow: 0 10px 34px rgba(0, 0, 0, .55);
+    }
+    .pickbar .count { color: var(--text); font-size: 13px; }
 
     .note {
       max-width: 640px;
@@ -635,28 +706,53 @@
       <span><i></i>Nothing recorded</span>
     </div>
 
-    {% comment %}
-      Deleting a whole day is offered only while looking at one fixed day, not
-      the live window, so it can mean one calendar day exactly (FR-R8).
-    {% endcomment %}
-    {% if not live and sheet.captures %}
-      <form class="day-del" method="post" action="{% url 'review:delete-day' %}"
-            onsubmit="return confirm('Delete every screenshot from this day? This cannot be undone.');">
+  </section>
+
+  {% comment %}
+    Bulk deletion for this person (FR-R8): everything older than a chosen age,
+    and — while looking at one fixed day — that whole day. Outside the day card
+    so a live refresh cannot reset a half-typed value.
+  {% endcomment %}
+  {% if sheet.total %}
+    <section class="manage">
+      <form method="post" action="{% url 'review:delete-older' %}"
+            onsubmit="return confirm('Delete every screenshot older than the number of days entered? This cannot be undone.');">
         {% csrf_token %}
         <input type="hidden" name="device" value="{{ sheet.device.id }}">
         <input type="hidden" name="day" value="{{ day_value }}">
-        <button class="btn small undo" type="submit">Delete this day</button>
+        <span>Delete older than</span>
+        <button type="button" class="preset" data-days="7">1 week</button>
+        <button type="button" class="preset" data-days="30">30 days</button>
+        <input type="number" name="days" value="30" min="1" max="3650" step="1"
+               inputmode="numeric" aria-label="Delete captures older than this many days">
+        <span>days</span>
+        <button class="btn small undo" type="submit">Delete</button>
       </form>
-    {% endif %}
-  </section>
+
+      {% if not live %}
+        <form method="post" action="{% url 'review:delete-day' %}"
+              onsubmit="return confirm('Delete every screenshot from this day? This cannot be undone.');">
+          {% csrf_token %}
+          <input type="hidden" name="device" value="{{ sheet.device.id }}">
+          <input type="hidden" name="day" value="{{ day_value }}">
+          <button class="btn small undo" type="submit">Delete this day</button>
+        </form>
+      {% endif %}
+    </section>
+  {% endif %}
 
   <div id="sheet-body">
   {% if sheet.captures or sheet.suppressed %}
     {% comment %}
-      Only the frames are swapped by the live refresh. The viewer below stays
-      put, so the script that drives it keeps its element references and a
-      click still opens it after the page has refreshed itself.
+      Only the frames are swapped by the live refresh. The viewer and the
+      selection bar below stay put, so the script that drives the viewer keeps
+      its element references and a click still opens it after a refresh.
     {% endcomment %}
+    <form id="pick-form" method="post" action="{% url 'review:delete-captures' %}"
+          onsubmit="return pickConfirm();">
+      {% csrf_token %}
+      <input type="hidden" name="device" value="{{ sheet.device.id }}">
+      <input type="hidden" name="day" value="{{ day_value }}">
     <div id="sheet-frames">
     {% for hour in hours %}
       <section class="hour">
@@ -669,6 +765,9 @@
           {% for frame in hour.newest_first %}
             <div class="frame">
               {% if frame.screenshot %}
+                <input type="checkbox" class="pick" name="screenshot"
+                       value="{{ frame.screenshot.id }}"
+                       aria-label="Select the screenshot at {{ frame.label }}">
                 <a class="plate shot"
                    href="{% url 'review:screenshot' frame.screenshot.id 'full' %}"
                    data-id="{{ frame.screenshot.id }}"
@@ -720,16 +819,24 @@
     {% endfor %}
     </div>
 
+      <div class="pickbar" id="pickbar" hidden>
+        <span class="count" id="pick-count">0 selected</span>
+        <button type="submit" class="btn small undo">Delete selected</button>
+        <button type="button" class="btn small" id="pick-clear">Clear</button>
+      </div>
+    </form>
+
     <div class="viewer" id="viewer" hidden role="dialog" aria-modal="true" aria-label="Screenshot">
       <div class="viewer-bar">
         <span class="viewer-at" id="v-at"></span>
         <span class="viewer-what"><i id="v-dot"></i><span id="v-what"></span></span>
         <span class="viewer-app" id="v-app"></span>
         <span class="viewer-count" id="v-count"></span>
-        <form class="v-del" method="post" action="{% url 'review:delete-capture' %}"
+        <form class="v-del" method="post" action="{% url 'review:delete-captures' %}"
               onsubmit="return confirm('Delete this screenshot? This cannot be undone.');">
           {% csrf_token %}
           <input type="hidden" name="screenshot" id="v-del-id">
+          <input type="hidden" name="device" value="{{ sheet.device.id }}">
           <input type="hidden" name="day" value="{{ day_value }}">
           <button class="viewer-del" type="submit">Delete</button>
         </form>
@@ -850,6 +957,59 @@
           else if (event.key === "ArrowRight") { step(1); }
           else { return; }
           event.preventDefault();
+        });
+      })();
+    </script>
+
+    <script>
+      // Select-to-delete, and the "older than" presets.
+      (function () {
+        var form = document.getElementById("pick-form");
+        var bar = document.getElementById("pickbar");
+        var count = document.getElementById("pick-count");
+
+        function chosen() {
+          return form ? form.querySelectorAll("input.pick:checked") : [];
+        }
+
+        function refresh() {
+          if (!form || !bar) { return; }
+          var n = chosen().length;
+          count.textContent = n + " selected";
+          bar.hidden = n === 0;
+        }
+
+        if (form) {
+          // Delegated, so checkboxes brought in by the live refresh still count.
+          form.addEventListener("change", function (event) {
+            if (event.target.classList && event.target.classList.contains("pick")) { refresh(); }
+          });
+          var clear = document.getElementById("pick-clear");
+          if (clear) {
+            clear.addEventListener("click", function () {
+              Array.prototype.forEach.call(chosen(), function (box) { box.checked = false; });
+              refresh();
+            });
+          }
+          window.addEventListener("oversee:frames-changed", refresh);
+          refresh();
+        }
+
+        // Confirm with the real count at submit time.
+        window.pickConfirm = function () {
+          var n = chosen().length;
+          if (n === 0) { return false; }
+          return confirm("Delete " + n + " selected screenshot" + (n === 1 ? "" : "s")
+            + "? This cannot be undone.");
+        };
+
+        // "1 week" / "30 days" fill the days field.
+        Array.prototype.forEach.call(document.querySelectorAll(".preset"), function (button) {
+          button.addEventListener("click", function () {
+            var holder = button.closest("form");
+            var input = holder ? holder.querySelector("input[name='days']") : null;
+            if (input) { input.value = button.dataset.days; input.focus(); }
+          });
         });
       })();
     </script>
