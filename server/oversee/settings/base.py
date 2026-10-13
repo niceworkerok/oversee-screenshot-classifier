@@ -114,6 +114,13 @@ ROOT_URLCONF = "oversee.urls"
 WSGI_APPLICATION = "oversee.wsgi.application"
 ASGI_APPLICATION = "oversee.asgi.application"
 
+# A themed "this form expired" page instead of Django's raw yellow CSRF screen.
+# This one runs even with DEBUG on, which is the only error page a developer
+# sees locally; 403/404/500 use templates/403.html and friends when DEBUG is
+# off. The whole point is that a stale token looks like an expired form, not a
+# broken product.
+CSRF_FAILURE_VIEW = "apps.common.views.csrf_failure"
+
 TEMPLATES = [
     {
         "BACKEND": "django.template.backends.django.DjangoTemplates",

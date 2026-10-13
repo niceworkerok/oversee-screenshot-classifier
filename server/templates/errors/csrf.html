@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>This form expired — Oversee</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;700&display=swap">
+  <style>
+    :root {
+      color-scheme: dark;
+      --void: #070912;
+      --panel: #0e1120;
+      --edge: #232943;
+      --text: #e8ecfb;
+      --dim: #8c93b5;
+      --faint: #5a6085;
+      --cyan: #35e6ff;
+      --ui: "Space Grotesk", "Segoe UI", system-ui, sans-serif;
+      --mono: "IBM Plex Mono", ui-monospace, Consolas, monospace;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0; min-height: 100vh;
+      display: grid; place-items: center; padding: 24px;
+      background: var(--void); color: var(--text);
+      font-family: var(--ui); font-size: 15px; line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+    body::before {
+      content: ""; position: fixed; inset: 0; pointer-events: none;
+      background:
+        radial-gradient(900px 520px at 70% -10%, rgba(53, 230, 255, .10), transparent 60%),
+        radial-gradient(700px 460px at 10% 110%, rgba(139, 123, 255, .08), transparent 60%);
+    }
+    main {
+      position: relative;
+      width: 100%; max-width: 440px;
+      background: var(--panel);
+      border: 1px solid var(--edge);
+      border-top: 2px solid var(--cyan);
+      border-radius: 14px;
+      padding: 30px;
+    }
+    h1 { font-size: 20px; font-weight: 600; letter-spacing: -0.01em; margin: 0 0 12px; }
+    p { color: var(--dim); margin: 0 0 14px; }
+    p:last-of-type { margin-bottom: 0; }
+    .btn {
+      display: inline-block;
+      margin-top: 22px;
+      padding: 11px 18px;
+      font: inherit; font-weight: 500;
+      color: var(--void); background: var(--cyan);
+      border-radius: 9px; text-decoration: none;
+      transition: box-shadow .15s;
+    }
+    .btn:hover { box-shadow: 0 0 24px rgba(53, 230, 255, .4); }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>This form expired</h1>
+    <p>
+      For your security the page was open too long, or you signed in again since you
+      opened it, so the form could not be submitted. Nothing was changed.
+    </p>
+    <p>Open it fresh and enter it again — it will go through this time.</p>
+    <a class="btn" href="{{ retry_url }}">Open the page again</a>
+  </main>
+</body>
+</html>
