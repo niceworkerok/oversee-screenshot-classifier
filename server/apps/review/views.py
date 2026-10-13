@@ -103,6 +103,16 @@ def screenshots(request: HttpRequest) -> HttpResponse:
 
     sheet = sheet_for(chosen, since=since)
 
+    # The band's axis reads as time-since-now while live — the window ends now,
+    # so "6h ago … now" is the honest, monotonic way to label it, where clock
+    # times that wrap past midnight read as nonsense. A fixed past day keeps
+    # clock times, because that is what that day actually was.
+    clock_ticks = (
+        ["24h ago", "18h ago", "12h ago", "6h ago", "now"]
+        if live
+        else _clock_ticks(sheet, since)
+    )
+
     return render(
         request,
         "review/screenshots.html",
@@ -119,10 +129,9 @@ def screenshots(request: HttpRequest) -> HttpResponse:
             # would be unreadable.
             "hours": [hour for hour in reversed(sheet.hours) if hour.has_anything],
             "hidden_hours": sum(1 for hour in sheet.hours if not hour.has_anything),
-            # Five labels under the band, spaced across the window. Computed
-            # rather than fixed, because a rolling window does not start at
-            # midnight and its left edge is some arbitrary hour.
-            "clock_ticks": _clock_ticks(sheet, since),
+            # Five labels under the band, spaced across the window: relative
+            # while live, clock times for a fixed past day.
+            "clock_ticks": clock_ticks,
             "person": _name_of(chosen),
             "people": [{"device": device, "label": _name_of(device)} for device in devices],
             "previous_query": previous_query,

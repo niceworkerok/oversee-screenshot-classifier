@@ -1,4 +1,5 @@
 {% extends "review/base.html" %}
+{% load humanize %}
 
 {% block title %}{{ person }}{% if live %} — last 24 hours{% else %}, {{ view_day|date:"j M" }}{% endif %} — Oversee{% endblock %}
 
@@ -596,10 +597,16 @@
 
   <div id="sheet-body">
   {% if sheet.captures or sheet.suppressed %}
+    {% comment %}
+      Only the frames are swapped by the live refresh. The viewer below stays
+      put, so the script that drives it keeps its element references and a
+      click still opens it after the page has refreshed itself.
+    {% endcomment %}
+    <div id="sheet-frames">
     {% for hour in hours %}
       <section class="hour">
         <div>
-          <div class="when">{{ hour.label }}</div>
+          <div class="when">{% if live %}{{ hour.starts_at|naturaltime }}{% else %}{{ hour.label }}{% endif %}</div>
           <div class="worked">{{ hour.worked }} worked</div>
         </div>
 
@@ -655,6 +662,7 @@
         </div>
       </section>
     {% endfor %}
+    </div>
 
     <div class="viewer" id="viewer" hidden role="dialog" aria-modal="true" aria-label="Screenshot">
       <div class="viewer-bar">
@@ -969,16 +977,26 @@
             .then(function (html) {
               if (!html) { return; }
               var fresh = new DOMParser().parseFromString(html, "text/html");
+
               var card = fresh.getElementById("day-card");
-              var body = fresh.getElementById("sheet-body");
-              if (!card || !body) { return; }
+              if (card) { document.getElementById("day-card").replaceWith(card); }
 
-              document.getElementById("day-card").replaceWith(card);
-              document.getElementById("sheet-body").replaceWith(body);
+              var freshFrames = fresh.getElementById("sheet-frames");
+              var curFrames = document.getElementById("sheet-frames");
 
-              // Lets an open viewer re-find the picture being read, whose
-              // position in the list moved when newer frames went above it.
-              window.dispatchEvent(new CustomEvent("oversee:frames-changed"));
+              // The normal case: swap the frames and leave the viewer alone, so
+              // its script keeps working. Only when the page had no frames at
+              // all and now does — a device going from nothing to its first
+              // capture while being watched — is a full reload needed, to bring
+              // in the viewer markup and bind its script.
+              if (curFrames && freshFrames) {
+                curFrames.replaceWith(freshFrames);
+                // Lets an open viewer re-find the picture being read, whose
+                // position in the list moved when newer frames went above it.
+                window.dispatchEvent(new CustomEvent("oversee:frames-changed"));
+              } else if (freshFrames && !curFrames) {
+                window.location.reload();
+              }
             })
             .catch(function () { /* Try again on the next tick. */ })
             .then(function () { busy = false; });

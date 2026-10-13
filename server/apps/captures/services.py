@@ -258,20 +258,42 @@ def store_capture(
                 "has_thumbnail": True,
             },
         )
-        # F() rather than a read-modify-write, so two uploads of the same
-        # image at the same moment cannot lose a reference.
-        ImageAsset.objects.filter(pk=asset.pk).update(reference_count=F("reference_count") + 1)
 
-        screenshot = Screenshot.objects.create(
+        # get_or_create, not create, because the check above is not a lock. Two
+        # uploads of the same capture can arrive at once — a retry overlapping
+        # the first attempt, or a backlog draining after the server was down —
+        # and both pass that check and race to INSERT the same
+        # (group, display_index). The unique constraint turns the loser into an
+        # IntegrityError, which was surfacing as a 500 and failing the upload.
+        # This collapses the race to one row; the loser simply gets it back.
+        screenshot, created = Screenshot.objects.get_or_create(
             group=group,
-            device=device,
-            captured_at=captured_at,
             display_index=display_index,
-            is_foreground_display=is_foreground_display,
-            asset=asset,
+            defaults={
+                "device": device,
+                "captured_at": captured_at,
+                "is_foreground_display": is_foreground_display,
+                "asset": asset,
+            },
         )
 
-        Device.objects.filter(pk=device.pk).update(last_capture_at=timezone.now())
+        if created:
+            # Only on a real insert. Counting on the lost race too would leave
+            # the asset a reference retention could never clear. F() rather
+            # than read-modify-write so concurrent inserts cannot lose a count.
+            ImageAsset.objects.filter(pk=asset.pk).update(
+                reference_count=F("reference_count") + 1
+            )
+            Device.objects.filter(pk=device.pk).update(last_capture_at=timezone.now())
+
+    if not created:
+        logger.info(
+            "capture_already_stored",
+            device_id=str(device.pk),
+            group_id=str(group.pk),
+            display_index=display_index,
+        )
+        return screenshot, False
 
     logger.info(
         "capture_stored",
