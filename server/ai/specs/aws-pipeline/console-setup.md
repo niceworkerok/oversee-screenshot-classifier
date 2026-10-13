@@ -127,8 +127,10 @@ Create the build project:
    - Provisioning model: **On-demand**. Environment image: **Managed image**.
    - Compute: **EC2**. Operating system: **Amazon Linux**. Runtime: **Standard**.
    - Image: **aws/codebuild/amazonlinux-x86_64-standard:5.0**, image version: latest.
-   - Service role: **New service role**. Leave the suggested name,
-     `codebuild-oversee-classifier-image-service-role`.
+   - Service role: **New service role**. Check that the suggested name is
+     `codebuild-oversee-classifier-image-service-role`. The name is filled in from the project
+     name and is not updated if you change the project name afterwards, so fix it by hand if it
+     shows an older name.
    - Open **Additional configuration**:
      - Tick **Privileged** ("Enable this flag if you want to build Docker images"). The build
        fails without it.
@@ -142,7 +144,9 @@ Create the build project:
 9. **Artifacts:** **No artifacts**. **Logs:** leave **CloudWatch logs** ticked.
 10. Click **Create build project**.
 
-Give the build permission to push to the repository:
+Give the build permission to read the zip and push to the repository. The policy CodeBuild
+creates for the role only allows S3 buckets named `codepipeline-us-east-1-*`, so without the
+first policy below the build stops in `DOWNLOAD_SOURCE` with "access denied":
 
 11. Search **IAM**, open **Roles**, and open `codebuild-oversee-classifier-image-service-role`.
 12. Click **Add permissions → Create inline policy**, choose **JSON**, replace everything with
@@ -176,21 +180,46 @@ Give the build permission to push to the repository:
    ```
 
 13. Policy name: `push-oversee-classifier-image`. Click **Create policy**.
+14. On the same role, click **Add permissions → Create inline policy** again, choose **JSON**,
+    replace everything with the policy below (put your account ID in), and click **Next**.
+
+    ```json
+    {
+      "Version": "2012-10-17",
+      "Statement": [
+        {
+          "Sid": "ReadBuildSource",
+          "Effect": "Allow",
+          "Action": ["s3:GetObject", "s3:GetObjectVersion"],
+          "Resource": "arn:aws:s3:::oversee-build-source-ACCOUNT_ID/oversee-ai-source.zip"
+        },
+        {
+          "Sid": "FindBuildSourceBucket",
+          "Effect": "Allow",
+          "Action": ["s3:GetBucketLocation", "s3:GetBucketAcl"],
+          "Resource": "arn:aws:s3:::oversee-build-source-ACCOUNT_ID"
+        }
+      ]
+    }
+    ```
+
+15. Policy name: `read-oversee-build-source`. Click **Create policy**. The role's
+    **Permissions** tab now lists three policies: the `CodeBuildBasePolicy-…` one and these two.
 
 Run the first build:
 
-14. Back in CodeBuild, open `oversee-classifier-image` and click **Start build**. It takes
-    about 15–25 minutes, mostly downloading torch and the model. If it stops in the
-    `DOWNLOAD_SOURCE` phase with "access denied", send a screenshot of the phase details.
+16. Back in CodeBuild, open `oversee-classifier-image` and click **Start build**. It took about
+    3 minutes on 2026-10-13. If it fails, the **Phase details** tab shows the failed phase and
+    its message.
 
 To build again after a code change, commit, make a new zip with the same command, upload it to
 the same bucket under the same name (it replaces the old one), and click **Start build**.
 
 **Check:** the build status is **Succeeded**. In the **Build logs** tab, near the end, there is
 a line starting `image size:` and a line `container check passed`. In ECR, the
-`oversee-classifier` repository now has one image, tagged `build-1` (the build number, also printed in the log as
-`image tag:`). Send the end
-of the build log and the ECR image list.
+`oversee-classifier` repository has the image, tagged `build-` and the build number (also
+printed in the log as `image tag:`). The first image was `build-4`, 1,920 MB as shown in ECR.
+Send the end of the build log and the ECR image list.
 
 If the build fails, send the last 50 lines of the build log.
 

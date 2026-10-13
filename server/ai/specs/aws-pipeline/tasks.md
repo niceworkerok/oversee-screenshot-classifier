@@ -15,22 +15,22 @@ so they do not mix with the classifier's `T-` tasks.
 - [ ] **A-02 Confirm the decisions in spec §10.** Who writes to S3, how results reach Django
   (decided 2026-10-13: a results queue), where the result is stored, and the region. Write the answers into spec §10.
   Done: each decision says "Decided" with the answer. Needs the main project's owner.
-- [ ] **A-03 AWS account setup.** (P) A dev AWS account (or section of one) and a budget alarm,
+- [x] **A-03 AWS account setup.** (P) A dev AWS account (or section of one) and a budget alarm,
   set up in the Console ([console-setup.md](console-setup.md) §1). No tools are installed on
   the developer machine.
   Done: the budget exists with its alert email address.
 
 ## Phase 1 — The handler code (no AWS needed)
 
-- [ ] **A-04 Package skeleton.** `server/ai/aws/` with `handler.py`, `events.py`, `callback.py`,
+- [x] **A-04 Package skeleton.** `server/ai/aws/` with `handler.py`, `events.py`, `callback.py`,
   and `tests/aws/`. CI runs the new tests.
   Done: an empty handler test passes in CI.
-- [ ] **A-05 Event parsing and filtering.** Turn an SQS event into S3 records; decode
+- [x] **A-05 Event parsing and filtering.** Turn an SQS event into S3 records; decode
   URL-encoded keys; skip keys outside the originals prefix and without an image suffix.
   Done: tests for one record, several records, a key with spaces and `+`, a thumbnail key, a
   `.txt` key, and an SQS message that is not an S3 event (for example the S3 test event).
   Covers FR-A1, FR-A7.
-- [ ] **A-06 Reading from S3.** Read the object into memory with a 50 MB limit checked before
+- [x] **A-06 Reading from S3.** Read the object into memory with a 50 MB limit checked before
   download (from the object size), never writing to `/tmp`.
   Done: tests with a fake S3 for a normal object, a too-large object, and a missing object.
   Covers FR-A2, FR-A4, NFR-A4.
@@ -39,7 +39,7 @@ so they do not mix with the classifier's `T-` tasks.
   copy), 10 s timeout, and the status rules in design §4.
   Done: tests with a fake HTTP server for `2xx`, `4xx`, `429`, `5xx`, timeout, and the header.
   Covers FR-A3.
-- [ ] **A-08 Handler and error routing.** Bad image → `failed` callback, no retry; any other
+- [x] **A-08 Handler and error routing.** Bad image → `failed` callback, no retry; any other
   error → `batchItemFailures`; logs without keys or tokens.
   Done: tests with `FakeBackend` for each path, plus a test that no log line contains the key
   or the token. Covers FR-A4, FR-A5, FR-A6, NFR-A5. (A-19 switches its callbacks to results.)
@@ -52,12 +52,18 @@ so they do not mix with the classifier's `T-` tasks.
   [console-setup.md](console-setup.md) §2–3 creates the repository and the project.
   Done: a CodeBuild build passes, the image is in ECR, and the image size from the build log is
   noted. Covers FR-A9, FR-A11.
+  Result (2026-10-13): build 4 passed in about 3 minutes from a zip of commit `ab17874`; image
+  `build-4` is 1,920 MB in ECR (compressed). The uncompressed size from the build log is not
+  recorded yet, so this stays open until it is. This image still holds the callback code; A-19
+  needs a new build.
 - [ ] **A-10 Container check.** `aws/container_check.py`, run by the buildspec inside the built
   image with the network off and a read-only filesystem: loads the model at import, classifies
   a drawn image through `process()` with a fake S3, and calls `handler()` with an empty batch.
   Done: the CodeBuild log shows the check passing, and a failing check stops the push.
   Covers FR-A9, NFR-A7.
-- [ ] **A-10a Offline end-to-end test without the container.** A slow test runs the handler
+  Result (2026-10-13): build 4 pushed `build-4`, which the buildspec only does after the check
+  passes. Stays open until the `container check passed` line is seen in the log.
+- [x] **A-10a Offline end-to-end test without the container.** A slow test runs the handler
   module with the real model and the network blocked: importing it with
   `AWS_LAMBDA_FUNCTION_NAME` set loads the model, as Lambda's init phase does, then `process()`
   handles a saved SQS event with a fake S3 and a recording callback.
