@@ -16,9 +16,9 @@ urlpatterns = [
     # The product. Person and day come from the query string, because the
     # question is always "who, on what day" and never "which device id".
     path("", views.screenshots, name="screenshots"),
-    # The supervisor says what each machine is called, because that name is
+    # The supervisor says what each developer is called, because that name is
     # the label on somebody's working day.
-    path("workstations/", views.workstations, name="workstations"),
+    path("users/", views.users, name="users"),
     # Two small reads the page makes of itself: which days of a month hold
     # anything, and how much today holds right now. Both exist so the page
     # can stay current without re-fetching two hundred frames to find out

@@ -413,8 +413,8 @@
           {% if is_supervisor %}
             <a href="{% url 'review:screenshots' %}"
                {% if here == 'screenshots' %}class="here" aria-current="page"{% endif %}>Screenshots</a>
-            <a href="{% url 'review:workstations' %}"
-               {% if here == 'workstations' %}class="here" aria-current="page"{% endif %}>Workstations</a>
+            <a href="{% url 'review:users' %}"
+               {% if here == 'users' %}class="here" aria-current="page"{% endif %}>Users</a>
           {% endif %}
           {% if is_admin %}
             <a href="{% url 'accounts:people' %}"

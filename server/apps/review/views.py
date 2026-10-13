@@ -253,12 +253,12 @@ MAX_NAME = 100
 
 
 @supervisor_only
-def workstations(request: HttpRequest) -> HttpResponse:
-    """The machines being monitored, and what each one is called.
+def users(request: HttpRequest) -> HttpResponse:
+    """The developers being monitored, and what each one is called.
 
-    The supervisor's page, not the administrator's. The name a workstation is
-    shown under is the label on somebody's working day, so it belongs to the
-    person who reads those days rather than to the person who manages logins.
+    The supervisor's page, not the administrator's. The name shown is the label
+    on somebody's working day, so it belongs to the person who reads those days
+    rather than to the person who manages logins.
 
     The agent writes that name once, on first run, and is refused if it tries
     again (`apps/devices/views.py`). This is where it can be corrected
@@ -276,7 +276,7 @@ def workstations(request: HttpRequest) -> HttpResponse:
 
     return render(
         request,
-        "review/workstations.html",
+        "review/users.html",
         {
             "devices": Device.objects.filter(organization=profile.organization).order_by(
                 "registered_username", "hostname"
@@ -295,12 +295,12 @@ def _set_run_state(request: HttpRequest, profile: Any, *, stop: bool) -> HttpRes
     """
     device = _device_in(request.POST.get("device", ""), profile)
     if device is None:
-        messages.error(request, "That workstation is not one of yours.")
-        return redirect("review:workstations")
+        messages.error(request, "That user is not one of yours.")
+        return redirect("review:users")
 
     wanted = AgentRunState.STOPPED if stop else AgentRunState.RUN
     if device.run_state == wanted:
-        return redirect("review:workstations")
+        return redirect("review:users")
 
     device.run_state = wanted
     device.save(update_fields=["run_state"])
@@ -317,7 +317,7 @@ def _set_run_state(request: HttpRequest, profile: Any, *, stop: bool) -> HttpRes
         if stop
         else f"{name} will start again within about a minute.",
     )
-    return redirect("review:workstations")
+    return redirect("review:users")
 
 
 def _rename(request: HttpRequest, profile: Any) -> HttpResponse:
@@ -329,17 +329,17 @@ def _rename(request: HttpRequest, profile: Any) -> HttpResponse:
     """
     device = _device_in(request.POST.get("device", ""), profile)
     if device is None:
-        messages.error(request, "That workstation is not one of yours.")
-        return redirect("review:workstations")
+        messages.error(request, "That user is not one of yours.")
+        return redirect("review:users")
 
     asked = (request.POST.get("registered_username") or "").strip()
     if len(asked) > MAX_NAME:
         messages.error(request, f"A name can be at most {MAX_NAME} characters.")
-        return redirect("review:workstations")
+        return redirect("review:users")
 
     was = device.registered_username
     if asked == was:
-        return redirect("review:workstations")
+        return redirect("review:users")
 
     device.registered_username = asked
     device.save(update_fields=["registered_username"])
@@ -349,8 +349,8 @@ def _rename(request: HttpRequest, profile: Any) -> HttpResponse:
         detail={"from": was, "to": asked, "by": "supervisor"},
     )
 
-    messages.success(request, f"That workstation now reads as {asked or device.hostname}.")
-    return redirect("review:workstations")
+    messages.success(request, f"Name changed to {asked or device.hostname}.")
+    return redirect("review:users")
 
 
 def _device_in(asked: str, profile: Any) -> Device | None:

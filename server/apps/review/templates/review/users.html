@@ -1,7 +1,7 @@
 {% extends "review/base.html" %}
 {% load humanize %}
 
-{% block title %}Workstations — Oversee{% endblock %}
+{% block title %}Users — Oversee{% endblock %}
 
 {% block style %}
   .intro {
@@ -112,23 +112,19 @@
 
 {% block topbar %}
   <div class="topbar">
-    <strong style="font-size: 16px;">Workstations</strong>
+    <strong style="font-size: 16px;">Users</strong>
   </div>
 {% endblock %}
 
 {% block content %}
   <p class="intro">
-    Every machine running the agent. The name beside each one is what the person at that
-    keyboard typed the first time it ran — a claim, not an account — and it is the name
-    their screenshots are filed under. The agent asks once and will not change it
-    afterwards, so this is where it gets corrected. Leave it empty and the machine reads
-    as its hostname.
+    The developers being monitored. Rename anyone whose name is wrong.
   </p>
 
   <p class="share">
-    New machines get the agent from
-    <a href="{% url 'agent-download-page' %}">{{ request.scheme }}://{{ request.get_host }}{% url 'agent-download-page' %}</a>.
-    That page needs no sign-in, so it is the link to send somebody on their first day.
+    New developers get the agent at
+    <a href="{% url 'agent-download-page' %}">{{ request.scheme }}://{{ request.get_host }}{% url 'agent-download-page' %}</a>
+    (no sign-in needed).
   </p>
 
   {% for message in messages %}
@@ -194,7 +190,7 @@
             </td>
           </tr>
         {% empty %}
-          <tr><td class="none" colspan="6">No workstations have enrolled yet.</td></tr>
+          <tr><td class="none" colspan="6">No one has run the agent yet.</td></tr>
         {% endfor %}
       </tbody>
     </table>
