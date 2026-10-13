@@ -41,13 +41,24 @@
          NotifyIcon re-registers itself when Explorer restarts, which is
          exactly the failure the monitoring indicator must survive. -->
     <UseWindowsForms>true</UseWindowsForms>
-    <!-- The agent ships as one self-contained single file. WPF's native
-         libraries must be extracted at runtime for that to work; without this
-         the app dies with a DllNotFoundException inside HwndSubclass the moment
-         it creates its first window — no tray, no registration window. Baked in
-         here rather than left to the publish command, because a command that
-         forgets it produces a build that only fails once it is on somebody's
-         machine. Harmless for a normal (non-single-file) build. -->
+    <!-- The agent ships as one self-contained single file: one exe a developer
+         downloads and runs, carrying its own .NET runtime so nothing has to be
+         installed first. These four settings are what make that true, and they
+         are baked in here rather than passed on the publish command on purpose.
+         A plain `dotnet publish -c Release` must produce a shippable build,
+         because the moment the command needs a remembered flag, someone
+         eventually runs it without one and publishes an exe that dies on every
+         machine looking for a sibling .dll that the download never carried.
+         That is not hypothetical — it is the bug this block fixes.
+
+         RuntimeIdentifier + SelfContained bundle the runtime; PublishSingleFile
+         folds the managed assemblies into the one exe; and
+         IncludeNativeLibrariesForSelfExtract pulls WPF's native libraries in
+         too, without which the app dies with a DllNotFoundException inside
+         HwndSubclass the moment it creates its first window. -->
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <SelfContained>true</SelfContained>
+    <PublishSingleFile>true</PublishSingleFile>
     <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
   </PropertyGroup>
 

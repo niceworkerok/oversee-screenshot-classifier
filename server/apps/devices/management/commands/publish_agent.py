@@ -6,6 +6,12 @@ Run after building the client:
         --artifacts-path build/agent -o build/agent/out
     python manage.py publish_agent --file build/agent/out/Oversee.Agent.exe --release-version 0.1.0
 
+The single-file, self-contained settings live in Oversee.Agent.csproj, so the
+plain publish command above produces the one ~170 MB exe this ships. Do not
+hand out the exe from build/agent/out by any other route: a build made without
+those settings leaves a tiny launcher that needs its sibling .dll files beside
+it, and the download only ever carries the exe.
+
 The version is passed in rather than read out of the executable. Reading it
 would mean a Windows-only dependency on pywin32 for one string that the build
 already knows, and a publish step that only works on the machine that built it
