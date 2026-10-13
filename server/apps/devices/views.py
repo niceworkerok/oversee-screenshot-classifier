@@ -95,7 +95,7 @@ class EnrollView(APIView):
                 # The only time this value is ever sent. It is stored as a
                 # digest, so a device that loses it has to enrol again.
                 "device_token": issued.plaintext,
-                "policy": policy_document(device.policy),
+                "policy": policy_document(device.policy, device),
             },
             status=status.HTTP_200_OK,
         )
@@ -113,7 +113,7 @@ class PolicyView(AgentAPIView):
     def get(self, request: Request) -> Response:
         device = request.device  # type: ignore[attr-defined]
         policy = sync_device_policy(device)
-        etag = policy_etag(policy)
+        etag = policy_etag(policy, device)
 
         # The poll is recorded either way, because an agent that is up to date
         # is still an agent that checked in.
@@ -125,7 +125,7 @@ class PolicyView(AgentAPIView):
         device.refresh_from_db()
         response = Response(
             {
-                "policy": policy_document(policy),
+                "policy": policy_document(policy, device),
                 "device_status": device.status,
             },
             status=status.HTTP_200_OK,

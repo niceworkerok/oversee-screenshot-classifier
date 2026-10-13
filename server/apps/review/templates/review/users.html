@@ -90,6 +90,21 @@
   .rename input::placeholder { color: var(--faint); }
   .rename input:focus { border-color: var(--cyan); outline: none; box-shadow: var(--glow); }
 
+  .interval { display: flex; gap: 6px; align-items: center; }
+  .interval input {
+    width: 70px;
+    min-height: 34px;
+    padding: 0 10px;
+    font: inherit;
+    font-size: 14px;
+    color: var(--text);
+    background: var(--void);
+    border: 1px solid var(--edge);
+    border-radius: 7px;
+  }
+  .interval input:focus { border-color: var(--cyan); outline: none; box-shadow: var(--glow); }
+  .interval .unit { color: var(--faint); font-size: 13px; }
+
   .none { padding: 24px 16px; color: var(--faint); }
 
   .share {
@@ -137,7 +152,7 @@
         <tr>
           <th scope="col">Shown as</th>
           <th scope="col">Machine</th>
-          <th scope="col">Windows account</th>
+          <th scope="col">Capture every</th>
           <th scope="col">Status</th>
           <th scope="col">Last heard from</th>
           <th scope="col">Monitoring</th>
@@ -160,7 +175,21 @@
               </form>
             </td>
             <td class="mono">{{ device.hostname }}</td>
-            <td class="mono">{{ device.os_username|default:"—" }}</td>
+            <td>
+              <form class="interval" method="post">
+                {% csrf_token %}
+                <input type="hidden" name="device" value="{{ device.pk }}">
+                <input type="hidden" name="action" value="interval">
+                <label class="visually-hidden" for="int-{{ device.pk }}">
+                  Seconds between captures for {{ device.hostname }}
+                </label>
+                <input id="int-{{ device.pk }}" name="capture_interval_seconds" type="number"
+                       min="30" max="3600" step="10" inputmode="numeric"
+                       value="{{ device.capture_interval_seconds }}">
+                <span class="unit">s</span>
+                <button class="btn small" type="submit">Save</button>
+              </form>
+            </td>
             <td><span class="chip {{ device.status }}">{{ device.get_status_display }}</span></td>
             <td class="ago">
               {% if device.last_heartbeat_at %}

@@ -26,7 +26,12 @@ from apps.accounts.services import profile_of
 from apps.audit.models import AccessLog, AuditEvent, ImageVariant
 from apps.captures.models import Screenshot
 from apps.common.blobstore import get_blob_store
-from apps.devices.models import AgentRunState, Device
+from apps.devices.models import (
+    MAX_CAPTURE_INTERVAL_SECONDS,
+    MIN_CAPTURE_INTERVAL_SECONDS,
+    AgentRunState,
+    Device,
+)
 from apps.review.contactsheet import sheet_for
 
 # Which stored rendering each page asks for. A thumbnail is a glance while
@@ -272,6 +277,8 @@ def users(request: HttpRequest) -> HttpResponse:
         action = request.POST.get("action", "rename")
         if action in {"stop", "resume"}:
             return _set_run_state(request, profile, stop=action == "stop")
+        if action == "interval":
+            return _set_interval(request, profile)
         return _rename(request, profile)
 
     return render(
@@ -283,6 +290,47 @@ def users(request: HttpRequest) -> HttpResponse:
             ),
         },
     )
+
+
+def _set_interval(request: HttpRequest, profile: Any) -> HttpResponse:
+    """Set how often one developer's screen is captured.
+
+    Per developer, not per organization. The value is written on the device and
+    the agent picks it up at its next policy poll, within about a minute.
+    """
+    device = _device_in(request.POST.get("device", ""), profile)
+    if device is None:
+        messages.error(request, "That user is not one of yours.")
+        return redirect("review:users")
+
+    try:
+        seconds = int(request.POST.get("capture_interval_seconds", ""))
+    except (TypeError, ValueError):
+        messages.error(request, "Enter a whole number of seconds.")
+        return redirect("review:users")
+
+    if not MIN_CAPTURE_INTERVAL_SECONDS <= seconds <= MAX_CAPTURE_INTERVAL_SECONDS:
+        messages.error(
+            request,
+            f"The interval must be between {MIN_CAPTURE_INTERVAL_SECONDS} seconds "
+            f"and {MAX_CAPTURE_INTERVAL_SECONDS // 60} minutes.",
+        )
+        return redirect("review:users")
+
+    if seconds != device.capture_interval_seconds:
+        was = device.capture_interval_seconds
+        device.capture_interval_seconds = seconds
+        device.save(update_fields=["capture_interval_seconds"])
+        AuditEvent.objects.record(
+            "device.capture_interval_changed",
+            target=device,
+            detail={"from": was, "to": seconds, "by": "supervisor"},
+        )
+        name = device.registered_username or device.hostname
+        messages.success(
+            request, f"{name} is now captured every {seconds} seconds (within about a minute)."
+        )
+    return redirect("review:users")
 
 
 def _set_run_state(request: HttpRequest, profile: Any, *, stop: bool) -> HttpResponse:

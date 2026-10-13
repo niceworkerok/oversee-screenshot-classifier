@@ -26,9 +26,6 @@ urlpatterns = [
     # Administration of who is who. Separate from /review/ because it is not
     # something a supervisor reads, and the view refuses them.
     path("people/", include("apps.accounts.urls")),
-    # The one setting neither role owns alone, so it sits outside both of
-    # their areas rather than inside one of them.
-    path("capture/", include("apps.org.urls")),
     # Open, with no sign-in. The people who need the agent do not have
     # accounts, and enrolment is already open, so this adds no door that was
     # not already there.

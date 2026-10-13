@@ -257,15 +257,18 @@ def decommission_device(device: Device, *, reason: str = "") -> Device:
     return device
 
 
-def policy_etag(policy: CapturePolicy) -> str:
+def policy_etag(policy: CapturePolicy, device: Device) -> str:
     """A tag that changes whenever anything the agent must notice changes.
 
     Weak, because this is semantic equivalence rather than byte-identity: the
     same policy serialised twice is the same policy. The disclosure digest is
     included alongside the version so it is obvious from the tag itself that
-    changed wording is a change the agent has to act on.
+    changed wording is a change the agent has to act on. The device's capture
+    interval is in here too, because it is sent to the agent and is now per
+    device, so a change to it must invalidate this device's cached policy
+    without touching anyone else's.
     """
-    return f'W/"{policy.version}-{policy.disclosure_sha256[:16]}"'
+    return f'W/"{policy.version}-{policy.disclosure_sha256[:16]}-{device.capture_interval_seconds}"'
 
 
 @transaction.atomic

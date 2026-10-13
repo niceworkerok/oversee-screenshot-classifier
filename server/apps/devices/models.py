@@ -16,13 +16,19 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Any, ClassVar
 
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 
 from apps.common.ids import uuid7
 from apps.common.validators import validate_timezone
-from apps.org.models import CapturePolicy, Organization
+from apps.org.models import DEFAULT_CAPTURE_INTERVAL_SECONDS, CapturePolicy, Organization
+
+# The bounds a per-device capture interval must stay within. The same thirty
+# seconds to an hour the org policy used before the interval moved per-device.
+MIN_CAPTURE_INTERVAL_SECONDS = 30
+MAX_CAPTURE_INTERVAL_SECONDS = 3600
 
 # A device is shown as offline after this many missed heartbeats. Three rather
 # than one, so a single dropped request does not make a working machine look
@@ -142,6 +148,18 @@ class Device(models.Model):
         max_length=20,
         choices=AgentRunState.choices,
         default=AgentRunState.RUN,
+    )
+    # How often this developer's screen is captured, set per developer by the
+    # supervisor. The rest of the rules (jitter, blocklist, image size, how
+    # often the agent checks in) are still the organization's, from the policy;
+    # only the interval is individual.
+    capture_interval_seconds = models.PositiveIntegerField(
+        default=DEFAULT_CAPTURE_INTERVAL_SECONDS,
+        validators=[
+            MinValueValidator(MIN_CAPTURE_INTERVAL_SECONDS),
+            MaxValueValidator(MAX_CAPTURE_INTERVAL_SECONDS),
+        ],
+        help_text="Seconds between screenshots for this developer.",
     )
     enrolled_at = models.DateTimeField(default=timezone.now, editable=False)
     revoked_at = models.DateTimeField(null=True, blank=True)

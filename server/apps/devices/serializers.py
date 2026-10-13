@@ -93,17 +93,21 @@ class IdentitySerializer(serializers.Serializer):
     )
 
 
-def policy_document(policy: Any) -> dict[str, Any]:
+def policy_document(policy: Any, device: Any) -> dict[str, Any]:
     """The policy as an agent receives it.
 
     Built explicitly rather than by serializing the model, so adding a field to
     CapturePolicy cannot silently widen what agents are told, and the two
     computed values the agent needs (version and digest) sit alongside the
     stored ones.
+
+    The capture interval comes from the device, not the policy: it is set per
+    developer by the supervisor. Everything else is the organization's, shared
+    by every machine.
     """
     return {
         "policy_version": policy.version,
-        "capture_interval_seconds": policy.capture_interval_seconds,
+        "capture_interval_seconds": device.capture_interval_seconds,
         "interval_jitter_pct": policy.interval_jitter_pct,
         "min_capture_gap_seconds": policy.min_capture_gap_seconds,
         "idle_threshold_seconds": policy.idle_threshold_seconds,
