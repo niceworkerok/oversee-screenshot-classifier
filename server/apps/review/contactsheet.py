@@ -30,13 +30,21 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import Any
 
+from django.db.models import Count
 from django.utils import timezone
 
 from apps.activity.categories import categorise_window, rules_for
 from apps.activity.models import ActivityInterval, Category, CategoryRule, IntervalKind
 from apps.captures.models import CaptureGroup, Screenshot
 from apps.devices.models import Device
+
+# How many capture moments the detail strip shows at once. The band and the
+# totals still cover the whole window; only the thumbnails are paged, because a
+# busy day holds thousands and loading them all at once is slow and, past about
+# a thousand, more than SQLite will build a single query for.
+PAGE_SIZE = 200
 
 
 @dataclass
@@ -92,6 +100,9 @@ class Hour:
     frames: list[Frame] = field(default_factory=list)
     active_seconds: float = 0.0
     observed_seconds: float = 0.0
+    # Set over the whole window, not derived from the loaded frames, because a
+    # held-back moment may be off the current page.
+    held: bool = False
 
     @property
     def label(self) -> str:
@@ -106,10 +117,6 @@ class Hour:
         return list(reversed(self.frames))
 
     @property
-    def has_anything(self) -> bool:
-        return bool(self.frames) or self.observed_seconds > 0
-
-    @property
     def share_worked(self) -> float:
         return round(min(100.0, self.active_seconds * 100 / 3600), 2)
 
@@ -118,20 +125,28 @@ class Hour:
         idle = max(0.0, self.observed_seconds - self.active_seconds)
         return round(min(100.0, idle * 100 / 3600), 2)
 
-    @property
-    def held(self) -> bool:
-        return any(frame.suppressed for frame in self.frames)
-
 
 @dataclass
 class Sheet:
-    """A whole day, as the page renders it."""
+    """A whole window, as the page renders it.
+
+    The band and the totals describe the whole window; the detail strip shows
+    one page of its capture moments, newest first. `total` is how many moments
+    the window holds, `shown` how many are on this page, and `has_next` whether
+    an older page exists.
+    """
 
     device: Device
     day: datetime
     hours: list[Hour]
     captures: int
     suppressed: int
+    totals: list[dict[str, object]]
+    total: int = 0
+    shown: int = 0
+    offset: int = 0
+    limit: int = PAGE_SIZE
+    has_next: bool = False
 
     @property
     def active_seconds(self) -> float:
@@ -142,8 +157,16 @@ class Sheet:
         return format_span(self.active_seconds)
 
     @property
+    def has_prev(self) -> bool:
+        return self.offset > 0
+
+    @property
+    def page(self) -> int:
+        return self.offset // self.limit + 1
+
+    @property
     def ribbon(self) -> list[dict[str, object]]:
-        """The whole day as one band, a column per hour.
+        """The whole window as one band, a column per hour.
 
         The hero of the page: the shape of a day before any of its detail.
         Each column fills from the bottom — worked time first, then time at
@@ -162,31 +185,6 @@ class Sheet:
             for hour in self.hours
         ]
 
-    @property
-    def totals(self) -> list[dict[str, object]]:
-        """Minutes per category across the day, largest first.
-
-        Counted from the frames rather than from the intervals, so this says
-        the same thing as the pictures beside it. A day whose summary
-        disagreed with its own screenshots would be worse than no summary.
-        """
-        counts: dict[str, dict[str, object]] = {}
-        for hour in self.hours:
-            for frame in hour.frames:
-                if frame.screenshot is None:
-                    continue
-                row = counts.setdefault(
-                    frame.category_name,
-                    {"name": frame.category_name, "colour": frame.category_colour, "frames": 0},
-                )
-                row["frames"] = int(row["frames"]) + 1  # type: ignore[call-overload]
-
-        total = sum(int(row["frames"]) for row in counts.values()) or 1  # type: ignore[call-overload]
-        ordered = sorted(counts.values(), key=lambda row: -int(row["frames"]))  # type: ignore[call-overload]
-        for row in ordered:
-            row["share"] = round(int(row["frames"]) * 100 / total, 1)  # type: ignore[call-overload]
-        return ordered
-
 
 def format_span(seconds: float) -> str:
     """A duration a person reads at a glance: 6h 12m, or 48m."""
@@ -195,23 +193,37 @@ def format_span(seconds: float) -> str:
     return f"{hours}h {minutes:02d}m" if hours else f"{minutes}m"
 
 
-def sheet_for(device: Device, *, since: datetime) -> Sheet:
-    """Build one day's sheet for one machine."""
+def sheet_for(device: Device, *, since: datetime, offset: int = 0, limit: int = PAGE_SIZE) -> Sheet:
+    """Build one window's sheet for one machine, a page of its captures at a time.
+
+    The detail strip holds the `limit` most recent moments from `offset`,
+    because a busy day has thousands and loading them all is slow and, past
+    about a thousand, more than SQLite will build a query for. The band and the
+    totals still describe the whole window — they are counted, not drawn from
+    the loaded pictures — so the summary stays honest while the thumbnails page.
+    """
     until = since + timedelta(days=1)
     rules = rules_for(device)
-
-    groups = (
-        CaptureGroup.objects.filter(device=device, captured_at__gte=since, captured_at__lt=until)
-        .prefetch_related("screenshots__asset")
-        .order_by("captured_at")
-    )
-
     hours = [Hour(starts_at=since + timedelta(hours=index)) for index in range(24)]
 
-    captured = 0
-    suppressed = 0
+    window = CaptureGroup.objects.filter(
+        device=device, captured_at__gte=since, captured_at__lt=until
+    )
 
-    for group in groups:
+    # The page of detail moments: the most recent `limit` from `offset`, newest
+    # first. One extra is fetched to learn whether an older page exists; the
+    # IN this prefetch builds is now bounded by the page size, so it can never
+    # outgrow SQLite's expression limit however many captures the window holds.
+    page = list(
+        window.order_by("-captured_at").prefetch_related("screenshots__asset")[
+            offset : offset + limit + 1
+        ]
+    )
+    has_next = len(page) > limit
+    page = page[:limit]
+
+    # Built oldest-first within each hour; the template reverses to newest-first.
+    for group in sorted(page, key=lambda item: item.captured_at):
         # Ordered by display so "Screen 1" is the primary and the numbering is
         # stable from one capture to the next.
         shots = sorted(group.screenshots.all(), key=lambda shot: shot.display_index)
@@ -221,7 +233,7 @@ def sheet_for(device: Device, *, since: datetime) -> Sheet:
 
         if shots:
             # One frame per display, so both monitors of a two-screen machine
-            # are shown rather than only the first (which was the bug).
+            # are shown rather than only the first.
             for shot in shots:
                 hours[index].frames.append(
                     Frame(
@@ -234,7 +246,6 @@ def sheet_for(device: Device, *, since: datetime) -> Sheet:
                         rule=rule,
                     )
                 )
-            captured += len(shots)
         else:
             # No picture: a privacy rule held it back, or the agent could not
             # photograph the screen. Still drawn, as one frame, so the gap is
@@ -249,21 +260,64 @@ def sheet_for(device: Device, *, since: datetime) -> Sheet:
                     process=group.foreground_process,
                 )
             )
-            if group.suppressed:
-                suppressed += 1
 
+    # The band and totals cover the whole window, counted rather than drawn from
+    # the loaded page.
     for interval in ActivityInterval.objects.filter(
         device=device, started_at__lt=until, ended_at__gt=since
     ):
         _spread(interval, hours, since, until)
 
+    # A magenta cap on any hour a picture was held back, found over the whole
+    # window since those moments may be off this page. Rare, so one small query.
+    for captured_at in window.exclude(suppressed="").values_list("captured_at", flat=True):
+        hours[_hour_of(captured_at, since)].held = True
+
     return Sheet(
         device=device,
         day=since,
         hours=hours,
-        captures=captured,
-        suppressed=suppressed,
+        captures=Screenshot.objects.filter(
+            device=device, captured_at__gte=since, captured_at__lt=until
+        ).count(),
+        suppressed=window.exclude(suppressed="").count(),
+        totals=_totals_for(window, rules),
+        total=window.count(),
+        shown=len(page),
+        offset=offset,
+        limit=limit,
+        has_next=has_next,
     )
+
+
+def _totals_for(window: Any, rules: Any) -> list[dict[str, object]]:
+    """Screenshots per category across the whole window, largest first.
+
+    Counted from a grouped query over (process, title) rather than the loaded
+    page, so the summary covers the whole window even though only a page of
+    thumbnails is shown. Still per-screenshot — a two-monitor moment counts as
+    the two pictures it is — so it agrees with the detail strip.
+    """
+    counts: dict[str, dict[str, object]] = {}
+    combos = (
+        window.values("foreground_process", "foreground_title")
+        .annotate(shots=Count("screenshots"))
+        .filter(shots__gt=0)
+    )
+    for combo in combos:
+        category, _ = categorise_window(
+            combo["foreground_process"], combo["foreground_title"], rules
+        )
+        name = category.name if category else "Uncategorised"
+        colour = category.colour if category else "#5a6085"
+        row = counts.setdefault(name, {"name": name, "colour": colour, "frames": 0})
+        row["frames"] = int(row["frames"]) + int(combo["shots"])  # type: ignore[call-overload]
+
+    total = sum(int(row["frames"]) for row in counts.values()) or 1  # type: ignore[call-overload]
+    ordered = sorted(counts.values(), key=lambda row: -int(row["frames"]))  # type: ignore[call-overload]
+    for row in ordered:
+        row["share"] = round(int(row["frames"]) * 100 / total, 1)  # type: ignore[call-overload]
+    return ordered
 
 
 def _hour_of(moment: datetime, since: datetime) -> int:

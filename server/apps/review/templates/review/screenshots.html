@@ -398,7 +398,15 @@
     .totals .slice b { font-family: var(--mono); font-weight: 500; }
     .totals .slice span { color: var(--dim); }
 
-    .quiet-hours { padding: 22px 0 0; color: var(--faint); }
+    .pager {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      justify-content: center;
+      padding: 26px 0 6px;
+      flex-wrap: wrap;
+    }
+    .pager-at { color: var(--dim); font-size: 13px; }
 
     /* ---- the viewer -------------------------------------------------- */
 
@@ -846,11 +854,16 @@
       })();
     </script>
 
-    {% if hidden_hours %}
-      <p class="quiet-hours">
-        {{ hidden_hours }} hour{{ hidden_hours|pluralize }} with nothing recorded are not shown.
-        The band above covers the whole window.
-      </p>
+    {% comment %}
+      Only a page of the window's captures is shown at once; the band above
+      still covers the whole window. These step through the pages, newest first.
+    {% endcomment %}
+    {% if sheet.has_prev or sheet.has_next %}
+      <nav class="pager">
+        {% if newer_query %}<a class="btn small" href="?{{ newer_query }}">&larr; Newer</a>{% endif %}
+        <span class="pager-at">Showing {{ sheet.shown }} of {{ sheet.total }}, newest first</span>
+        {% if older_query %}<a class="btn small" href="?{{ older_query }}">Older &rarr;</a>{% endif %}
+      </nav>
     {% endif %}
   {% else %}
     <div class="empty">
@@ -1018,10 +1031,10 @@
     and swap the two regions that can change, which keeps your scroll
     position, your place in the viewer, and the open calendar.
 
-    The live window only. A past day cannot change, so polling one is pure
-    traffic.
+    The live window, first page only. A past day cannot change, and an older
+    page is history even in the live window, so polling either is pure traffic.
   {% endcomment %}
-  {% if live %}
+  {% if live and not sheet.has_prev %}
     <script>
       (function () {
         var EVERY = 30000;

@@ -35,7 +35,7 @@ from apps.devices.models import (
     AgentRunState,
     Device,
 )
-from apps.review.contactsheet import sheet_for
+from apps.review.contactsheet import PAGE_SIZE, sheet_for
 
 # Which stored rendering each page asks for. A thumbnail is a glance while
 # scrolling; the full image is a deliberate look at somebody's screen. The
@@ -102,7 +102,17 @@ def screenshots(request: HttpRequest) -> HttpResponse:
             else _query(chosen, day + timedelta(days=1))
         )
 
-    sheet = sheet_for(chosen, since=since)
+    page = _parse_page(request.GET.get("page"))
+    sheet = sheet_for(chosen, since=since, offset=(page - 1) * PAGE_SIZE)
+
+    # Older/newer pages of the detail strip, keeping the person and day. Page 1
+    # carries no page parameter, so its URL stays clean.
+    base = _query(chosen, view_day) if view_day else _live_query(chosen)
+    newer_query = ""
+    if sheet.has_prev:
+        newer_page = sheet.page - 1
+        newer_query = base if newer_page <= 1 else f"{base}&page={newer_page}"
+    older_query = f"{base}&page={sheet.page + 1}" if sheet.has_next else ""
 
     # The band's axis reads as time-since-now while live — the window ends now,
     # so "6h ago … now" is the honest, monotonic way to label it, where clock
@@ -128,8 +138,11 @@ def screenshots(request: HttpRequest) -> HttpResponse:
             # the first thing on the page rather than the last. The band at
             # the top keeps clock order, because a clock that ran backwards
             # would be unreadable.
-            "hours": [hour for hour in reversed(sheet.hours) if hour.has_anything],
-            "hidden_hours": sum(1 for hour in sheet.hours if not hour.has_anything),
+            # Only hours with thumbnails on this page; the band above still
+            # covers the whole window.
+            "hours": [hour for hour in reversed(sheet.hours) if hour.frames],
+            "older_query": older_query,
+            "newer_query": newer_query,
             # Five labels under the band, spaced across the window: relative
             # while live, clock times for a fixed past day.
             "clock_ticks": clock_ticks,
@@ -407,6 +420,18 @@ def _back_to_sheet(device: Device, day: date | None) -> HttpResponse:
     """
     query = _query(device, day) if day else _live_query(device)
     return redirect(f"{reverse('review:screenshots')}?{query}")
+
+
+def _parse_page(value: str | None) -> int:
+    """A 1-based page number from the URL, clamped to at least 1.
+
+    A malformed page falls back to the first, so editing a URL lands on a page
+    rather than a stack trace.
+    """
+    try:
+        return max(1, int(value or 1))
+    except (TypeError, ValueError):
+        return 1
 
 
 def _parse_day(day: str | None) -> date | None:
