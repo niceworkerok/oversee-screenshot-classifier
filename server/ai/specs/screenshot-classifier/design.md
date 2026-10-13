@@ -191,6 +191,12 @@ result = classify("shot.png")        # uses a process-wide default ScreenClassif
 
 ## 5. Django integration (for the co-worker)
 
+> **Replaced.** The database worker loop in this section (5.1 to 5.5) is replaced by the AWS
+> pipeline in [aws-pipeline/design.md](../aws-pipeline/design.md): S3 sends an event to an SQS queue, and a
+> Lambda classifies the screenshot and posts the result to Django. Do not build
+> `classify_worker` or `ClassificationQueue`. The section is kept as a record of the earlier
+> decision. The deployment notes in 5.4 (CPU torch, offline model) still apply to the Lambda image.
+
 The module has **no Django dependency**. The pattern below lives in the Django app, not in this module.
 
 **Run it in a background worker, not inside the HTTP request.** Model inference takes CPU time and RAM. A separate worker keeps uploads fast, and only the worker loads the model.
@@ -373,7 +379,7 @@ Redis, so the main `specs/design.md` section 12 must be updated at the same time
 | Bad config | `ConfigError` at load time |
 | Model not in cache and offline | `ScreenClassifierError` with a clear message on how to download |
 
-The module never catches and hides errors silently. The Django worker loop decides whether to retry or mark the screenshot as failed (section 5.3).
+The module never catches and hides errors silently. The caller decides whether to retry or mark the screenshot as failed. In the AWS pipeline that is the Lambda handler ([aws-pipeline/design.md §3.2](../aws-pipeline/design.md#32-what-the-handler-does)).
 
 ## 8. Evaluation and calibration
 

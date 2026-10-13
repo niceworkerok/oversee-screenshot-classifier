@@ -54,10 +54,12 @@ Do them in order inside each phase. Tasks marked (P) can run in parallel with th
 
 ## Phase 4 — Hand-off to Django
 
-- [ ] **T-15 Worker loop.** In the Django app, per design §5: the `Screenshot` fields (§5.1), `ClassificationQueue` and `DatabaseClassificationQueue` with `SELECT ... FOR UPDATE SKIP LOCKED` (§5.2), and the `classify_worker` management command (§5.3). Runs on PostgreSQL.
+- [ ] ~~**T-15 Worker loop.**~~ **Replaced** by the AWS pipeline ([aws-pipeline/tasks.md](../aws-pipeline/tasks.md)); do not build.
+  Old scope, kept as a record: In the Django app, per design §5: the `Screenshot` fields (§5.1), `ClassificationQueue` and `DatabaseClassificationQueue` with `SELECT ... FOR UPDATE SKIP LOCKED` (§5.2), and the `classify_worker` management command (§5.3). Runs on PostgreSQL.
   Needs first: the Django app with its `Screenshot` model, from the main `specs/tasks.md`. This task cannot start before that exists.
   Done: tests on PostgreSQL, with a fake `classify()`, check that a pending screenshot becomes `done` with scores and `top`; that an `InvalidImageError` is retried and becomes `failed` after `MAX_ATTEMPTS`; that an unexpected error (for example, a missing image file) is also counted as a failed attempt and does not stop the worker; that `reset_stale()` turns `running` back into `pending`, but turns it into `failed` when it has already used `MAX_ATTEMPTS`; and that two claims at the same time never take the same screenshot. Covers spec §10 question 3.
-- [ ] **T-16 Integration guide.** README section with the database worker loop example (`ClassificationQueue`, `DatabaseClassificationQueue`, and the `classify_worker` command), the `Screenshot` fields it needs, RAM planning, CPU torch install, offline model download, and the warning not to call `classify()` inside a web view (design §5).
+- [ ] ~~**T-16 Integration guide.**~~ **Replaced** by the AWS pipeline ([aws-pipeline/tasks.md](../aws-pipeline/tasks.md)); do not build.
+  Old scope, kept as a record: README section with the database worker loop example (`ClassificationQueue`, `DatabaseClassificationQueue`, and the `classify_worker` command), the `Screenshot` fields it needs, RAM planning, CPU torch install, offline model download, and the warning not to call `classify()` inside a web view (design §5).
   Done: the co-worker follows it in a test Django project without asking questions. Covers AC-5.
 - [x] **T-17 Pin model revision.** Set `revision` to the tested HF commit hash in the default config.
   Done: the hash is in the config and noted in `eval/RESULTS.md`. Covers NFR-7.

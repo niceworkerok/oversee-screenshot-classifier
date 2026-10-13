@@ -8,7 +8,7 @@ so they do not mix with the classifier's `T-` tasks.
 
 ## Phase 0 — Decisions and docs
 
-- [ ] **A-01 Mark the old worker loop as replaced.** In the classifier docs, mark design §5
+- [x] **A-01 Mark the old worker loop as replaced.** In the classifier docs, mark design §5
   (database worker loop), spec §10 decision 3, and tasks T-15 and T-16 as replaced by this
   pipeline, with a link here. Move the README's Django guide to "replaced" as well.
   Done: no doc still tells anyone to build `classify_worker`.

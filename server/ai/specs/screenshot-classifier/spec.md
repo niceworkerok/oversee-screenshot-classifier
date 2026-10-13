@@ -137,6 +137,8 @@ Rules:
    database. No Celery and no task broker in the PoC. The loop sits behind a named interface so it can be
    swapped for Celery later. We build the loop in the Django app, and the database is PostgreSQL. See
    design.md section 5.
+   **Replaced:** the background worker is now an AWS Lambda fed by an S3 → SQS queue, described in
+   [aws-pipeline/spec.md](../aws-pipeline/spec.md). The database worker loop is not built.
 4. Do we need per-monitor or cropped-region scoring, or only the full screenshot?
    **Decided:** per monitor. The desktop agent already sends one screenshot per monitor, so each
    screenshot is classified on its own. The module needs no cropping or splitting.

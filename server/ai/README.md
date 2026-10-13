@@ -17,6 +17,12 @@ screenshots from T-02).
 
 ## Using it in Django
 
+> **Replaced.** Django no longer runs the classifier. Screenshots are classified on AWS by a
+> Lambda that posts the result back to Django, as described in
+> [specs/aws-pipeline/design.md](specs/aws-pipeline/design.md). Steps 4 and 5 below (the
+> `classify_worker` loop and planning its machine) are not built. Steps 1 to 3 still describe how
+> the package is installed and called, which the Lambda image follows.
+
 This section is the integration guide (task T-16). It follows
 [design §5](specs/screenshot-classifier/design.md#5-django-integration-for-the-co-worker). Read
 [Check against the main design](#check-against-the-main-design) before you start, because a few
@@ -111,7 +117,7 @@ torch_threads: 4         # set to the number of CPU cores
 export SCREEN_CLASSIFIER_CONFIG=/etc/oversee/classifier.yaml
 ```
 
-### 4. The worker loop
+### 4. The worker loop (replaced, do not build)
 
 The upload view saves the screenshot with `classify_status="pending"` and returns at once. A
 separate worker process, `python manage.py classify_worker`, picks up pending rows, classifies
@@ -243,7 +249,7 @@ How it behaves:
 - Run **one** worker. `reset_stale()` at start-up would also reset rows another live worker is
   working on.
 
-### 5. Plan the machine
+### 5. Plan the machine (replaced, do not build)
 
 | | Measured on a 6-core laptop, torch at 4 threads |
 |---|---|
