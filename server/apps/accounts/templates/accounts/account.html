@@ -133,10 +133,7 @@
     <section class="card">
       <h2>Role and timezone</h2>
       <p class="why">
-        An administrator manages accounts and may open the Django admin site, and never
-        sees anybody's screen. A supervisor does the monitoring: reads screenshots and
-        names the workstations. The timezone only changes how times are shown to this
-        person; what is stored stays UTC.
+        An administrator manages accounts; a supervisor does the monitoring.
       </p>
       <form method="post">
         {% csrf_token %}
@@ -157,11 +154,9 @@
       <h2>Access</h2>
       <p class="why">
         {% if subject.is_enabled %}
-          Turning this off stops them signing in. The account is kept rather than deleted,
-          because every screenshot they opened is logged against it and that record has to
-          keep naming somebody after they leave.
+          Stops them signing in. The account is kept, not deleted.
         {% else %}
-          This account cannot sign in. Everything it did is still on record.
+          This account cannot sign in.
         {% endif %}
       </p>
       <form method="post">
@@ -181,9 +176,7 @@
     <section class="card">
       <h2>Password</h2>
       <p class="why">
-        Sets a new one straight away; there is no email in this product to send a link to,
-        so pass it on yourself. Their existing sessions are left alone — to cut somebody
-        off now, use Access.
+        Sets a new one straight away. Pass it on yourself.
       </p>
       <form method="post">
         {% csrf_token %}
