@@ -108,14 +108,14 @@
     <div class="brand"><span class="aperture" aria-hidden="true"></span> Oversee</div>
 
     <h1>Get the Oversee agent</h1>
-    <p class="lede">Your workplace monitors company computers with this program.</p>
+    <p class="lede">This program lets your workplace see this computer's screen.</p>
 
     <section class="plainly">
       <h2>What it does</h2>
       <ul>
-        <li>Takes a picture of your screen on a schedule and sends it to this server.</li>
-        <li>Asks for your name once. Only a supervisor can change it afterwards.</li>
-        <li>Starts with Windows and keeps running; you cannot stop it yourself.</li>
+        <li>Takes a picture of your screen now and then and sends it to your workplace.</li>
+        <li>Asks your name once. Only a supervisor can change it later.</li>
+        <li>Starts with Windows and keeps running. You can't turn it off.</li>
       </ul>
     </section>
 
@@ -125,8 +125,11 @@
           Download the agent &middot; {{ agent.size_mb }} MB
         </a>
         <p class="how">
-          Unzip the program and its config file into one folder and run it. Choose Yes on the
-          Windows prompt; it installs itself.
+          Unzip both files into one folder and run Oversee.Agent.exe. Click Yes when Windows asks.
+        </p>
+        <p class="how">
+          If Windows shows a blue &ldquo;Windows protected your PC&rdquo; box, click
+          <b>More info</b>, then <b>Run anyway</b>.
         </p>
         <dl>
           <dt>Version</dt><dd>{{ agent.version }}</dd>
