@@ -1,10 +1,18 @@
 """Put a built agent where workstations can download it.
 
-Run after building the client:
+Run after building the client, baking in the address this server is reached at
+so the download needs no config file and a developer has nothing to edit:
 
     dotnet publish client/Oversee.Agent/Oversee.Agent.csproj -c Release \
+        -p:OverseeServerUrl=https://your-server \
         --artifacts-path build/agent -o build/agent/out
     python manage.py publish_agent --file build/agent/out/Oversee.Agent.exe --release-version 0.1.0
+
+OverseeServerUrl is the address developers' agents connect to — your public
+https URL, or your office LAN address like http://192.168.1.50:8000. It is
+compiled into the exe, so the download is one file with the server already
+inside it. Omit it only for a local build you will run with a config file
+beside it yourself.
 
 The single-file, self-contained settings live in Oversee.Agent.csproj, so the
 plain publish command above produces the one ~170 MB exe this ships. Do not
