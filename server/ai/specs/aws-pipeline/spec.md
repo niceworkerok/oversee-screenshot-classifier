@@ -8,11 +8,12 @@ Related: [design.md](design.md) · [tasks.md](tasks.md) ·
 ## 1. Summary
 
 When a screenshot is saved to an S3 bucket, AWS starts a Lambda function by itself. The Lambda
-reads the image, scores it with the `screen_classifier` package, and sends the result to the
-Django app.
+reads the image, scores it with the `screen_classifier` package, and puts the result in a
+results queue. The Django app, which runs in a private network, fetches results from that queue
+and saves them.
 
 ```
-screenshot saved in S3  ──►  Lambda runs screen_classifier  ──►  Django saves the scores
+screenshot saved in S3  ──►  Lambda runs screen_classifier  ──►  results queue  ◄──  Django fetches and saves
 ```
 
 The scores are the same JSON the package already returns:
@@ -29,11 +30,12 @@ classifier package itself does not change.
 
 ## 2. Goals
 
-- G1. Classify every new screenshot automatically, with no server process to keep running.
+- G1. Classify every new screenshot automatically, with no classification server to keep
+  running. The only process on the Django side is a small one that fetches results.
 - G2. Scale up and down by itself. When no screenshots arrive, nothing runs and nothing costs
   money except storage.
 - G3. Never lose a screenshot's classification because of a short failure (network, AWS
-  hiccup, a busy Django server). Keep retrying while the queue holds the message, and raise an
+  hiccup, Django stopped for a while). Keep retrying while the queue holds the message, and raise an
   alarm when messages are stuck. A failure that lasts longer than the queue's retention period
   loses that classification (there is no dead-letter queue).
 - G4. Keep screenshots inside our AWS account and our Django app. They are never sent anywhere
@@ -58,13 +60,15 @@ classifier package itself does not change.
 2. S3 sends an "object created" event to an SQS queue.
 3. The queue starts the Lambda function with the event.
 4. The Lambda reads the image from S3 into memory and calls `screen_classifier.classify()`.
-5. The Lambda sends the result to the Django app's classification endpoint over HTTPS.
-6. Django saves the scores on the matching image.
+5. The Lambda puts the result in the results queue.
+6. Django fetches the result from the results queue, saves the scores on the matching image,
+   and then deletes the message. Django only makes outgoing connections to AWS; nothing in AWS
+   connects to Django.
 7. If something fails for a short-lived reason, the message goes back to the queue and is tried
    again later. It keeps being retried until the queue's retention period ends, then SQS
    deletes it. An alarm fires when a message has been waiting too long.
 8. If the image itself is bad (broken, empty, too large) or no longer exists in S3, retrying
-   cannot help. The Lambda tells Django the image failed and does not retry.
+   cannot help. The Lambda puts a `failed` result in the results queue and does not retry.
 
 ## 5. Input
 
@@ -75,10 +79,9 @@ An S3 "object created" event, delivered through SQS. It names the bucket and the
 - Image formats and limits are the classifier's: PNG, JPEG, WEBP, BMP; at most 50 megapixels.
 - Objects larger than 50 MB are refused before download, as a bad image.
 
-## 6. Output: the callback to Django
+## 6. Output: the result message
 
-The Lambda sends one `POST` request per image to the Django endpoint
-`/internal/classifications` (exact path decided with the main project).
+The Lambda puts one message per image in the results queue. The message body is JSON.
 
 Success:
 
@@ -106,8 +109,11 @@ Bad image:
 Rules:
 
 - `scores` and `top` follow the classifier spec §6 exactly.
-- Sending the same callback twice must be safe. Django saves it as an update, not a second row.
-- The request carries a secret token. Django refuses requests without it.
+- The same result can arrive twice (SQS delivers at least once, and S3 events can repeat).
+  Django saves it as an update matched by `bucket` + `key`, not a second row.
+- Django deletes a message only after the result is saved. If saving fails, the message comes
+  back after the queue's visibility timeout and is tried again.
+- Results wait in the queue for up to 14 days (the SQS maximum) while Django is not fetching.
 
 ## 7. Functional requirements
 
@@ -115,46 +121,53 @@ Rules:
   starting it.
 - **FR-A2 Classify.** The Lambda reads the image into memory and scores it with
   `screen_classifier.classify()`. The result format is unchanged.
-- **FR-A3 Report.** The result is sent to Django in the format of §6, over HTTPS, with the
-  secret token.
+- **FR-A3 Report.** The result is put in the results queue in the format of §6. Django fetches
+  it from there; AWS never connects to Django.
 - **FR-A4 Bad images.** A bad image (classifier `InvalidImageError`, or over 50 MB) or a missing
   object (S3 `NoSuchKey`, for example deleted by retention before it was classified) is reported
-  to Django as `failed` and is not retried.
-- **FR-A5 Retries.** Any other failure (other S3 errors, network, Django error, timeout) is retried
-  until the queue's retention period ends (4 days). After that, SQS deletes the message and that
-  image is not classified. There is no dead-letter queue. An alarm is raised when the oldest
+  as a `failed` result and is not retried.
+- **FR-A5 Retries.** Any other failure (other S3 errors, network, a failed send to the results
+  queue, timeout) is retried until the queue's retention period ends (4 days). After that, SQS
+  deletes the message and that image is not classified. There is no dead-letter queue. An alarm is raised when the oldest
   message in the queue has waited longer than a set time, so a lasting failure is noticed before
-  messages expire.
+  messages expire. The results queue has the same kind of alarm, so a stopped Django fetcher is
+  noticed too.
 - **FR-A6 Duplicates.** S3 can deliver the same event more than once. A duplicate gives the same
   result and does no harm.
 - **FR-A7 Ignore other objects.** Thumbnails, previews, and non-image files never start a
   classification, and the Lambda never writes to the bucket, so it cannot trigger itself.
 - **FR-A8 Concurrency cap.** The number of Lambda copies running at the same time has a
-  configurable maximum (default 5), so a burst of uploads cannot overload Django or the bill.
+  configurable maximum (default 5), so a burst of uploads cannot run up the bill.
 - **FR-A9 Offline model.** The model is inside the Lambda's container image. The Lambda never
   downloads it from Hugging Face.
-- **FR-A10 Settings.** Prefix, callback URL, secret name, concurrency cap, memory, and the
+- **FR-A10 Settings.** Prefix, results queue URL, concurrency cap, memory, and the
   classifier config are set in the Lambda's configuration and its trigger, not in code.
-- **FR-A11 Guided setup.** The bucket notification, queue, Lambda, permissions, secret, and
-  alarm are created in the AWS Console by following [console-setup.md](console-setup.md), which
-  gives every value to enter and how to remove each piece. The container image is built and
+- **FR-A11 Guided setup.** The bucket notification, both queues, Lambda, permissions, Django's
+  access key, and the alarms are created in the AWS Console by following
+  [console-setup.md](console-setup.md), which gives every value to enter and how to remove each
+  piece. The container image is built and
   checked by AWS CodeBuild from a build file in this repository, not on the developer's machine.
+- **FR-A12 Django fetches results.** Django reads the results queue with its own AWS access
+  key, which may only receive and delete messages on that one queue. It saves each result as in
+  §6 and deletes the message after saving. The fetcher is built in the main project.
 
 ## 8. Non-functional requirements
 
 - **NFR-A1 Speed (warm).** With the Lambda already warm, a screenshot has its scores in Django
-  within 30 s of being saved in S3, for 95% of screenshots.
+  within 30 s of being saved in S3, for 95% of screenshots, while Django's fetcher is running.
 - **NFR-A2 Speed (cold start).** A cold start (first run, or after a quiet period) may add up to
   60 s. Classification is background work, so no "always warm" setting is used in the PoC.
 - **NFR-A3 Memory.** The Lambda's memory setting is enough for the model's loading peak (about
   2.2 GB, see the classifier's `eval/RESULTS.md`) with room to spare.
 - **NFR-A4 Privacy.** Images are read into memory only. They are never written to `/tmp`, never
-  logged, and never sent anywhere except the classifier and, as scores, to Django.
-- **NFR-A5 Logs.** Logs never contain an object key, image path, token, or secret (main spec
+  logged, and never sent anywhere except the classifier. Only the scores and the key leave the
+  Lambda, through the encrypted results queue to Django.
+- **NFR-A5 Logs.** Logs never contain an object key, image path, access key, or secret (main spec
   NFR-8). They may contain the SQS message id, the S3 ETag, the status, and timings.
 - **NFR-A6 Security.** Least privilege: the Lambda can only read objects under the originals
-  prefix, read its own secret, and use its own queue. The bucket and queue are encrypted. The
-  callback uses HTTPS only.
+  prefix, use its input queue, and send to the results queue. Django's access key can only
+  receive and delete messages on the results queue. The bucket and both queues are encrypted, and
+  all AWS calls use HTTPS.
 - **NFR-A7 Same results as local.** The Lambda uses the pinned model revision, so it gives the
   same scores as running the package on a laptop, within rounding.
 - **NFR-A8 Cost visibility.** The monthly cost for the PoC load (20 devices × 2 displays, one
@@ -166,10 +179,13 @@ Rules:
 ## 9. Acceptance criteria
 
 - **AC-A1** In a development AWS account, uploading one image of each category to the bucket
-  produces a correct callback for each, checked with a test endpoint.
-- **AC-A2** Uploading a broken image produces one `failed` callback and no retries.
-- **AC-A3** With the callback endpoint turned off, a message is retried and stays in the queue,
-  and the waiting-too-long alarm fires once its threshold passes.
+  puts a correct result message for each in the results queue, checked by polling the queue in
+  the Console.
+- **AC-A2** Uploading a broken image produces one `failed` result and no retries.
+- **AC-A3** With the Lambda unable to send to the results queue (its send permission removed),
+  a message is retried and stays in the input queue, and the input queue's alarm fires once its
+  threshold passes. With nothing fetching results, they stay in the results queue and its alarm
+  fires.
 - **AC-A4** Sending the same S3 event twice produces the same result both times.
 - **AC-A5** Uploading a thumbnail, a preview, or a `.txt` file starts no classification.
 - **AC-A6** 100 uploads at once are all classified, with no more than the concurrency cap running
@@ -185,8 +201,10 @@ Rules:
    **Proposed:** Django writes to S3 through `BlobStore`, as planned. Agents do not upload to S3
    directly. This pipeline works the same either way, because it only listens to the bucket.
    If agents should upload directly, that is a change to the main spec and design.
-2. **How do results reach Django?** **Proposed:** an HTTPS callback to a Django endpoint (§6).
-   Other options are in design §2.
+2. **How do results reach Django?** **Decided (2026-10-13):** through a results queue that
+   Django fetches from (§6). Django runs in a private network that allows outgoing HTTPS but
+   accepts no connections from outside, so the Lambda cannot call a Django endpoint. The other
+   options are in design §2.2.
 3. **Where is the result stored?** **Proposed:** on `ImageAsset` (the stored image), not on each
    `Screenshot`. Identical frames share one `ImageAsset`, so each image is classified only once.
    This is for the main project to decide.

@@ -12,8 +12,8 @@ so they do not mix with the classifier's `T-` tasks.
   (database worker loop), spec §10 decision 3, and tasks T-15 and T-16 as replaced by this
   pipeline, with a link here. Move the README's Django guide to "replaced" as well.
   Done: no doc still tells anyone to build `classify_worker`.
-- [ ] **A-02 Confirm the decisions in spec §10.** Who writes to S3, the callback, where the
-  result is stored, and the region. Write the answers into spec §10.
+- [ ] **A-02 Confirm the decisions in spec §10.** Who writes to S3, how results reach Django
+  (decided 2026-10-13: a results queue), where the result is stored, and the region. Write the answers into spec §10.
   Done: each decision says "Decided" with the answer. Needs the main project's owner.
 - [ ] **A-03 AWS account setup.** (P) A dev AWS account (or section of one) and a budget alarm,
   set up in the Console ([console-setup.md](console-setup.md) §1). No tools are installed on
@@ -34,14 +34,15 @@ so they do not mix with the classifier's `T-` tasks.
   download (from the object size), never writing to `/tmp`.
   Done: tests with a fake S3 for a normal object, a too-large object, and a missing object.
   Covers FR-A2, FR-A4, NFR-A4.
-- [ ] **A-07 Callback client.** `POST` with the bearer token from Secrets Manager (read once per
+- [ ] ~~**A-07 Callback client.**~~ **Replaced** by A-19 (results queue), because Django is in a
+  private network that AWS cannot reach. Old scope, kept as a record: `POST` with the bearer token from Secrets Manager (read once per
   copy), 10 s timeout, and the status rules in design §4.
   Done: tests with a fake HTTP server for `2xx`, `4xx`, `429`, `5xx`, timeout, and the header.
   Covers FR-A3.
 - [ ] **A-08 Handler and error routing.** Bad image → `failed` callback, no retry; any other
   error → `batchItemFailures`; logs without keys or tokens.
   Done: tests with `FakeBackend` for each path, plus a test that no log line contains the key
-  or the token. Covers FR-A4, FR-A5, FR-A6, NFR-A5.
+  or the token. Covers FR-A4, FR-A5, FR-A6, NFR-A5. (A-19 switches its callbacks to results.)
 
 ## Phase 2 — The container image
 
@@ -66,10 +67,33 @@ so they do not mix with the classifier's `T-` tasks.
   nothing about the image building, the model being inside it, or Lambda's read-only
   filesystem. Covers NFR-A7, part of FR-A9.
 
+## Phase 2b — Results through a queue
+
+Added 2026-10-13: Django runs in a private network, so the Lambda cannot call it. Results go to
+a second SQS queue that Django fetches from (spec §6, design §2.2 and §4).
+
+- [ ] **A-19 Results sender.** Replace `aws/callback.py` with `aws/results.py`, which sends the
+  spec §6 JSON to `RESULTS_QUEUE_URL` with boto3. Update the handler, the Dockerfile's `COPY`
+  line, `container_check.py`, and the A-10a offline test to use it, and remove the token and
+  Secrets Manager code.
+  Done: tests with a fake SQS client for a `done` result, a `failed` result, and a failed send
+  (which ends in `batchItemFailures`); the log test checks that no line contains the key; the
+  offline test checks the sent message's scores equal `classify()` on the same bytes.
+  Covers FR-A3, FR-A4, FR-A5, FR-A10, NFR-A5.
+- [ ] **A-20 Console guide for the results queue.** Update [console-setup.md](console-setup.md):
+  remove the secret (§5) and the recorder Lambda (§8); add the results queue (14-day retention,
+  60 s visibility timeout, 20 s receive wait, SSE), Django's IAM user with its access key and
+  receive-and-delete policy, `sqs:SendMessage` in the classifier role, `RESULTS_QUEUE_URL` on
+  the Lambda, a second stuck-message alarm, polling the results queue in the first test, and the
+  removal steps.
+  Done: the guide matches design §4–6, and no section mentions the callback, the token, or the
+  recorder. Covers FR-A11, FR-A12, NFR-A6.
+
 ## Phase 3 — Deploy to the dev account
 
-- [ ] **A-11 Console setup.** Follow [console-setup.md](console-setup.md) §4–12: bucket,
-  secret, queue (no DLQ) and its policy for S3, IAM role per design §5, recorder Lambda,
+- [ ] **A-11 Console setup.** Follow [console-setup.md](console-setup.md) §4–12 (after A-20):
+  bucket, input queue (no DLQ) and its policy for S3, results queue, IAM role and Django's IAM
+  user per design §5,
   classifier Lambda (container image, 4096 MB, 60 s) and its SQS trigger (batch 1, max
   concurrency 5, partial failures), bucket notification on the originals prefix, alarm on the
   age of the oldest message.
@@ -90,11 +114,12 @@ so they do not mix with the classifier's `T-` tasks.
   Record time per image and cost per 1,000 images, and pick the setting.
   Done: table in `eval/RESULTS.md`; memory setting updated in the guide and the Lambda; design §8 updated
   with measured cost. Covers NFR-A1, NFR-A3, NFR-A8.
-- [ ] **A-15 Django endpoint.** (main project) `/internal/classifications` checks the token,
-  matches the image by bucket + key, and saves the result as an update. Its schema is in the
-  main OpenAPI file.
-  Done: tested in the main project; AC-A1 passes against the real endpoint instead of the test
-  endpoint. Needs A-02 first.
+- [ ] **A-15 Django fetcher.** (main project) A long-running process that receives from the
+  results queue with Django's access key, saves each result as an update matched by bucket +
+  key, and deletes the message only after saving (design §4.1).
+  Done: tested in the main project with a fake queue (save then delete, a failed save is not
+  deleted, a duplicate is saved once); AC-A1 passes with the real fetcher instead of polling in
+  the Console. Needs A-02 first. Covers FR-A12.
 
 ## Later / only if needed
 

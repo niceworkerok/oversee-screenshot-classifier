@@ -6,6 +6,12 @@ This guide sets up the whole pipeline by clicking through the AWS Console. Nothi
 on your computer. It is the record of how the pipeline is set up (design §6): if you change a
 setting in the Console, change it here first.
 
+> **Partly out of date (2026-10-13).** Results now go to a results queue that Django fetches
+> from, not to a callback (design §2.2). Sections 0 to 4 and 6 are unaffected. Sections 5
+> (secret), 7 (role), 8 (recorder), 9 (Lambda settings), 10 (its check), 11 (alarm), 12 (first
+> test), and 13 (removal) still describe the callback and are rewritten in task A-20. Stop after
+> §4 until then.
+
 Do the sections in order. Each one ends with a **Check**. Send a screenshot of the check before
 moving on, so mistakes are caught early rather than at the end.
 
