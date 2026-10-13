@@ -24,7 +24,9 @@ phases:
       - TAG="${CODEBUILD_RESOLVED_SOURCE_VERSION:0:7}"
       - TAG="${TAG:-build-$CODEBUILD_BUILD_NUMBER}"
       - IMAGE="$ECR_REPOSITORY_URI:$TAG"
-      - echo "image tag: $TAG"
+      # A block, because an unquoted ": " would make YAML read the line as a key.
+      - |
+        echo "image tag: $TAG"
       - aws ecr get-login-password | docker login --username AWS --password-stdin "${ECR_REPOSITORY_URI%%/*}"
 
   build:
