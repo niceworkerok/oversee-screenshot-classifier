@@ -439,6 +439,35 @@
     }
     .viewer-close:hover { border-color: var(--cyan); color: var(--cyan); box-shadow: var(--glow); }
 
+    /* Deleting: magenta, because it is the one destructive, unrecoverable
+       control on the page. */
+    .v-del { margin: 0; display: inline-flex; }
+    .viewer-del {
+      height: 38px;
+      padding: 0 14px;
+      border: 1px solid rgba(255, 79, 178, .5);
+      border-radius: 7px;
+      background: var(--panel);
+      color: var(--magenta);
+      font: inherit;
+      font-size: 14px;
+      cursor: pointer;
+    }
+    .viewer-del:hover { background: rgba(255, 79, 178, .12); box-shadow: 0 0 14px rgba(255, 79, 178, .35); }
+    .day-del { margin: 14px 0 0; }
+
+    .note {
+      max-width: 640px;
+      margin: 0 0 20px;
+      padding: 11px 14px;
+      border-radius: 9px;
+      border: 1px solid var(--edge);
+      background: var(--panel);
+      font-size: 14px;
+    }
+    .note.ok { border-color: rgba(53, 230, 255, .45); box-shadow: var(--glow); }
+    .note.bad { border-color: rgba(255, 79, 178, .5); }
+
     /* The stage. Clicking it closes, so the cursor says so — the old page
        loaded the raw image file and the browser's own viewer offered a
        zoom-in magnifier that did the opposite of what clicking appeared to
@@ -548,6 +577,10 @@
 {% endblock %}
 
 {% block content %}
+  {% for message in messages %}
+    <div class="note {% if message.tags == 'error' %}bad{% else %}ok{% endif %}">{{ message }}</div>
+  {% endfor %}
+
   <section class="day" id="day-card">
     <div class="figures">
       <div>
@@ -593,6 +626,20 @@
       <span><i class="suppressed"></i>A rule held the picture back</span>
       <span><i></i>Nothing recorded</span>
     </div>
+
+    {% comment %}
+      Deleting a whole day is offered only while looking at one fixed day, not
+      the live window, so it can mean one calendar day exactly (FR-R8).
+    {% endcomment %}
+    {% if not live and sheet.captures %}
+      <form class="day-del" method="post" action="{% url 'review:delete-day' %}"
+            onsubmit="return confirm('Delete every screenshot from this day? This cannot be undone.');">
+        {% csrf_token %}
+        <input type="hidden" name="device" value="{{ sheet.device.id }}">
+        <input type="hidden" name="day" value="{{ day_value }}">
+        <button class="btn small undo" type="submit">Delete this day</button>
+      </form>
+    {% endif %}
   </section>
 
   <div id="sheet-body">
@@ -616,6 +663,7 @@
               {% if frame.screenshot %}
                 <a class="plate shot"
                    href="{% url 'review:screenshot' frame.screenshot.id 'full' %}"
+                   data-id="{{ frame.screenshot.id }}"
                    data-at="{{ frame.label }}"
                    data-what="{% if frame.category %}{{ frame.category_name }}{% else %}Uncategorised{% endif %}"
                    data-colour="{{ frame.category_colour }}"
@@ -670,6 +718,13 @@
         <span class="viewer-what"><i id="v-dot"></i><span id="v-what"></span></span>
         <span class="viewer-app" id="v-app"></span>
         <span class="viewer-count" id="v-count"></span>
+        <form class="v-del" method="post" action="{% url 'review:delete-capture' %}"
+              onsubmit="return confirm('Delete this screenshot? This cannot be undone.');">
+          {% csrf_token %}
+          <input type="hidden" name="screenshot" id="v-del-id">
+          <input type="hidden" name="day" value="{{ day_value }}">
+          <button class="viewer-del" type="submit">Delete</button>
+        </form>
         <button class="viewer-close" id="v-close" type="button" aria-label="Close">&times;</button>
       </div>
       <div class="viewer-stage" id="v-stage">
@@ -724,6 +779,10 @@
           app.textContent = link.dataset.app || "";
           count.textContent = (index + 1) + " of " + shots.length;
           showing = link.getAttribute("href");
+
+          // So the Delete button removes the picture currently on screen.
+          var del = document.getElementById("v-del-id");
+          if (del) { del.value = link.dataset.id || ""; }
 
           back.disabled = index === 0;
           on.disabled = index === shots.length - 1;

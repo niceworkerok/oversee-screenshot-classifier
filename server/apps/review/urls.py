@@ -25,6 +25,10 @@ urlpatterns = [
     # that nothing changed.
     path("days/", views.day_counts, name="day-counts"),
     path("pulse/", views.pulse, name="pulse"),
+    # Deleting a capture, or a whole day of them. POST only, scoped, and
+    # audited before the pictures go (FR-R8, constitution P2).
+    path("delete/", views.delete_capture, name="delete-capture"),
+    path("delete-day/", views.delete_day, name="delete-day"),
     # The only route to a screenshot's bytes. MEDIA_ROOT is not served, so
     # there is no second way in that skips the access log.
     path(

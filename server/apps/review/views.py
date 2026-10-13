@@ -19,12 +19,15 @@ from django.contrib import messages
 from django.core.exceptions import ValidationError
 from django.http import FileResponse, Http404, HttpRequest, HttpResponse, JsonResponse
 from django.shortcuts import redirect, render
+from django.urls import reverse
 from django.utils import timezone
+from django.views.decorators.http import require_POST
 
 from apps.accounts.permissions import supervisor_only
 from apps.accounts.services import profile_of
 from apps.audit.models import AccessLog, AuditEvent, ImageVariant
 from apps.captures.models import Screenshot
+from apps.captures.services import delete_screenshots
 from apps.common.blobstore import get_blob_store
 from apps.devices.models import (
     MAX_CAPTURE_INTERVAL_SECONDS,
@@ -86,9 +89,7 @@ def screenshots(request: HttpRequest) -> HttpResponse:
         next_query = ""
     else:
         live = False
-        since = timezone.make_aware(
-            datetime.combine(day, time.min), timezone.get_current_timezone()
-        )
+        since = _day_start(day)
         view_day = day
         day_value = day.isoformat()
         focus_date = day
@@ -159,6 +160,16 @@ def _live_since() -> datetime:
     now = timezone.localtime()
     floor = now.replace(minute=0, second=0, microsecond=0)
     return floor - timedelta(hours=23)
+
+
+def _day_start(day: date) -> datetime:
+    """Midnight of a calendar day, in the organization's timezone.
+
+    One spelling, because the screenshots sheet, the pulse count and the day
+    delete must all bound a day the same way — a divergence would delete or
+    count a different set of frames than the day the supervisor is looking at.
+    """
+    return timezone.make_aware(datetime.combine(day, time.min), timezone.get_current_timezone())
 
 
 def _clock_ticks(sheet: Any, since: datetime) -> list[str]:
@@ -248,12 +259,7 @@ def pulse(request: HttpRequest) -> JsonResponse:
     # Must match the view's own windowing, or the count the page compares
     # against would be measured over a different stretch of time than the
     # frames it is deciding whether to refresh.
-    if day is None or day >= today:
-        since = _live_since()
-    else:
-        since = timezone.make_aware(
-            datetime.combine(day, time.min), timezone.get_current_timezone()
-        )
+    since = _live_since() if (day is None or day >= today) else _day_start(day)
 
     captures = Screenshot.objects.filter(
         device=device, captured_at__gte=since, captured_at__lt=since + timedelta(days=1)
@@ -328,6 +334,79 @@ def screenshot_image(request: HttpRequest, screenshot_id: str, variant: str) -> 
         store.open(screenshot.asset.sha256, stored_variant),
         content_type="image/webp",
     )
+
+
+@supervisor_only
+@require_POST
+def delete_capture(request: HttpRequest) -> HttpResponse:
+    """Delete one screenshot (FR-R8).
+
+    The audit row is written before the picture is removed, so the fact that a
+    supervisor deleted it outlives the deletion (constitution P2). Scoped like
+    every read: a screenshot outside this supervisor's organization is a 404,
+    never a deletion.
+    """
+    screenshot = (
+        Screenshot.objects.filter(pk=request.POST.get("screenshot", ""))
+        .filter(device__in=_visible_devices(request))
+        .select_related("device")
+        .first()
+    )
+    if screenshot is None:
+        raise Http404("No such screenshot.")
+
+    AuditEvent.objects.record(
+        "capture.deleted",
+        target=screenshot.device,
+        detail={
+            "screenshot": str(screenshot.pk),
+            "captured_at": screenshot.captured_at.isoformat(),
+            "by": "supervisor",
+        },
+    )
+    delete_screenshots(Screenshot.objects.filter(pk=screenshot.pk))
+    messages.success(request, "Screenshot deleted.")
+    return _back_to_sheet(screenshot.device, _parse_day(request.POST.get("day")))
+
+
+@supervisor_only
+@require_POST
+def delete_day(request: HttpRequest) -> HttpResponse:
+    """Delete every screenshot for one person on one calendar day (FR-R8)."""
+    profile = profile_of(request.user)
+    device = _device_in(request.POST.get("device", ""), profile) if profile else None
+    day = _parse_day(request.POST.get("day"))
+    if device is None or day is None:
+        raise Http404("No such day for this person.")
+
+    since = _day_start(day)
+    captures = Screenshot.objects.filter(
+        device=device, captured_at__gte=since, captured_at__lt=since + timedelta(days=1)
+    )
+    count = captures.count()
+    if count:
+        AuditEvent.objects.record(
+            "capture.day_deleted",
+            target=device,
+            detail={"day": day.isoformat(), "count": count, "by": "supervisor"},
+        )
+        delete_screenshots(captures)
+        plural = "" if count == 1 else "s"
+        messages.success(request, f"Deleted {count} screenshot{plural} from {day.isoformat()}.")
+    else:
+        messages.info(request, f"Nothing to delete on {day.isoformat()}.")
+
+    return _back_to_sheet(device, day)
+
+
+def _back_to_sheet(device: Device, day: date | None) -> HttpResponse:
+    """Redirect to the sheet we acted on, keeping the person and the day.
+
+    Built from the same query helpers the template's links use, so the way a
+    sheet is addressed lives in one place.
+    """
+    query = _query(device, day) if day else _live_query(device)
+    return redirect(f"{reverse('review:screenshots')}?{query}")
 
 
 def _parse_day(day: str | None) -> date | None:

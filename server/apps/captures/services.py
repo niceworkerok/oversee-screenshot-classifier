@@ -25,7 +25,7 @@ from typing import Any
 
 import structlog
 from django.db import transaction
-from django.db.models import F
+from django.db.models import Count, F
 from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
 
@@ -304,6 +304,67 @@ def store_capture(
         sha256=digest,
     )
     return screenshot, True
+
+
+def delete_screenshots(screenshots: Any) -> int:
+    """Hard-delete a set of screenshots, and everything left pointing at nothing.
+
+    Takes a queryset, so deleting one capture and deleting a whole day are the
+    same code. For each screenshot it removes the row; an image asset no other
+    screenshot references then has its file and row removed too, and a capture
+    group whose last picture is gone is removed so it does not linger as a
+    "nothing recorded" frame.
+
+    The database rows are deleted first and the image files only after the
+    transaction commits, so a crash leaves a recoverable orphan file rather than
+    a row pointing at a file that is gone (specs/spec.md NFR-6). The caller
+    records the deletion in the audit log first, so the fact that it happened
+    outlives the pictures (constitution P2).
+    """
+    rows = list(screenshots.values_list("asset_id", "group_id"))
+    if not rows:
+        return 0
+
+    asset_ids = {asset_id for asset_id, _ in rows}
+    group_ids = {group_id for _, group_id in rows}
+    orphaned: list[str] = []
+
+    with transaction.atomic():
+        screenshots.delete()
+
+        # One query for every surviving asset's remaining count. An asset in
+        # asset_ids but absent from this result has nothing pointing at it now.
+        survivors = dict(
+            Screenshot.objects.filter(asset_id__in=asset_ids)
+            .values("asset_id")
+            .annotate(remaining=Count("pk"))
+            .values_list("asset_id", "remaining")
+        )
+        orphaned = [digest for digest in asset_ids if digest not in survivors]
+        # Safe now: PROTECT only forbids deleting an asset a screenshot still
+        # points at, and after the delete above none of these does.
+        ImageAsset.objects.filter(pk__in=orphaned).delete()
+        for digest, remaining in survivors.items():
+            # Keep the counter honest, since retention reads it. Rare: two
+            # screenshots sharing a digest is the exception.
+            ImageAsset.objects.filter(pk=digest).update(reference_count=remaining)
+
+        # Groups still holding a screenshot stay; the rest, if they held an
+        # image (suppressed=""), are removed so an emptied moment does not
+        # render as a "nothing recorded" frame.
+        kept = set(
+            Screenshot.objects.filter(group_id__in=group_ids)
+            .values_list("group_id", flat=True)
+            .distinct()
+        )
+        empty = [group_id for group_id in group_ids if group_id not in kept]
+        CaptureGroup.objects.filter(pk__in=empty, suppressed="").delete()
+
+    store = get_blob_store()
+    for digest in orphaned:
+        store.delete_all_variants(digest)
+
+    return len(rows)
 
 
 def record_suppressed_capture(
