@@ -621,9 +621,9 @@
                    data-colour="{{ frame.category_colour }}"
                    data-app="{{ frame.process }}">
                   <img src="{% url 'review:screenshot' frame.screenshot.id 'thumb' %}"
-                       alt="Screen at {{ frame.label }}" loading="lazy">
+                       alt="{{ frame.screen_label|default:'Screen' }} at {{ frame.label }}" loading="lazy">
                   {% if frame.screens > 1 %}
-                    <span class="screens">{{ frame.screens }} screens</span>
+                    <span class="screens">{{ frame.screen_label }}</span>
                   {% endif %}
                 </a>
               {% elif frame.suppressed %}
@@ -638,7 +638,7 @@
 
               <div class="edge">
                 <span class="time">{{ frame.label }}</span>
-                {% if frame.screens > 1 %}<span class="mins">{{ frame.screens }} screens</span>{% endif %}
+                {% if frame.screens > 1 %}<span class="mins">{{ frame.screen_label }}</span>{% endif %}
               </div>
 
               {% comment %}

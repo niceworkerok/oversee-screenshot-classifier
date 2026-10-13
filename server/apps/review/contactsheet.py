@@ -41,12 +41,19 @@ from apps.devices.models import Device
 
 @dataclass
 class Frame:
-    """One capture moment."""
+    """One display's picture at one capture moment.
+
+    One frame per display, not per moment: a two-monitor machine produces two
+    frames at the same time, so a supervisor sees both screens rather than only
+    the first. They share a timestamp and a category, and differ by which
+    display they are.
+    """
 
     at: datetime
     screenshot: Screenshot | None = None
-    # Monitors attached at that moment. The frame shows one of them.
+    # How many monitors were attached at that moment, and which one this is.
     screens: int = 1
+    display_index: int = 0
     # Why there is no picture, when something is the reason rather than
     # absence: a privacy rule, or a screen the agent could not photograph.
     suppressed: str = ""
@@ -57,6 +64,11 @@ class Frame:
     @property
     def label(self) -> str:
         return timezone.localtime(self.at).strftime("%H:%M")
+
+    @property
+    def screen_label(self) -> str:
+        """Which monitor this is, shown only when there is more than one."""
+        return f"Screen {self.display_index + 1}" if self.screens > 1 else ""
 
     @property
     def category_name(self) -> str:
@@ -200,25 +212,45 @@ def sheet_for(device: Device, *, since: datetime) -> Sheet:
     suppressed = 0
 
     for group in groups:
-        shots = list(group.screenshots.all())
+        # Ordered by display so "Screen 1" is the primary and the numbering is
+        # stable from one capture to the next.
+        shots = sorted(group.screenshots.all(), key=lambda shot: shot.display_index)
         category, rule = categorise_window(group.foreground_process, group.foreground_title, rules)
-
-        held = group.get_suppressed_display() if group.suppressed else ""
-        frame = Frame(
-            at=group.captured_at,
-            screenshot=shots[0] if shots else None,
-            screens=group.display_count or 1,
-            suppressed="" if shots else held,
-            process=group.foreground_process,
-            category=category if shots else None,
-            rule=rule if shots else None,
-        )
-        hours[_hour_of(group.captured_at, since)].frames.append(frame)
+        index = _hour_of(group.captured_at, since)
+        screens = group.display_count or len(shots) or 1
 
         if shots:
+            # One frame per display, so both monitors of a two-screen machine
+            # are shown rather than only the first (which was the bug).
+            for shot in shots:
+                hours[index].frames.append(
+                    Frame(
+                        at=group.captured_at,
+                        screenshot=shot,
+                        screens=screens,
+                        display_index=shot.display_index,
+                        process=group.foreground_process,
+                        category=category,
+                        rule=rule,
+                    )
+                )
             captured += len(shots)
-        elif group.suppressed:
-            suppressed += 1
+        else:
+            # No picture: a privacy rule held it back, or the agent could not
+            # photograph the screen. Still drawn, as one frame, so the gap is
+            # explained rather than silent (constitution P3).
+            held = group.get_suppressed_display() if group.suppressed else ""
+            hours[index].frames.append(
+                Frame(
+                    at=group.captured_at,
+                    screenshot=None,
+                    screens=screens,
+                    suppressed=held,
+                    process=group.foreground_process,
+                )
+            )
+            if group.suppressed:
+                suppressed += 1
 
     for interval in ActivityInterval.objects.filter(
         device=device, started_at__lt=until, ended_at__gt=since
