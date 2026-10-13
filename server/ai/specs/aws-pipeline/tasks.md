@@ -15,9 +15,10 @@ so they do not mix with the classifier's `T-` tasks.
 - [ ] **A-02 Confirm the decisions in spec §10.** Who writes to S3, the callback, where the
   result is stored, and the region. Write the answers into spec §10.
   Done: each decision says "Decided" with the answer. Needs the main project's owner.
-- [ ] **A-03 AWS account setup.** (P) A dev AWS account (or section of one), the AWS CLI, SAM
-  CLI, and Docker on the developer machine, and a budget alarm on the account.
-  Done: `sam --version` and `docker info` work; the budget alarm exists.
+- [ ] **A-03 AWS account setup.** (P) A dev AWS account (or section of one) and a budget alarm,
+  set up in the Console ([console-setup.md](console-setup.md) §1). No tools are installed on
+  the developer machine.
+  Done: the budget exists with its alert email address.
 
 ## Phase 1 — The handler code (no AWS needed)
 
@@ -44,12 +45,16 @@ so they do not mix with the classifier's `T-` tasks.
 
 ## Phase 2 — The container image
 
-- [ ] **A-09 Dockerfile.** Lambda Python 3.12 base image, CPU-only torch, the package, the
-  pinned model baked into `/opt/hf`, `HF_HUB_OFFLINE=1`.
-  Done: `docker build` works; the image size is noted. Covers FR-A9.
-- [ ] **A-10 Local container test.** Run the image with the Runtime Interface Emulator and send
-  a saved SQS event that points to a local test file (or a fake S3).
-  Done: the handler returns a correct result inside the container with the network turned off.
+- [ ] **A-09 Dockerfile and CodeBuild build.** Lambda Python 3.12 base image, CPU-only torch,
+  the package, the pinned model baked into `/opt/hf`, `HF_HUB_OFFLINE=1` (Dockerfile written
+  in `2fd18ee`). `aws/buildspec.yml` builds it in CodeBuild and pushes it to ECR;
+  [console-setup.md](console-setup.md) §2–3 creates the repository and the project.
+  Done: a CodeBuild build passes, the image is in ECR, and the image size from the build log is
+  noted. Covers FR-A9, FR-A11.
+- [ ] **A-10 Container check.** `aws/container_check.py`, run by the buildspec inside the built
+  image with the network off and a read-only filesystem: loads the model at import, classifies
+  a drawn image through `process()` with a fake S3, and calls `handler()` with an empty batch.
+  Done: the CodeBuild log shows the check passing, and a failing check stops the push.
   Covers FR-A9, NFR-A7.
 - [ ] **A-10a Offline end-to-end test without the container.** A slow test runs the handler
   module with the real model and the network blocked: importing it with
@@ -63,25 +68,27 @@ so they do not mix with the classifier's `T-` tasks.
 
 ## Phase 3 — Deploy to the dev account
 
-- [ ] **A-11 SAM template.** Queue (no DLQ), queue policy for S3, bucket notification with
-  prefix and suffix filters, Lambda (container image, 4096 MB, 60 s), event source mapping
-  (batch 1, max concurrency 5, partial failures), secret, IAM role per design §5, alarm on the
+- [ ] **A-11 Console setup.** Follow [console-setup.md](console-setup.md) §4–12: bucket,
+  secret, queue (no DLQ) and its policy for S3, IAM role per design §5, recorder Lambda,
+  classifier Lambda (container image, 4096 MB, 60 s) and its SQS trigger (batch 1, max
+  concurrency 5, partial failures), bucket notification on the originals prefix, alarm on the
   age of the oldest message.
-  Done: `sam validate` passes; `sam deploy --config-env dev` creates the stack; deleting the
-  stack removes it and keeps the bucket. Covers FR-A8, FR-A10, FR-A11, NFR-A6, NFR-A9, AC-A7.
+  Done: each section's check is confirmed from a screenshot, and the S3 test event reaches the
+  queue without starting a classification. Covers FR-A8, FR-A10, FR-A11, NFR-A6, NFR-A9.
 - [ ] **A-12 Measure cold starts.** Time the init phase and the first request after a quiet
   period, from CloudWatch.
   Done: numbers saved in `eval/RESULTS.md`, and a yes/no on whether the 10 s init limit is
   exceeded. Covers NFR-A2.
-- [ ] **A-13 End-to-end test.** A small test endpoint that records callbacks. Upload test images
-  (drawn screens, no real screenshots), then check AC-A1 to AC-A6.
-  Done: each AC is checked and the result is written down. Covers AC-A1 to AC-A6.
+- [ ] **A-13 End-to-end test.** The recorder Lambda from the guide stands in for Django. Upload
+  test images (drawn screens, no real screenshots), including a missing-object case, then check
+  AC-A1 to AC-A6. Finally follow the guide's removal section and check AC-A7.
+  Done: each AC is checked and the result is written down. Covers AC-A1 to AC-A7.
 
 ## Phase 4 — Tune and hand over
 
 - [ ] **A-14 Memory, speed, and cost.** Run the same images at 3008, 4096, 6144, and 10240 MB.
   Record time per image and cost per 1,000 images, and pick the setting.
-  Done: table in `eval/RESULTS.md`; memory setting updated in the template; design §8 updated
+  Done: table in `eval/RESULTS.md`; memory setting updated in the guide and the Lambda; design §8 updated
   with measured cost. Covers NFR-A1, NFR-A3, NFR-A8.
 - [ ] **A-15 Django endpoint.** (main project) `/internal/classifications` checks the token,
   matches the image by bucket + key, and saves the result as an update. Its schema is in the

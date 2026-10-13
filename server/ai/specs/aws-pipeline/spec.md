@@ -38,7 +38,9 @@ classifier package itself does not change.
   loses that classification (there is no dead-letter queue).
 - G4. Keep screenshots inside our AWS account and our Django app. They are never sent anywhere
   else.
-- G5. Deploy the whole thing with one command, from files in this repository.
+- G5. Set up the whole thing in the AWS Console by following one click-through guide in this
+  repository ([console-setup.md](console-setup.md)), and remove it the same way. No tools need
+  to be installed on the developer's machine.
 
 ## 3. Non-goals
 
@@ -132,9 +134,11 @@ Rules:
 - **FR-A9 Offline model.** The model is inside the Lambda's container image. The Lambda never
   downloads it from Hugging Face.
 - **FR-A10 Settings.** Prefix, callback URL, secret name, concurrency cap, memory, and the
-  classifier config are set in the deployment template, not in code.
-- **FR-A11 One-command deploy.** The bucket notification, queue, Lambda, permissions, secret,
-  and alarms are created and updated from one template in this repository.
+  classifier config are set in the Lambda's configuration and its trigger, not in code.
+- **FR-A11 Guided setup.** The bucket notification, queue, Lambda, permissions, secret, and
+  alarm are created in the AWS Console by following [console-setup.md](console-setup.md), which
+  gives every value to enter and how to remove each piece. The container image is built and
+  checked by AWS CodeBuild from a build file in this repository, not on the developer's machine.
 
 ## 8. Non-functional requirements
 
@@ -170,8 +174,9 @@ Rules:
 - **AC-A5** Uploading a thumbnail, a preview, or a `.txt` file starts no classification.
 - **AC-A6** 100 uploads at once are all classified, with no more than the concurrency cap running
   at the same time, and NFR-A1 is met for warm runs.
-- **AC-A7** The deploy template creates everything from an empty account section with one command,
-  and deleting the stack removes it again (the bucket is kept).
+- **AC-A7** Following [console-setup.md](console-setup.md) in an empty account section creates a
+  working pipeline, and following its removal section deletes everything again (the budget is
+  kept).
 
 ## 10. Decisions to confirm
 

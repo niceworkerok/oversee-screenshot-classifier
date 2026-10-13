@@ -75,9 +75,10 @@ server/ai/aws/
   events.py           # turn an SQS message into (bucket, key) records
   callback.py         # send the result to Django, with token and timeout
   Dockerfile          # Lambda Python base image + CPU torch + package + model
-  template.yaml       # AWS SAM template: bucket notification, queue, Lambda, IAM, alarm
-  samconfig.toml      # deploy settings per environment (dev, prod)
-  README.md           # how to build, test locally, and deploy
+  buildspec.yml       # CodeBuild: build the image, run the container check, push to ECR
+  container_check.py  # run inside the built image by CodeBuild, offline and read-only
+specs/aws-pipeline/
+  console-setup.md    # click-through guide: every Console screen and value, and removal
 tests/aws/            # unit tests with fakes for S3 and the callback
 ```
 
@@ -172,7 +173,8 @@ CMD ["aws.handler.handler"]
 The handler files are copied as an `aws` package, not flat, because they import each other as
 `aws.events` and `aws.callback`.
 
-The image is built and pushed to ECR by `sam build` and `sam deploy`.
+The image is built by AWS CodeBuild from `aws/buildspec.yml` and pushed to ECR, tagged with the
+short commit id. The developer's machine needs no Docker (see §6).
 
 ## 4. The callback contract
 
@@ -198,10 +200,13 @@ The endpoint is built in the main Django project. Its schema goes into the main 
 The Lambda's role may only:
 
 - `s3:GetObject` on `arn:aws:s3:::<bucket>/<originals prefix>*`
-- `s3:ListBucket` on `arn:aws:s3:::<bucket>`, limited by an `s3:prefix` condition to the
-  originals prefix. Without it, S3 answers a missing object with `AccessDenied` instead of
-  `NoSuchKey`, and the Lambda cannot tell a deleted screenshot (reported as `failed`, FR-A4)
-  from a real permission problem (retried, FR-A5).
+- `s3:ListBucket` on `arn:aws:s3:::<bucket>`. Without it, S3 answers a missing object with
+  `AccessDenied` instead of `NoSuchKey`, and the Lambda cannot tell a deleted screenshot
+  (reported as `failed`, FR-A4) from a real permission problem (retried, FR-A5). It is not
+  narrowed with an `s3:prefix` condition, because a `GetObject` request carries no prefix, so the
+  condition would likely not match and S3 would still answer `AccessDenied`. Listing shows key
+  names only, never image bytes. The end-to-end test (A-13) checks that a missing object is
+  reported as `failed`.
 - `secretsmanager:GetSecretValue` on its one secret
 - `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:GetQueueAttributes` on its queue
 - write its own CloudWatch logs
@@ -211,22 +216,31 @@ is encrypted (SSE-S3 or SSE-KMS) and blocks public access. The queue uses SSE.
 
 ## 6. Deployment
 
-The whole pipeline is one **AWS SAM** template (`template.yaml`). SAM is AWS's tool for
-Lambda projects; it is a shorter form of CloudFormation.
+Everything is set up by hand in the AWS Console, following
+[console-setup.md](console-setup.md). The developer's machine cannot run Docker or install the
+AWS tools, so nothing is built or deployed from it:
 
-```bash
-cd server/ai
-sam build                        # builds the container image (needs Docker)
-sam deploy --config-env dev      # creates or updates everything in the dev account
-```
+- **The image** is built by an AWS CodeBuild project that reads the source from GitHub and runs
+  `aws/buildspec.yml`. The build runs `aws/container_check.py` inside the new image with the
+  network off and a read-only filesystem, as Lambda has, and pushes the image to ECR only if
+  the check passes.
+- **Everything else** is created screen by screen: the budget, the ECR repository, the bucket,
+  the secret, the SQS queue and its policy that lets S3 send to it, the Lambda's role, the Lambda
+  and its SQS trigger (batch size 1, maximum concurrency 5, partial batch failures on), the
+  bucket's event notification, and a CloudWatch alarm on the queue's
+  `ApproximateAgeOfOldestMessage` above 1 hour.
 
-The template creates: the SQS queue, the queue policy that lets S3 send to it, the bucket's
-event notification (prefix filter + suffix filters), the Lambda and its role, the event source
-mapping (batch size 1, max concurrency 5, partial failures on), the secret, and a CloudWatch
-alarm on the queue's `ApproximateAgeOfOldestMessage` above 1 hour.
+The bucket notification filters on the originals prefix only. S3 allows one suffix per
+notification, so filtering on five image suffixes would take five notifications; the Lambda
+already skips non-image keys (FR-A7), at the cost of one short run per skipped object.
 
-If the bucket already exists (created by the main project), the template only adds the
-notification and queue. Who owns the bucket is part of spec §10, decision 1.
+The trade-off of a hand-made setup is that it can drift from the guide, and it cannot be
+recreated or removed in one action. The guide is therefore the record: it lists every value,
+and a change in the Console is a change to the guide first (constitution P8). It also has a
+removal section, in order.
+
+If the bucket already exists (created by the main project), the guide's bucket section is
+skipped and only the notification is added. Who owns the bucket is part of spec §10, decision 1.
 
 SQS settings: visibility timeout 6 × the Lambda timeout (360 s, AWS's advice), message
 retention 4 days, no redrive policy (no DLQ). A failing message is therefore retried about every
@@ -239,11 +253,15 @@ retention 4 days, no redrive policy (no DLQ). A failing message is therefore ret
   callback; other errors → `batchItemFailures`), and the callback client (token header, timeout,
   status codes). S3 and HTTP are replaced by fakes. The classifier is replaced by
   `FakeBackend`, as in the classifier tests.
-- **Local container test:** run the image with the Lambda Runtime Interface Emulator (built into
-  the AWS base image) and send it a saved SQS event. This checks the model loads offline inside
-  the image.
-- **End-to-end test** in the dev account: upload test images, receive callbacks on a small test
-  endpoint, and check AC-A1 to AC-A7.
+- **Offline end-to-end test** (slow, local): the handler with the real model and the network
+  blocked, outside the container (task A-10a).
+- **Container check** in CodeBuild: `aws/container_check.py` runs inside the built image with
+  `--network none --read-only --tmpfs /tmp`. It loads the model as Lambda's init phase does,
+  classifies a drawn image through `process()` with a fake S3, and calls the real `handler()`
+  entry point with an empty batch. This checks the model is inside the image and loads offline
+  on a read-only filesystem.
+- **End-to-end test** in the dev account: upload test images, receive callbacks on a small
+  recorder Lambda that stands in for Django (set up in the guide), and check AC-A1 to AC-A7.
 
 ## 8. Cost (rough estimate, to be measured)
 
@@ -280,6 +298,7 @@ GB per month) add a little. Task A-14 replaces this guess with measured numbers.
 | Failure lasts longer than 4 days | The message expires and the image is never classified. No DLQ by decision; the alarm is the only warning. |
 | A permanent failure (bad token, unknown key) | Retried about 960 times before it expires, each a paid Lambda run. The alarm shows it within an hour. |
 | Burst of uploads raises the bill | Concurrency cap; cost alarm on the account. |
+| Console setup drifts from the guide | The guide is the record; Console changes go into the guide first. Screenshots of each section are checked during setup. |
 | Token leak | Stored only in Secrets Manager and Django settings; never logged; can be rotated (§4). |
 | Same event delivered twice | Callback is an update keyed by bucket + key (FR-A6). |
 | Image too big for memory | 50 MB object limit before download, and the classifier's 50-megapixel limit. |
