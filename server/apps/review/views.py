@@ -183,11 +183,12 @@ def _chosen_device(request: HttpRequest, devices: list[Device]) -> Device:
 def _name_of(device: Device) -> str:
     """What to call this machine in front of a supervisor.
 
-    The name the person at the keyboard gave, when they gave one. It is a
-    claim and not an account, so a machine with nothing typed into it reads
-    as its hostname rather than as an invented identity.
+    A supervisor's own label if they set one; otherwise the IP address the
+    machine last connected from, which is how a developer's PC is recognised
+    now that the agent asks for no name (FR-A4); and the hostname only if the
+    machine has never connected.
     """
-    return device.registered_username or device.hostname
+    return device.registered_username or device.last_seen_ip or device.hostname
 
 
 def _query(device: Device, day: date) -> str:

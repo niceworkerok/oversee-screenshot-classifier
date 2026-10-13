@@ -151,6 +151,7 @@
       <thead>
         <tr>
           <th scope="col">Shown as</th>
+          <th scope="col">IP address</th>
           <th scope="col">Machine</th>
           <th scope="col">Capture every</th>
           <th scope="col">Status</th>
@@ -174,6 +175,7 @@
                 <button class="btn small" type="submit">Save</button>
               </form>
             </td>
+            <td class="mono">{% if device.last_seen_ip %}{{ device.last_seen_ip }}{% else %}<span class="never">Not seen yet</span>{% endif %}</td>
             <td class="mono">{{ device.hostname }}</td>
             <td>
               <form class="interval" method="post">
@@ -219,7 +221,7 @@
             </td>
           </tr>
         {% empty %}
-          <tr><td class="none" colspan="6">No one has run the agent yet.</td></tr>
+          <tr><td class="none" colspan="7">No one has run the agent yet.</td></tr>
         {% endfor %}
       </tbody>
     </table>

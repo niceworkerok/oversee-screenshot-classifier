@@ -19,6 +19,7 @@ from apps.captures.services import (
 )
 from apps.common.errors import ErrorCode, OverseeAPIError
 from apps.devices.api import CapturingAgentAPIView
+from apps.devices.services import note_device_ip
 
 # Each refusal maps to the code the agent branches on. A digest mismatch means
 # send it again; too large means re-encode smaller; a hijacked identifier means
@@ -66,6 +67,8 @@ class CaptureUploadView(CapturingAgentAPIView):
     # has no file and an older agent may still send it that way.
     def post(self, request: Request) -> Response:
         device = request.device  # type: ignore[attr-defined]
+
+        note_device_ip(device)
 
         serializer = CaptureUploadSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)

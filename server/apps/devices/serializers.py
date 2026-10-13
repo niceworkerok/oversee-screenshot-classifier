@@ -40,7 +40,6 @@ class EnrollSerializer(serializers.Serializer):
     agent_version = serializers.CharField(max_length=40, required=False, allow_blank=True)
     os_username = serializers.CharField(max_length=200, required=False, allow_blank=True)
     os_user_sid = serializers.CharField(max_length=100, required=False, allow_blank=True)
-    registered_username = serializers.CharField(max_length=100, required=False, allow_blank=True)
     device_timezone = serializers.CharField(
         max_length=64,
         required=False,
@@ -79,18 +78,6 @@ class PolicyDocumentSerializer(serializers.Serializer):
 
     blocked_processes = serializers.ListField(child=serializers.CharField())
     blocked_title_patterns = serializers.ListField(child=serializers.CharField())
-
-
-class IdentitySerializer(serializers.Serializer):
-    """Who the person at a workstation says they are.
-
-    Blank is allowed, because "I would rather not say" has to be expressible;
-    the review pages show it as "not given" rather than inventing one.
-    """
-
-    registered_username = serializers.CharField(
-        max_length=100, allow_blank=True, trim_whitespace=True
-    )
 
 
 def policy_document(policy: Any, device: Any) -> dict[str, Any]:

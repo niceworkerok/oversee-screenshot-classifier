@@ -77,17 +77,6 @@ public sealed class OverseeServer : IOverseeServer, IPolicySource
             ToAgentPolicy(reply.Policy));
     }
 
-    public async Task SetRegisteredUsernameAsync(
-        string registeredUsername,
-        CancellationToken cancellationToken) =>
-        await JsonAsync<JsonElement>(
-                HttpMethod.Post,
-                "/api/v1/agent/identity",
-                new AgentApi.IdentityBody(registeredUsername),
-                authenticated: true,
-                cancellationToken)
-            .ConfigureAwait(false);
-
     public async Task<PolicyFetch?> FetchAsync(string? etag, CancellationToken cancellationToken)
     {
         try

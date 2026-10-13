@@ -6,7 +6,6 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Oversee.Agent.Tray;
-using Oversee.Agent.Views;
 using Oversee.Core.Capture;
 using Oversee.Core.Hosting;
 using Oversee.Core.Policy;
@@ -54,7 +53,6 @@ public partial class App : Application
     private MonitoringGate? _gate;
     private PolicyClient? _policy;
     private IOverseeServer? _server;
-    private string _registeredName = string.Empty;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -80,11 +78,11 @@ public partial class App : Application
         }
         catch (IndicatorUnavailableException unavailable)
         {
-            MessageBox.Show(
-                unavailable.Message,
-                "Oversee cannot start",
-                MessageBoxButton.OK,
-                MessageBoxImage.Error);
+            // The one hard rule: no indicator, no agent (specs/constitution.md
+            // P1). There is no dialog to say so any more — the agent has only
+            // the tray icon, and if that cannot be shown it exits and the
+            // reason goes to the log for whoever checks the machine.
+            _loggers.CreateLogger<App>().LogError(unavailable, "Cannot show the indicator; stopping");
             Shutdown(1);
             return;
         }
@@ -255,26 +253,17 @@ public partial class App : Application
     /// Join the server, and return the address it was joined against.
     /// </summary>
     /// <remarks>
-    /// The address and the key come from the configuration file an
-    /// administrator placed beside the executable, so installing the agent is
-    /// copying a folder and running it.
-    ///
-    /// Exactly one thing is asked of the person here: their name, before the
-    /// machine joins. The window has only a Save button and cannot be closed
-    /// any other way, so a name is always given — the machine is named once,
-    /// and after this only an administrator can change it.
+    /// The address comes from the configuration file an administrator placed
+    /// beside the executable, so installing the agent is copying a folder and
+    /// running it. Nothing is asked of the person: the agent has no windows any
+    /// more, only the tray indicator (specs/constitution.md, 2026-10-13 P1).
+    /// The machine joins on its own, and the server recognises it afterwards by
+    /// the address it connects from rather than by a name typed here.
     /// </remarks>
     private async Task<string?> SetUpAsync(AgentConfiguration configuration, ILogger log)
     {
-        var registration = new RegisterWindow(Environment.UserName);
-        registration.ShowDialog();
-        _registeredName = registration.RegisteredName;
-
         var outcome = await _enroller!
-            .EnrolAsync(
-                configuration.ServerBaseUrl,
-                _registeredName,
-                CancellationToken.None)
+            .EnrolAsync(configuration.ServerBaseUrl, CancellationToken.None)
             .ConfigureAwait(true);
 
         if (outcome.Succeeded)
@@ -283,9 +272,10 @@ public partial class App : Application
             return _enroller.EnrolledServer();
         }
 
-        // Shown rather than only logged. Nobody is watching a log file on a
-        // workstation, and an agent that silently fails to enrol looks exactly
-        // like one that is working.
+        // The tray shows stopped and the reason goes to the log. There is no
+        // dialog to show it in, and nobody at the keyboard is expected to act
+        // on it — an administrator reads it from the machine if a developer's
+        // captures never arrive.
         log.LogError("Enrolment refused: {Code}", outcome.Code);
         StopVisibly(EnrolmentMessages.For(outcome.Code).Message);
         return null;
@@ -405,8 +395,14 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Say what went wrong, and stay up showing that nothing is being captured.
+    /// Stay up showing that nothing is being captured, and log why.
     /// </summary>
+    /// <remarks>
+    /// The indicator is the message now. The agent has no window to put a
+    /// reason in (2026-10-13), so the tray icon goes to its stopped state and
+    /// the detail goes to the log and the Windows Event Log, where an
+    /// administrator looks when a machine's captures stop arriving.
+    /// </remarks>
     private void StopVisibly(string message)
     {
         try
@@ -418,7 +414,7 @@ public partial class App : Application
             // Already the worse failure, and already being reported.
         }
 
-        MessageBox.Show(message, "Oversee", MessageBoxButton.OK, MessageBoxImage.Warning);
+        _loggers.CreateLogger<App>().LogWarning("Agent stopped: {Reason}", message);
     }
 
     protected override void OnExit(ExitEventArgs e)

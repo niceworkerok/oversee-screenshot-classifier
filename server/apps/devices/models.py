@@ -110,15 +110,14 @@ class Device(models.Model):
     os_username = models.CharField(max_length=200, blank=True)
     os_user_sid = models.CharField(max_length=100, blank=True)
 
-    # What the person at the machine typed when the agent first ran, and the
-    # only thing it asks them for. Kept apart from os_username because they
-    # answer different questions: one is the Windows account the process
-    # happens to run under, the other is a claim about who is sitting there.
-    # Neither is verified, and a supervisor reading either should know that.
+    # An optional label a supervisor may set on the Users page. The agent no
+    # longer asks the person for anything (2026-10-13), so this is empty unless
+    # a supervisor types it; a machine with none is recognised by its IP and
+    # hostname instead (FR-A4). Never written by the agent.
     registered_username = models.CharField(
         max_length=100,
         blank=True,
-        help_text="Typed by the person at the machine on first run. A claim, not an account.",
+        help_text="An optional name a supervisor can give this machine. Blank means none.",
     )
 
     display_topology = models.JSONField(
@@ -175,6 +174,10 @@ class Device(models.Model):
     # Reported by the agent's heartbeat. Operational state, not evidence.
     last_heartbeat_at = models.DateTimeField(null=True, blank=True)
     last_capture_at = models.DateTimeField(null=True, blank=True)
+    # The address this machine last connected from, recorded on enrol,
+    # heartbeat and upload. Since the agent asks for no name, this is how a
+    # supervisor recognises a developer's PC (FR-A4, FR-R1).
+    last_seen_ip = models.GenericIPAddressField(null=True, blank=True)
     spool_depth = models.PositiveIntegerField(
         default=0,
         help_text="Captures waiting on the workstation. A rising number means uploads are failing.",

@@ -79,7 +79,6 @@ public sealed class DeviceEnroller
     /// </returns>
     public async Task<EnrolmentOutcome> EnrolAsync(
         string serverBaseUrl,
-        string registeredUsername,
         CancellationToken cancellationToken)
     {
         // Refused before anything leaves the machine. Plain HTTP to a real
@@ -99,7 +98,7 @@ public sealed class DeviceEnroller
         try
         {
             result = await _serverFor(address)
-                .EnrolAsync(MachineDescription.Of(_screen, registeredUsername), cancellationToken)
+                .EnrolAsync(MachineDescription.Of(_screen), cancellationToken)
                 .ConfigureAwait(false);
         }
         catch (ServerRefusedException refusal)

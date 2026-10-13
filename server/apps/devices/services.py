@@ -18,6 +18,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from apps.audit.context import current_audit_context
 from apps.audit.models import AuditEvent
 from apps.devices.models import (
     SUSPICIOUS_CLOCK_OFFSET_MS,
@@ -87,7 +88,6 @@ def enrol_device(
     agent_version: str = "",
     os_username: str = "",
     os_user_sid: str = "",
-    registered_username: str = "",
     display_topology: list[dict[str, Any]] | None = None,
     device_timezone: str = "UTC",
 ) -> Device:
@@ -133,7 +133,9 @@ def enrol_device(
             device.agent_version = agent_version
             device.os_username = os_username
             device.os_user_sid = os_user_sid
-            device.registered_username = registered_username
+            # registered_username is left alone on re-enrol: it is a supervisor
+            # label now, not something the agent sends, so overwriting it here
+            # would wipe a supervisor's name every time a machine reinstalls.
             device.display_topology = display_topology or []
             device.device_timezone = device_timezone
             device.status = DeviceStatus.ACTIVE
@@ -148,7 +150,6 @@ def enrol_device(
                 agent_version=agent_version,
                 os_username=os_username,
                 os_user_sid=os_user_sid,
-                registered_username=registered_username,
                 display_topology=display_topology or [],
                 device_timezone=device_timezone,
                 # Active immediately. Capture used to stay refused until the
@@ -269,6 +270,23 @@ def policy_etag(policy: CapturePolicy, device: Device) -> str:
     without touching anyone else's.
     """
     return f'W/"{policy.version}-{policy.disclosure_sha256[:16]}-{device.capture_interval_seconds}"'
+
+
+def note_device_ip(device: Device) -> None:
+    """Record the address this device last connected from, if it changed.
+
+    Called on the agent's enrol, heartbeat and upload, so a supervisor always
+    has a current address to recognise the machine by now that the agent asks
+    for no name (FR-A4, FR-R1). The address is the one the audit middleware
+    already worked out for this request, so there is one answer rather than two
+    that could disagree. Written only when it changes: a device checks in often,
+    and storing the same address each time would be a write per poll for
+    nothing.
+    """
+    ip = current_audit_context().source_ip
+    if ip and device.last_seen_ip != ip:
+        device.last_seen_ip = ip
+        device.save(update_fields=["last_seen_ip"])
 
 
 @transaction.atomic
