@@ -174,7 +174,8 @@ The handler files are copied as an `aws` package, not flat, because they import 
 `aws.events` and `aws.callback`.
 
 The image is built by AWS CodeBuild from `aws/buildspec.yml` and pushed to ECR, tagged with the
-short commit id. The developer's machine needs no Docker (see §6).
+short commit id. A build from a zip in S3 has no commit id, so it is tagged `build-<number>` with
+the CodeBuild build number instead. The developer's machine needs no Docker (see §6).
 
 ## 4. The callback contract
 
@@ -220,7 +221,7 @@ Everything is set up by hand in the AWS Console, following
 [console-setup.md](console-setup.md). The developer's machine cannot run Docker or install the
 AWS tools, so nothing is built or deployed from it:
 
-- **The image** is built by an AWS CodeBuild project that reads the source from GitHub and runs
+- **The image** is built by an AWS CodeBuild project that reads the source from a zip of `server/ai` in S3 (made with `git archive`) and runs
   `aws/buildspec.yml`. The build runs `aws/container_check.py` inside the new image with the
   network off and a read-only filesystem, as Lambda has, and pushes the image to ECR only if
   the check passes.

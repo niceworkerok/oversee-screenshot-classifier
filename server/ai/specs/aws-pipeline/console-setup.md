@@ -28,6 +28,7 @@ menu. Wherever this guide says `ACCOUNT_ID`, type those 12 digits **without dash
 |---|---|
 | Budget | `oversee-dev-monthly` |
 | ECR repository (stores the image) | `oversee-classifier` |
+| Build source bucket (holds the code zip) | `oversee-build-source-ACCOUNT_ID` |
 | CodeBuild project (builds the image) | `oversee-classifier-image` |
 | S3 bucket | `oversee-screenshots-ACCOUNT_ID` |
 | Secret (callback token) | `oversee/classifier/callback-token` |
@@ -85,19 +86,38 @@ ECR stores the container image that the Lambda runs.
 
 ## 3. Image build (CodeBuild, tasks A-09 and A-10)
 
-CodeBuild builds the image from the code on GitHub, checks it, and puts it in ECR. Before this
-section, the branch with `server/ai/aws/buildspec.yml` must be pushed to GitHub.
+CodeBuild builds the image from a zip of the code that you upload to S3, checks it, and puts
+it in ECR.
 
-1. Search **CodeBuild** and open it. Click **Create project**.
-2. **Project name:** `oversee-classifier-image`. Project type: **Default project**.
-3. **Source:**
-   - Source provider: **GitHub**.
-   - If asked for credentials, choose **GitHub App**, then **create a new GitHub connection**,
-     sign in to GitHub, and allow access to the `oversee` repository.
-   - Repository: **Repository in my GitHub account**, then pick `oversee`.
-   - Source version: the branch name, for example `ai`.
-   - Leave **webhook** (rebuild on every push) turned off. Builds are started by hand.
-4. **Environment:**
+Make the zip on your computer. Commit your changes first, because the zip holds only committed
+files. That also keeps the virtual environment and any eval screenshots out of it. In a terminal
+at the repository root (the `oversee` folder), run:
+
+```
+git archive --format=zip -o oversee-ai-source.zip HEAD server/ai
+```
+
+The zip keeps the `server/ai/...` folders inside it, which the buildspec expects. It is about
+150 KB. Note the commit id (`git log -1 --format=%h`): the image is tagged with the build
+number, not the commit, so write down which commit each build number came from.
+
+Create a bucket for the zip:
+
+1. Search **S3** and open it. Click **Create bucket**.
+2. Bucket type **General purpose**, name `oversee-build-source-ACCOUNT_ID`. Leave **Block all
+   public access** ticked and the default encryption as it is. Click **Create bucket**.
+3. Open the bucket and click **Upload → Add files**, choose `oversee-ai-source.zip`, and click
+   **Upload**.
+
+Create the build project:
+
+4. Search **CodeBuild** and open it. Click **Create project**.
+5. **Project name:** `oversee-classifier-image`. Project type: **Default project**.
+6. **Source:**
+   - Source provider: **Amazon S3**.
+   - Bucket: `oversee-build-source-ACCOUNT_ID`.
+   - S3 object key or S3 folder: `oversee-ai-source.zip`.
+7. **Environment:**
    - Provisioning model: **On-demand**. Environment image: **Managed image**.
    - Compute: **EC2**. Operating system: **Amazon Linux**. Runtime: **Standard**.
    - Image: **aws/codebuild/amazonlinux-x86_64-standard:5.0**, image version: latest.
@@ -111,15 +131,15 @@ section, the branch with `server/ai/aws/buildspec.yml` must be pushed to GitHub.
        more than the 3 GB of the smallest size.
      - Environment variables: add one. Name `ECR_REPOSITORY_URI`, value the URI from §2, type
        **Plaintext**.
-5. **Buildspec:** choose **Use a buildspec file**. Buildspec name:
+8. **Buildspec:** choose **Use a buildspec file**. Buildspec name:
    `server/ai/aws/buildspec.yml`.
-6. **Artifacts:** **No artifacts**. **Logs:** leave **CloudWatch logs** ticked.
-7. Click **Create build project**.
+9. **Artifacts:** **No artifacts**. **Logs:** leave **CloudWatch logs** ticked.
+10. Click **Create build project**.
 
 Give the build permission to push to the repository:
 
-8. Search **IAM**, open **Roles**, and open `codebuild-oversee-classifier-image-service-role`.
-9. Click **Add permissions → Create inline policy**, choose **JSON**, replace everything with
+11. Search **IAM**, open **Roles**, and open `codebuild-oversee-classifier-image-service-role`.
+12. Click **Add permissions → Create inline policy**, choose **JSON**, replace everything with
    the policy below (put your account ID in), and click **Next**.
 
    ```json
@@ -149,16 +169,21 @@ Give the build permission to push to the repository:
    }
    ```
 
-10. Policy name: `push-oversee-classifier-image`. Click **Create policy**.
+13. Policy name: `push-oversee-classifier-image`. Click **Create policy**.
 
 Run the first build:
 
-11. Back in CodeBuild, open `oversee-classifier-image` and click **Start build**. It takes
-    about 15–25 minutes, mostly downloading torch and the model.
+14. Back in CodeBuild, open `oversee-classifier-image` and click **Start build**. It takes
+    about 15–25 minutes, mostly downloading torch and the model. If it stops in the
+    `DOWNLOAD_SOURCE` phase with "access denied", send a screenshot of the phase details.
+
+To build again after a code change, commit, make a new zip with the same command, upload it to
+the same bucket under the same name (it replaces the old one), and click **Start build**.
 
 **Check:** the build status is **Succeeded**. In the **Build logs** tab, near the end, there is
 a line starting `image size:` and a line `container check passed`. In ECR, the
-`oversee-classifier` repository now has one image, tagged with a short commit id. Send the end
+`oversee-classifier` repository now has one image, tagged `build-1` (the build number, also printed in the log as
+`image tag:`). Send the end
 of the build log and the ECR image list.
 
 If the build fails, send the last 50 lines of the build log.
@@ -454,11 +479,12 @@ kept.
 6. **IAM → Roles**: delete `oversee-classifier-lambda-role`,
    `codebuild-oversee-classifier-image-service-role`, and the recorder's role, whose name
    starts with `oversee-callback-recorder-role-`.
-7. **CodeBuild**: delete the project `oversee-classifier-image`. If you no longer need the
-   GitHub connection, delete it under **Developer Tools → Settings → Connections**.
+7. **CodeBuild**: delete the project `oversee-classifier-image`.
 8. **CloudWatch → Log groups**: delete `/aws/codebuild/oversee-classifier-image`,
    `/aws/lambda/oversee-classifier`, and `/aws/lambda/oversee-callback-recorder`.
 9. **ECR**: delete the repository `oversee-classifier` (its images go with it).
-10. **S3**: select the bucket, click **Empty** and confirm, then **Delete** and confirm.
+10. **S3**: for each of the two buckets, `oversee-screenshots-ACCOUNT_ID` and
+    `oversee-build-source-ACCOUNT_ID`, select it, click **Empty** and confirm, then **Delete**
+    and confirm.
 
 **Check:** searching each service for `oversee` finds nothing, apart from the budget.

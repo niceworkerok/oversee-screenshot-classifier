@@ -6,7 +6,7 @@
 # the build phase, so a failed check never reaches the push.
 #
 # The CodeBuild project is set up in specs/aws-pipeline/console-setup.md
-# section 3. It needs privileged mode (to run Docker) and the environment
+# section 3, with the source as a zip of server/ai in S3. It needs privileged mode (to run Docker) and the environment
 # variable ECR_REPOSITORY_URI, for example
 # 123456789012.dkr.ecr.us-east-1.amazonaws.com/oversee-classifier.
 version: 0.2
@@ -19,7 +19,12 @@ phases:
     commands:
       - cd server/ai
       # Tagged with the short commit id, so each image says which code it holds.
-      - IMAGE="$ECR_REPOSITORY_URI:${CODEBUILD_RESOLVED_SOURCE_VERSION:0:7}"
+      # A zip uploaded to S3 has no commit id (CodeBuild leaves the variable
+      # unset), so those builds are tagged with the build number instead.
+      - TAG="${CODEBUILD_RESOLVED_SOURCE_VERSION:0:7}"
+      - TAG="${TAG:-build-$CODEBUILD_BUILD_NUMBER}"
+      - IMAGE="$ECR_REPOSITORY_URI:$TAG"
+      - echo "image tag: $TAG"
       - aws ecr get-login-password | docker login --username AWS --password-stdin "${ECR_REPOSITORY_URI%%/*}"
 
   build:
