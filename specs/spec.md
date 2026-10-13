@@ -69,8 +69,8 @@ ethical grounds and **must not** be added without a documented legal review
 
 | Actor | Description | Primary surface |
 |---|---|---|
-| **Monitored User** | Employee using a company Windows workstation. Not a server account holder in the POC; identified by OS account + device. | Oversee Agent tray UI |
-| **Supervisor** | Reviews captures for the devices in their assigned scope. Cannot change policy or delete data. | Review SPA |
+| **Monitored User** | Employee using a company Windows workstation. Not a server account holder in the POC; identified by the device and the IP address it connects from. | Oversee Agent tray icon (no other UI) |
+| **Supervisor** | Reviews captures for the devices in their assigned scope. Cannot change policy. May delete captures, and every deletion is audited (FR-R8). | Review SPA |
 | **Administrator** | Enrolls devices, sets capture policy and retention, manages supervisors, reads audit log. | Django Admin |
 | **Agent** (machine actor) | The client software itself, authenticated as a device, not a person. | REST API |
 
@@ -82,7 +82,13 @@ Each requirement has an ID, a priority (**P0** = POC-blocking, **P1** = POC-comp
 
 ### 5.1 Transparency and consent — `FR-C*`
 
-> These are gating requirements. The agent must not capture until they are satisfied.
+> **Amended 2026-10-13.** The agent has no windows any more. Of the requirements below, the
+> ones that described a window the person interacted with — FR-C1 (disclosure), FR-C4
+> (self-service view), FR-C5 (pause) — are gone, struck in the constitution's 2026-10-11 and
+> 2026-10-13 amendments and left here only so the history is legible. What remains in force is
+> FR-C2 (the tray indicator, now the agent's only visible surface), FR-C6 (blocklist
+> suppression), and FR-C7 (own screen only). Capture is no longer gated on anything the person
+> does; it begins when the agent starts.
 
 **FR-C1 — Disclosure before first capture** · P0
 On first run the agent displays the organization's monitoring disclosure (fetched from the
@@ -97,8 +103,10 @@ server) and records an explicit acknowledgement before any capture occurs.
   server-side before the first capture is accepted.
 
 **FR-C2 — Persistent visible indicator** · P0
-While monitoring is active a tray icon is visible in its "recording" state. The agent exits
-if it cannot create the tray icon.
+**Amended 2026-10-13.** The tray icon is now the agent's *only* visible surface: every other
+window has been removed (see the constitution's 2026-10-13 P1 amendment), so the indicator is
+the single thing a monitored person sees of the agent. While monitoring is active the tray
+icon is visible in its "recording" state. The agent exits if it cannot create the tray icon.
 
 - *Given* monitoring is active
 - *When* the user inspects the notification area
@@ -140,15 +148,19 @@ code path may cause it to capture another machine's output.
 
 ### 5.2 Agent — enrollment and identity — `FR-A*`
 
-**FR-A4 — Write-once machine identity** · P0
-**Added 2026-10-11.** When an agent first joins, the person at the machine is asked once for
-a name, which is stored on the device as `registered_username` and shown beside its
-screenshots. The agent can never change it afterwards: the endpoint accepts a repeat of the
-same name so a retried request converges, and refuses a different one with
-`permission_denied` and an audit row. Only an administrator can change it, in the admin site.
+**FR-A4 — Machine identity by IP** · P0
+**Added 2026-10-11; amended 2026-10-13.** The agent no longer asks the person at the machine
+for anything — the name window is gone along with the rest of the agent's UI. A machine is
+identified instead by the IP address the server records when the agent connects, held on the
+device as `last_seen_ip` and shown to the supervisor beside the hostname. This is what the
+supervisor recognises a developer's PC by.
 
-A name the monitored person could rewrite is not an identity — it is a field they can empty
-the moment a day looks bad.
+> ~~When an agent first joins, the person at the machine is asked once for a name, stored as
+> `registered_username` and shown beside its screenshots. The agent can never change it
+> afterwards. A name the monitored person could rewrite is not an identity — it is a field
+> they can empty the moment a day looks bad.~~ **Struck 2026-10-13.** The person is asked for
+> nothing now, so there is no name of their own to protect. `registered_username` stays as an
+> optional label a supervisor may set from the Users page; it is never written by the agent.
 
 **FR-A1 — ~~Token enrollment~~ Open enrollment** · P0
 **Amended 2026-10-10 and again 2026-10-11; see `plan.md` §2.6.** Enrolment now carries no
@@ -364,7 +376,9 @@ Limit breaches raise an admin alert instead of silently discarding data.
 
 **FR-R1 — Device roster** · P0
 Supervisors see the devices in their scope with online state, last capture time, today's
-capture count, pause state, and spool depth.
+capture count, pause state, and spool depth. **Amended 2026-10-13:** each device also shows
+the IP address it last connected from, which is how a supervisor recognises a developer's PC
+now that the agent asks for no name (FR-A4).
 
 **FR-R2 — Timeline view** · P0
 For a device and a date, a chronological strip of thumbnails with explicit visual bands for
@@ -396,6 +410,22 @@ filter used.
 A supervisor can only read screenshots for devices in an assigned scope. Enumeration
 endpoints and direct-ID fetches both enforce it; an out-of-scope fetch returns 404, not 403,
 so existence is not leaked.
+
+**FR-R8 — Supervisor deletion of captures** · P1
+**Added 2026-10-13.** A supervisor can delete screenshots for a device in their scope: one
+capture at a time, or a whole day for one person at once. Deletion is a hard delete of both
+the image bytes and the database row, within the supervisor's scope only — an out-of-scope id
+is the same 404 as FR-R7, never a deletion.
+
+- *Given* a supervisor viewing a device in their scope
+- *When* they delete a single screenshot, or clear a chosen day
+- *Then* the image file and its row are removed, and an `AuditEvent` records the supervisor,
+  the device, how many captures were deleted, and the day or screenshot id
+- *And* the audit row survives the deletion: the picture is gone but the fact that it was
+  deleted, and by whom, cannot be (P2).
+
+This is the deliberate exception to "a supervisor cannot delete data" in the Actors table,
+recorded in the constitution's 2026-10-13 P2 amendment.
 
 ### 5.8 Server — administration — `FR-D*`
 

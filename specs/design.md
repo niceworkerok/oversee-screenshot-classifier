@@ -54,7 +54,7 @@
 flowchart TB
     subgraph WS["Windows Workstation"]
         direction TB
-        TRAY["Tray Shell (WPF)<br/>indicator · pause · disclosure"]
+        TRAY["Tray icon (WPF)<br/>indicator only, no windows"]
         CAP["Capture Engine<br/>WGC / BitBlt · WebP encode · phash"]
         ACT["Activity Monitor<br/>idle · foreground · session · topology"]
         SPOOL[("Spool<br/>SQLite + image files")]
@@ -186,7 +186,9 @@ stored), `organization`, `policy` (FK), `created_by`, `expires_at` (default +48h
 `machine_fingerprint` (unique per org), `agent_version`, `os_username`, `os_user_sid`,
 `display_topology` (JSON), `timezone`, `status` (`pending_consent` | `active` | `revoked` |
 `decommissioned`), `enrolled_at`, `revoked_at`, `revoked_by`, `last_heartbeat_at`,
-`last_capture_at`, `spool_depth`, `clock_offset_ms`, `policy_version_applied`.
+`last_capture_at`, `last_seen_ip`, `spool_depth`, `clock_offset_ms`, `policy_version_applied`.
+`last_seen_ip` is set from the connecting address on enrol, heartbeat, and upload, and is how
+the supervisor recognises a machine now that the agent asks for no name (FR-A4, FR-R1).
 
 **`DeviceCredential`** — `device`, `refresh_token_hash`, `issued_at`, `expires_at`, `rotated_to`
 (self-FK), `used_at`, `revoked`. Reuse of an already-rotated token sets `Device.status='revoked'`
@@ -560,7 +562,7 @@ Single-page React app served same-origin so the Django session cookie applies (`
 
 ```
 client/
-  Oversee.Agent/            # WPF tray shell, disclosure + pause + transparency windows
+  Oversee.Agent/            # tray icon + keeper service; no windows (2026-10-13)
   Oversee.Core/             # capture, activity, policy, spool, uploader (no WPF reference)
     Capture/{IScreenSource,WgcScreenSource,BitBltScreenSource,WebPEncoder,PerceptualHash}
     Activity/{IdleDetector,ForegroundWatcher,SessionWatcher,DisplayTopologyWatcher}
