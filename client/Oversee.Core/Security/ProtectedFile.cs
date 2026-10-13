@@ -144,7 +144,28 @@ internal static class ProtectedFile
         }
     }
 
-    /// <summary>Allow only SYSTEM and Administrators, with no inheritance.</summary>
+    /// <summary>
+    /// Allow SYSTEM and Administrators full control, and the interactive user
+    /// read and write, with no inheritance.
+    /// </summary>
+    /// <remarks>
+    /// INTERACTIVE (S-1-5-4) is here because the keeper launches the agent in
+    /// the signed-in person's session so its tray indicator shows, which means
+    /// the process runs as that person — an ordinary user, not an admin. Without
+    /// a rule for them, a developer who is not a local administrator cannot read
+    /// the token the agent just wrote, so the agent re-enrols every run and
+    /// never authenticates. It was working only on the owner's own machine,
+    /// where the agent runs as the built-in Administrator.
+    ///
+    /// The cost is that the signed-in person can now read and decrypt these
+    /// files — their device token and cached policy. That is a real loss, but a
+    /// small one and one this design had already half-conceded: machine-scope
+    /// DPAPI unprotects for anything on the box, the note above records that a
+    /// local-admin developer was never kept out, and a standard user still
+    /// cannot stop the SYSTEM keeper. A forged policy cache is overwritten by
+    /// the next successful poll; a copied token is usable until the device is
+    /// withdrawn.
+    /// </remarks>
     private static void Restrict(string path)
     {
         var security = new FileSecurity();
@@ -161,6 +182,13 @@ internal static class ProtectedFile
                 FileSystemRights.FullControl,
                 AccessControlType.Allow));
         }
+
+        // The signed-in user the agent runs as. Modify, not FullControl, so
+        // they cannot hand access to anyone else by rewriting the ACL.
+        security.AddAccessRule(new FileSystemAccessRule(
+            new SecurityIdentifier(WellKnownSidType.InteractiveSid, null),
+            FileSystemRights.Modify,
+            AccessControlType.Allow));
 
         try
         {
