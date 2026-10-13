@@ -1,0 +1,38 @@
+# CodeBuild recipe for the classifier's Lambda image (tasks A-09 and A-10).
+#
+# Builds aws/Dockerfile, runs aws/container_check.py inside the new image the
+# way Lambda runs it (no network, read-only filesystem, only /tmp writable),
+# and pushes the image to ECR only if the check passes. A failed command ends
+# the build phase, so a failed check never reaches the push.
+#
+# The CodeBuild project is set up in specs/aws-pipeline/console-setup.md
+# section 3. It needs privileged mode (to run Docker) and the environment
+# variable ECR_REPOSITORY_URI, for example
+# 123456789012.dkr.ecr.us-east-1.amazonaws.com/oversee-classifier.
+version: 0.2
+
+env:
+  shell: bash
+
+phases:
+  pre_build:
+    commands:
+      - cd server/ai
+      # Tagged with the short commit id, so each image says which code it holds.
+      - IMAGE="$ECR_REPOSITORY_URI:${CODEBUILD_RESOLVED_SOURCE_VERSION:0:7}"
+      - aws ecr get-login-password | docker login --username AWS --password-stdin "${ECR_REPOSITORY_URI%%/*}"
+
+  build:
+    commands:
+      - docker build --platform linux/amd64 -f aws/Dockerfile -t "$IMAGE" .
+      - |
+        echo "image size: $(( $(docker image inspect --format '{{.Size}}' "$IMAGE") / 1000000 )) MB"
+      # The check is mounted, not copied, so it never ships in the image.
+      # python -m runs from /var/task, the image's task root, where aws/ lives.
+      - |
+        docker run --rm --network none --read-only --tmpfs /tmp \
+          --env AWS_LAMBDA_FUNCTION_NAME=container-check \
+          --volume "$PWD/aws/container_check.py:/var/task/aws/container_check.py:ro" \
+          --entrypoint python \
+          "$IMAGE" -m aws.container_check
+      - docker push "$IMAGE"
