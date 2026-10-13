@@ -16,8 +16,8 @@ RUN pip install --no-cache-dir /build && rm -rf /build
 ENV HF_HOME=/opt/hf
 RUN python -m screen_classifier --download
 
-# The handler modules import each other as aws.events and aws.callback, so they
+# The handler modules import each other as aws.events and aws.results, so they
 # are copied as the aws package rather than flat into the task root.
-COPY aws/handler.py aws/events.py aws/callback.py ${LAMBDA_TASK_ROOT}/aws/
+COPY aws/handler.py aws/events.py aws/results.py ${LAMBDA_TASK_ROOT}/aws/
 ENV HF_HUB_OFFLINE=1
 CMD ["aws.handler.handler"]

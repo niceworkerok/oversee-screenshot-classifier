@@ -78,7 +78,7 @@ so they do not mix with the classifier's `T-` tasks.
 Added 2026-10-13: Django runs in a private network, so the Lambda cannot call it. Results go to
 a second SQS queue that Django fetches from (spec §6, design §2.2 and §4).
 
-- [ ] **A-19 Results sender.** Replace `aws/callback.py` with `aws/results.py`, which sends the
+- [x] **A-19 Results sender.** Replace `aws/callback.py` with `aws/results.py`, which sends the
   spec §6 JSON to `RESULTS_QUEUE_URL` with boto3. Update the handler, the Dockerfile's `COPY`
   line, `container_check.py`, and the A-10a offline test to use it, and remove the token and
   Secrets Manager code.

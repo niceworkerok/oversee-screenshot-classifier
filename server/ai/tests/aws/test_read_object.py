@@ -43,7 +43,7 @@ def test_read_is_capped_when_the_event_size_is_wrong() -> None:
 
 
 def test_too_large_message_does_not_name_the_key() -> None:
-    # The message goes into the "failed" callback and possibly the logs (NFR-A5).
+    # The message goes into the "failed" result and possibly the logs (NFR-A5).
     with pytest.raises(TooLargeError) as info:
         read_object(FakeS3(), record(LIMIT + 1), max_bytes=LIMIT)
     assert KEY not in str(info.value)

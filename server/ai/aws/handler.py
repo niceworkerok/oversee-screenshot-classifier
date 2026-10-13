@@ -1,8 +1,8 @@
-"""Lambda entry point: an SQS event in, callbacks to Django out.
+"""Lambda entry point: an SQS event in, results to the results queue out.
 
 See specs/aws-pipeline/design.md section 3.2. process() does the work and
-takes its S3 client, token, classifier, and callback sender as arguments, so
-the tests run it with fakes. handler() is what Lambda calls; it builds the
+takes its S3 client, classifier, and result sender as arguments, so the tests
+run it with fakes. handler() is what Lambda calls; it builds the
 real ones from the environment on first use.
 """
 
@@ -16,8 +16,8 @@ from dataclasses import dataclass
 from typing import Any, Protocol
 
 import screen_classifier
-from aws.callback import SecretToken, done_body, failed_body, send_callback
 from aws.events import S3Record, is_original_image, s3_records
+from aws.results import ResultSender, done_body, failed_body
 from screen_classifier import ClassificationResult, InvalidImageError
 
 logger = logging.getLogger(__name__)
@@ -35,7 +35,7 @@ class MissingObjectError(Exception):
     """The object no longer exists in S3. Retrying cannot help (FR-A4)."""
 
 
-# Errors that retrying cannot fix: reported to Django as "failed" (FR-A4).
+# Errors that retrying cannot fix: reported as a "failed" result (FR-A4).
 # Everything else hands the message back to the queue (FR-A5).
 BAD_INPUT_ERRORS = (InvalidImageError, TooLargeError, MissingObjectError)
 
@@ -90,19 +90,17 @@ def read_object(client: S3Client, record: S3Record, max_bytes: int = MAX_OBJECT_
 class Settings:
     """The Lambda's environment variables (FR-A10)."""
 
-    callback_url: str
-    secret_id: str
+    results_queue_url: str
     originals_prefix: str
 
     @classmethod
     def from_env(cls, environ: Mapping[str, str]) -> Settings:
-        names = ("CALLBACK_URL", "CALLBACK_SECRET_ARN", "ORIGINALS_PREFIX")
+        names = ("RESULTS_QUEUE_URL", "ORIGINALS_PREFIX")
         missing = [name for name in names if not environ.get(name)]
         if missing:
             raise RuntimeError(f"missing environment variables: {', '.join(missing)}")
         return cls(
-            callback_url=environ["CALLBACK_URL"],
-            secret_id=environ["CALLBACK_SECRET_ARN"],
+            results_queue_url=environ["RESULTS_QUEUE_URL"],
             originals_prefix=environ["ORIGINALS_PREFIX"],
         )
 
@@ -113,16 +111,15 @@ class Deps:
 
     settings: Settings
     s3: S3Client
-    token: SecretToken
     classify: Callable[[bytes], ClassificationResult]
-    send: Callable[[str, str, Mapping[str, Any]], None] = send_callback
+    send: Callable[[Mapping[str, Any]], None]
 
 
 def process(event: Mapping[str, Any], deps: Deps) -> dict[str, list[dict[str, str]]]:
     """Classify each image in an SQS batch and return the messages to retry.
 
     Logs carry the message id, ETag, status, timing, and error type only,
-    never the key, the token, or an error's text (NFR-A5).
+    never the key or an error's text (NFR-A5).
     """
     failures: list[dict[str, str]] = []
     for message in event.get("Records", []):
@@ -144,9 +141,9 @@ def _classify_one(record: S3Record, message_id: str, deps: Deps) -> None:
         body = done_body(record, deps.classify(data))
     except BAD_INPUT_ERRORS as e:
         body = failed_body(record, str(e))
-    # Raises if Django does not take it, so the message is retried, including
-    # a "failed" report that did not get through.
-    deps.send(deps.settings.callback_url, deps.token.get(), body)
+    # Raises if the results queue does not take it, so the message is retried,
+    # including a "failed" result that did not get through.
+    deps.send(body)
     logger.info(
         "message=%s etag=%s status=%s seconds=%.2f",
         message_id,
@@ -168,8 +165,8 @@ def _deps_from_env() -> Deps:
     return Deps(
         settings=settings,
         s3=boto3.client("s3"),
-        token=SecretToken(boto3.client("secretsmanager"), settings.secret_id),
         classify=screen_classifier.classify,
+        send=ResultSender(boto3.client("sqs"), settings.results_queue_url),
     )
 
 

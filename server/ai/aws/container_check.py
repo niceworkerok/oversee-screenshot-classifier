@@ -26,7 +26,6 @@ import screen_classifier
 _IN_LAMBDA_MODE = "AWS_LAMBDA_FUNCTION_NAME" in os.environ
 
 import aws.handler as h  # noqa: E402  (loads the model here, as in Lambda's init phase)
-from aws.callback import SecretToken  # noqa: E402
 
 BUCKET = "oversee-screenshots"
 KEY = "assets/ab/cd/shot.png"
@@ -49,11 +48,6 @@ class _FakeS3:
     def get_object(self, *, Bucket: str, Key: str) -> Mapping[str, Any]:
         require((Bucket, Key) == (BUCKET, KEY), "process() asked S3 for the wrong object")
         return {"Body": io.BytesIO(self._data)}
-
-
-class _FakeSecrets:
-    def get_secret_value(self, *, SecretId: str) -> Mapping[str, Any]:
-        return {"SecretString": "container-check-token"}
 
 
 def drawn_screen() -> bytes:
@@ -87,17 +81,16 @@ def check_process_classifies() -> None:
     data = drawn_screen()
     sent: list[Mapping[str, Any]] = []
     deps = h.Deps(
-        settings=h.Settings("https://django.invalid/internal/classifications", "arn", "assets/"),
+        settings=h.Settings("https://sqs.invalid/results", "assets/"),
         s3=_FakeS3(data),
-        token=SecretToken(_FakeSecrets(), "arn"),
         classify=screen_classifier.classify,
-        send=lambda url, token, body: sent.append(body),
+        send=sent.append,
     )
     result = h.process(sqs_event(data), deps)
     require(result == {"batchItemFailures": []}, f"process() asked for a retry: {result}")
-    require(len(sent) == 1, f"expected one callback, got {len(sent)}")
+    require(len(sent) == 1, f"expected one result, got {len(sent)}")
     body = sent[0]
-    require(body["status"] == "done", f"callback status is {body['status']!r}, not 'done'")
+    require(body["status"] == "done", f"result status is {body['status']!r}, not 'done'")
 
     # NFR-A7: the same scores as calling the package directly on the same bytes.
     direct = screen_classifier.classify(data)
@@ -113,9 +106,8 @@ def check_process_classifies() -> None:
 def check_entry_point() -> None:
     # The real handler() builds boto3 clients from the environment. With an
     # empty batch it never calls AWS, so it needs no network or credentials.
-    os.environ.setdefault("CALLBACK_URL", "https://django.invalid/internal/classifications")
     os.environ.setdefault(
-        "CALLBACK_SECRET_ARN", "arn:aws:secretsmanager:us-east-1:000000000000:secret:check"
+        "RESULTS_QUEUE_URL", "https://sqs.us-east-1.amazonaws.com/000000000000/check-results"
     )
     os.environ.setdefault("ORIGINALS_PREFIX", "assets/")
     os.environ.setdefault("AWS_DEFAULT_REGION", "us-east-1")

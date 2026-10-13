@@ -7,7 +7,6 @@ from typing import Any
 import pytest
 from PIL import Image
 
-from aws.callback import CallbackError, SecretToken
 from aws.handler import Deps, Settings, process
 from screen_classifier import DEFAULT_CONFIG, ScreenClassifier
 from tests.aws.fakes import FakeClientError, FakeS3
@@ -15,10 +14,9 @@ from tests.fakes import FakeBackend
 
 BUCKET = "oversee-screenshots"
 KEY = "assets/ab/cd/secret-looking-key.png"
-TOKEN = "s3cr3t-token-value"
-URL = "https://django.example.com/internal/classifications"
+QUEUE_URL = "https://sqs.us-east-1.amazonaws.com/123456789012/oversee-classifier-results"
 ROW = [0.2, 0.6, 0.05, 0.0, 0.13, 0.02]
-SETTINGS = Settings(callback_url=URL, secret_id="arn:secret", originals_prefix="assets/")
+SETTINGS = Settings(results_queue_url=QUEUE_URL, originals_prefix="assets/")
 
 
 def png() -> bytes:
@@ -27,20 +25,15 @@ def png() -> bytes:
     return buffer.getvalue()
 
 
-class FakeSecrets:
-    def get_secret_value(self, *, SecretId: str) -> dict[str, Any]:
-        return {"SecretString": TOKEN}
-
-
 class FakeSender:
-    """Records callbacks. error makes every send raise it, like Django being down."""
+    """Records results. error makes every send raise it, like the queue being unreachable."""
 
     def __init__(self, error: Exception | None = None) -> None:
         self.error = error
-        self.sent: list[tuple[str, str, Mapping[str, Any]]] = []
+        self.sent: list[Mapping[str, Any]] = []
 
-    def __call__(self, url: str, token: str, body: Mapping[str, Any]) -> None:
-        self.sent.append((url, token, body))
+    def __call__(self, body: Mapping[str, Any]) -> None:
+        self.sent.append(body)
         if self.error is not None:
             raise self.error
 
@@ -50,7 +43,6 @@ def make_deps(s3: FakeS3, sender: FakeSender) -> Deps:
     return Deps(
         settings=SETTINGS,
         s3=s3,
-        token=SecretToken(FakeSecrets(), "arn:secret"),
         classify=classifier.classify,
         send=sender,
     )
@@ -81,8 +73,7 @@ def test_image_is_classified_and_reported_as_done() -> None:
     s3 = FakeS3({(BUCKET, KEY): png()})
     result = process(event(s3_message("m-1", KEY)), make_deps(s3, sender))
     assert result == {"batchItemFailures": []}
-    [(url, token, body)] = sender.sent
-    assert (url, token) == (URL, TOKEN)
+    [body] = sender.sent
     assert body["status"] == "done"
     assert (body["bucket"], body["key"]) == (BUCKET, KEY)
     assert body["top"] == "doc"
@@ -95,7 +86,7 @@ def test_broken_image_is_reported_as_failed_and_not_retried() -> None:
     assert process(event(s3_message("m-1", KEY)), make_deps(s3, sender)) == {
         "batchItemFailures": []
     }
-    [(_, _, body)] = sender.sent
+    [body] = sender.sent
     assert body["status"] == "failed"
     assert body["error"]
 
@@ -106,17 +97,17 @@ def test_too_large_object_is_reported_as_failed_without_download() -> None:
     result = process(event(s3_message("m-1", KEY, size=50 * 2**20 + 1)), make_deps(s3, sender))
     assert result == {"batchItemFailures": []}
     assert s3.calls == []
-    assert sender.sent[0][2]["status"] == "failed"
+    assert sender.sent[0]["status"] == "failed"
 
 
 def test_missing_object_is_reported_as_failed_and_not_retried() -> None:
     sender = FakeSender()
     result = process(event(s3_message("m-1", KEY)), make_deps(FakeS3(), sender))
     assert result == {"batchItemFailures": []}
-    assert sender.sent[0][2]["status"] == "failed"
+    assert sender.sent[0]["status"] == "failed"
 
 
-def test_other_s3_error_is_retried_without_a_callback() -> None:
+def test_other_s3_error_is_retried_without_a_result() -> None:
     sender = FakeSender()
     s3 = FakeS3(errors={(BUCKET, KEY): FakeClientError("AccessDenied")})
     result = process(event(s3_message("m-1", KEY)), make_deps(s3, sender))
@@ -124,18 +115,18 @@ def test_other_s3_error_is_retried_without_a_callback() -> None:
     assert sender.sent == []
 
 
-def test_callback_failure_is_retried() -> None:
-    sender = FakeSender(error=CallbackError("Django answered 503"))
+def test_failed_send_is_retried() -> None:
+    sender = FakeSender(error=FakeClientError("ServiceUnavailable"))
     s3 = FakeS3({(BUCKET, KEY): png()})
     result = process(event(s3_message("m-1", KEY)), make_deps(s3, sender))
     assert result == {"batchItemFailures": [{"itemIdentifier": "m-1"}]}
 
 
-def test_failed_report_that_does_not_reach_django_is_retried() -> None:
-    sender = FakeSender(error=CallbackError("Django answered 503"))
+def test_failed_result_that_is_not_sent_is_retried() -> None:
+    sender = FakeSender(error=FakeClientError("ServiceUnavailable"))
     result = process(event(s3_message("m-1", KEY)), make_deps(FakeS3(), sender))
     assert result == {"batchItemFailures": [{"itemIdentifier": "m-1"}]}
-    assert sender.sent[0][2]["status"] == "failed"
+    assert sender.sent[0]["status"] == "failed"
 
 
 def test_other_objects_are_skipped() -> None:
@@ -159,7 +150,7 @@ def test_only_the_failing_message_is_retried() -> None:
     assert len(sender.sent) == 1
 
 
-def test_duplicate_event_gives_the_same_callback() -> None:
+def test_duplicate_event_gives_the_same_result() -> None:
     sender = FakeSender()
     deps = make_deps(FakeS3({(BUCKET, KEY): png()}), sender)
     process(event(s3_message("m-1", KEY)), deps)
@@ -168,12 +159,12 @@ def test_duplicate_event_gives_the_same_callback() -> None:
     assert sender.sent[0] == sender.sent[1]
 
 
-def test_logs_never_contain_the_key_or_the_token(caplog: pytest.LogCaptureFixture) -> None:
+def test_logs_never_contain_the_key(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
-    # One run through each path: done, failed, retried by S3, retried by callback.
+    # One run through each path: done, failed, retried by S3, retried by a failed send.
     s3 = FakeS3(
         objects={(BUCKET, KEY): png(), (BUCKET, KEY + ".bad.png"): b"broken"},
-        errors={(BUCKET, KEY + ".denied.png"): FakeClientError(f"AccessDenied {KEY} {TOKEN}")},
+        errors={(BUCKET, KEY + ".denied.png"): FakeClientError(f"AccessDenied {KEY}")},
     )
     messages = [
         s3_message("m-1", KEY),
@@ -181,27 +172,28 @@ def test_logs_never_contain_the_key_or_the_token(caplog: pytest.LogCaptureFixtur
         s3_message("m-3", KEY + ".denied.png"),
     ]
     process(event(*messages), make_deps(s3, FakeSender()))
-    process(event(s3_message("m-4", KEY)), make_deps(s3, FakeSender(CallbackError(TOKEN))))
+    process(event(s3_message("m-4", KEY)), make_deps(s3, FakeSender(FakeClientError(KEY))))
 
     logged = "\n".join(r.getMessage() for r in caplog.records)
     assert "secret-looking-key" not in logged
-    assert TOKEN not in logged
     # What the logs may carry (NFR-A5) is there.
     for expected in ("message=m-1", "etag=etag-m-1", "status=done", "status=failed"):
         assert expected in logged
     assert "message=m-3 status=retry error=FakeClientError" in logged
-    assert "message=m-4 status=retry error=CallbackError" in logged
+    assert "message=m-4 status=retry error=FakeClientError" in logged
 
 
 def test_settings_come_from_the_environment() -> None:
-    environ = {
-        "CALLBACK_URL": URL,
-        "CALLBACK_SECRET_ARN": "arn:secret",
-        "ORIGINALS_PREFIX": "assets/",
-    }
+    environ = {"RESULTS_QUEUE_URL": QUEUE_URL, "ORIGINALS_PREFIX": "assets/"}
     assert Settings.from_env(environ) == SETTINGS
 
 
 def test_missing_settings_are_named() -> None:
-    with pytest.raises(RuntimeError, match="CALLBACK_SECRET_ARN, ORIGINALS_PREFIX"):
-        Settings.from_env({"CALLBACK_URL": URL, "ORIGINALS_PREFIX": ""})
+    with pytest.raises(RuntimeError, match="RESULTS_QUEUE_URL, ORIGINALS_PREFIX"):
+        Settings.from_env({"ORIGINALS_PREFIX": ""})
+
+
+def test_old_callback_settings_are_not_enough() -> None:
+    environ = {"CALLBACK_URL": "https://x", "CALLBACK_SECRET_ARN": "arn", "ORIGINALS_PREFIX": "a/"}
+    with pytest.raises(RuntimeError, match="RESULTS_QUEUE_URL"):
+        Settings.from_env(environ)

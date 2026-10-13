@@ -34,24 +34,18 @@ import aws.handler as h  # loads the model here, as in Lambda's init phase
 loaded_at_import = screen_classifier._default is not None
 
 from PIL import Image
-from aws.callback import SecretToken
 from tests.aws.fakes import FakeS3
 
 buffer = io.BytesIO()
 Image.new("RGB", (1280, 720), (0, 90, 160)).save(buffer, format="PNG")
 data = buffer.getvalue()
 
-class Secrets:
-    def get_secret_value(self, *, SecretId):
-        return {{"SecretString": "token"}}
-
 sent = []
 deps = h.Deps(
-    settings=h.Settings("https://django.invalid/internal/classifications", "arn", "assets/"),
+    settings=h.Settings("https://sqs.invalid/results", "assets/"),
     s3=FakeS3({{("oversee-screenshots", "assets/ab/cd/shot.png"): data}}),
-    token=SecretToken(Secrets(), "arn"),
     classify=screen_classifier.classify,
-    send=lambda url, token, body: sent.append(body),
+    send=sent.append,
 )
 record = {{
     "eventSource": "aws:s3",

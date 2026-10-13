@@ -55,3 +55,17 @@ class FakeS3:
         body = FakeBody(self.objects[(Bucket, Key)])
         self.bodies.append(body)
         return {"Body": body}
+
+
+class FakeSQS:
+    """An SQS client that records sent messages. error makes every send raise it."""
+
+    def __init__(self, error: Exception | None = None) -> None:
+        self.error = error
+        self.sent: list[tuple[str, str]] = []
+
+    def send_message(self, *, QueueUrl: str, MessageBody: str) -> dict[str, Any]:
+        if self.error is not None:
+            raise self.error
+        self.sent.append((QueueUrl, MessageBody))
+        return {"MessageId": f"sqs-{len(self.sent)}"}
