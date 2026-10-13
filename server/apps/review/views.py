@@ -45,15 +45,21 @@ VARIANT_FOR = {
 
 @supervisor_only
 def screenshots(request: HttpRequest) -> HttpResponse:
-    """One person's day, as a sheet of frames.
+    """One person, the last 24 hours, as a sheet of frames.
 
-    The whole product, as far as a supervisor is concerned: pick a person,
-    pick a day, read it. Everything is chosen with the query string rather
-    than by navigating into a machine, because the question is always about a
-    person on a date and never about a device identifier.
+    The whole product, as far as a supervisor is concerned. The page opens on
+    a rolling window that ends now, because the question it is opened with is
+    "what has this person been doing", and a calendar day answers that badly:
+    first thing in the morning the day is nearly empty, and at midnight it
+    resets and hides the evening that just happened. The window is always the
+    24 hours up to the current hour instead.
+
+    The calendar is still there for looking further back. Picking an older day
+    shows that whole day, midnight to midnight, which is the right shape for
+    history that is no longer moving. Picking today returns to the live window.
 
     An hour with nothing in it is left out of the detail but kept in the band
-    at the top, so a day is never silently shortened to the part that has
+    at the top, so the window is never silently shortened to the part that has
     pictures in it.
     """
     devices = list(_visible_devices(request).order_by("hostname"))
@@ -61,17 +67,51 @@ def screenshots(request: HttpRequest) -> HttpResponse:
         return render(request, "review/nobody.html", {})
 
     chosen = _chosen_device(request, devices)
-    day = _parse_day(request.GET.get("day")) or timezone.localdate()
-    since = timezone.make_aware(datetime.combine(day, time.min), timezone.get_current_timezone())
+    today = timezone.localdate()
+    day = _parse_day(request.GET.get("day"))
+
+    # No day asked for, or today asked for, both mean the live window. Today as
+    # a fixed calendar day is the shape this page exists to avoid, so it is
+    # never shown: asking for it lands on the rolling view instead. The
+    # condition is repeated here rather than read from `live` so the type
+    # checker can see that `day` is a real date in the branch that uses it.
+    if day is None or day >= today:
+        live = True
+        since = _live_since()
+        view_day: date | None = None
+        day_value = ""
+        focus_date = today
+        previous_query = _query(chosen, today - timedelta(days=1))
+        # Nothing comes after the window that ends now.
+        next_query = ""
+    else:
+        live = False
+        since = timezone.make_aware(
+            datetime.combine(day, time.min), timezone.get_current_timezone()
+        )
+        view_day = day
+        day_value = day.isoformat()
+        focus_date = day
+        previous_query = _query(chosen, day - timedelta(days=1))
+        # Stepping forward out of yesterday lands on the live window rather
+        # than on today-as-a-calendar-day, which this page does not show.
+        next_query = (
+            _live_query(chosen)
+            if day + timedelta(days=1) >= today
+            else _query(chosen, day + timedelta(days=1))
+        )
 
     sheet = sheet_for(chosen, since=since)
-    today = timezone.localdate()
 
     return render(
         request,
         "review/screenshots.html",
         {
             "sheet": sheet,
+            "live": live,
+            # The date of the window being read, or None while live. The
+            # template shows "Last 24 hours" rather than a date when it is None.
+            "view_day": view_day,
             # Newest hour first. The question a supervisor opens this page
             # with is "what is happening now", so the latest frame should be
             # the first thing on the page rather than the last. The band at
@@ -79,21 +119,52 @@ def screenshots(request: HttpRequest) -> HttpResponse:
             # would be unreadable.
             "hours": [hour for hour in reversed(sheet.hours) if hour.has_anything],
             "hidden_hours": sum(1 for hour in sheet.hours if not hour.has_anything),
+            # Five labels under the band, spaced across the window. Computed
+            # rather than fixed, because a rolling window does not start at
+            # midnight and its left edge is some arbitrary hour.
+            "clock_ticks": _clock_ticks(sheet, since),
             "person": _name_of(chosen),
             "people": [{"device": device, "label": _name_of(device)} for device in devices],
-            "previous_query": _query(chosen, day - timedelta(days=1)),
-            # Empty for today, which the template renders as a dead arrow
-            # rather than a link into a day that has not happened.
-            "next_query": "" if day >= today else _query(chosen, day + timedelta(days=1)),
-            "today_query": _query(chosen, today),
+            "previous_query": previous_query,
+            "next_query": next_query,
+            "today_query": _live_query(chosen),
+            # The day the calendar highlights, empty while live so nothing is
+            # marked chosen. Also the day the person-picker carries, so
+            # switching person stays in whichever view you were in.
+            "day_value": day_value,
+            # A real date for the calendar to open on, even while live.
+            "focus_date": focus_date,
             # Caps the date picker, so nobody can navigate into a day that
             # has not happened.
             "today": today,
-            # Only today can gain frames while somebody is reading it, so
-            # only today polls.
-            "is_today": day == today,
         },
     )
+
+
+def _live_since() -> datetime:
+    """The start of the rolling 24-hour window: 23 hours before this one.
+
+    Aligned to the top of the hour so the band's columns and its labels fall
+    on round times rather than on whatever minute it happens to be.
+    """
+    now = timezone.localtime()
+    floor = now.replace(minute=0, second=0, microsecond=0)
+    return floor - timedelta(hours=23)
+
+
+def _clock_ticks(sheet: Any, since: datetime) -> list[str]:
+    """Five evenly spaced hour labels across the band."""
+    end = timezone.localtime(since + timedelta(hours=24)).strftime("%H:%M")
+    # A calendar day ends at the next midnight, which reads better as 24:00
+    # than as a second 00:00 at the far end of the same band.
+    if end == "00:00":
+        end = "24:00"
+    return [sheet.hours[index].label for index in (0, 6, 12, 18)] + [end]
+
+
+def _live_query(device: Device) -> str:
+    """The query string for the live window: a person and no day."""
+    return f"device={device.pk}"
 
 
 def _chosen_device(request: HttpRequest, devices: list[Device]) -> Device:
@@ -162,8 +233,17 @@ def pulse(request: HttpRequest) -> JsonResponse:
     nothing has changed, and nothing changes on most polls.
     """
     device = _chosen_device(request, list(_visible_devices(request)))
-    day = _parse_day(request.GET.get("day")) or timezone.localdate()
-    since = timezone.make_aware(datetime.combine(day, time.min), timezone.get_current_timezone())
+    today = timezone.localdate()
+    day = _parse_day(request.GET.get("day"))
+    # Must match the view's own windowing, or the count the page compares
+    # against would be measured over a different stretch of time than the
+    # frames it is deciding whether to refresh.
+    if day is None or day >= today:
+        since = _live_since()
+    else:
+        since = timezone.make_aware(
+            datetime.combine(day, time.min), timezone.get_current_timezone()
+        )
 
     captures = Screenshot.objects.filter(
         device=device, captured_at__gte=since, captured_at__lt=since + timedelta(days=1)

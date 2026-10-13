@@ -1,6 +1,6 @@
 {% extends "review/base.html" %}
 
-{% block title %}{{ person }}, {{ sheet.day|date:"j M" }} — Oversee{% endblock %}
+{% block title %}{{ person }}{% if live %} — last 24 hours{% else %}, {{ view_day|date:"j M" }}{% endif %} — Oversee{% endblock %}
 
 {% block style %}
     /* ---- the day, in one band --------------------------------------- */
@@ -503,7 +503,7 @@
     <div class="when-form">
       <button class="daypick" id="daypick" type="button"
               aria-haspopup="dialog" aria-expanded="false">
-        <span id="daypick-label">{{ sheet.day|date:"D j M Y" }}</span>
+        <span id="daypick-label">{% if live %}Last 24 hours{% else %}{{ view_day|date:"D j M Y" }}{% endif %}</span>
         <svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true">
           <path d="M3 3h10v10H3z" fill="none" stroke="currentColor" stroke-width="1.4"/>
           <path d="M3 6.5h10M6 2v2.5M10 2v2.5" stroke="currentColor" stroke-width="1.4"/>
@@ -528,7 +528,7 @@
       </div>
     </div>
 
-    <a class="jump" href="?{{ today_query }}">Today</a>
+    <a class="jump" href="?{{ today_query }}">Now</a>
 
     <form class="picker" method="get">
       <label for="who">Person</label>
@@ -540,7 +540,7 @@
           </option>
         {% endfor %}
       </select>
-      <input type="hidden" name="day" value="{{ sheet.day|date:'Y-m-d' }}">
+      <input type="hidden" name="day" value="{{ day_value }}">
       <noscript><button class="jump" type="submit">Show</button></noscript>
     </form>
   </div>
@@ -571,7 +571,7 @@
       {% endfor %}
     </div>
     <div class="clock">
-      <span>00:00</span><span>06:00</span><span>12:00</span><span>18:00</span><span>24:00</span>
+      {% for tick in clock_ticks %}<span>{{ tick }}</span>{% endfor %}
     </div>
 
     {% if sheet.totals %}
@@ -782,15 +782,17 @@
     {% if hidden_hours %}
       <p class="quiet-hours">
         {{ hidden_hours }} hour{{ hidden_hours|pluralize }} with nothing recorded are not shown.
-        The band above covers the whole day.
+        The band above covers the whole window.
       </p>
     {% endif %}
   {% else %}
     <div class="empty">
-      <h2>Nothing recorded on this day</h2>
+      <h2>{% if live %}Nothing in the last 24 hours{% else %}Nothing recorded on this day{% endif %}</h2>
       <p>
         Either the agent was not running on {{ person }}&rsquo;s machine, or it had not been
-        set up yet. Try another day, or check the machine.
+        set up yet.
+        {% if live %}Pick a day to look further back, or check the machine.
+        {% else %}Try another day, or check the machine.{% endif %}
       </p>
     </div>
   {% endif %}
@@ -810,9 +812,11 @@
       var grid = document.getElementById("cal-grid");
       var title = document.getElementById("cal-month");
       var device = "{{ sheet.device.id }}";
-      var chosen = "{{ sheet.day|date:'Y-m-d' }}";
+      // Empty while live, so no day is marked as chosen; today is still
+      // outlined. A real date drives which month opens either way.
+      var chosen = "{{ day_value }}";
       var today = "{{ today|date:'Y-m-d' }}";
-      var showing = new Date(chosen + "T00:00:00");
+      var showing = new Date("{{ focus_date|date:'Y-m-d' }}" + "T00:00:00");
       var counts = {};
 
       var MONTHS = ["January", "February", "March", "April", "May", "June",
@@ -947,14 +951,15 @@
     and swap the two regions that can change, which keeps your scroll
     position, your place in the viewer, and the open calendar.
 
-    Today only. A past day cannot change, so polling one is pure traffic.
+    The live window only. A past day cannot change, so polling one is pure
+    traffic.
   {% endcomment %}
-  {% if is_today %}
+  {% if live %}
     <script>
       (function () {
         var EVERY = 30000;
         var known = {{ sheet.captures }};
-        var where = "{% url 'review:pulse' %}?device={{ sheet.device.id }}&day={{ sheet.day|date:'Y-m-d' }}";
+        var where = "{% url 'review:pulse' %}?device={{ sheet.device.id }}&day={{ day_value }}";
         var busy = false;
 
         function swap() {
