@@ -11,9 +11,12 @@ namespace Oversee.Core.Hosting;
 /// and where to keep local files.
 /// </remarks>
 /// <param name="ServerBaseUrl">
-/// The Oversee server, with scheme. The agent refuses plain HTTP outside
-/// loopback: it carries screenshots and a bearer credential, and a downgrade
-/// is not something a monitored person can be asked to notice.
+/// The Oversee server, with scheme. The agent refuses plain HTTP to a public
+/// host — it carries screenshots and a bearer credential, and sending those
+/// across the internet in the clear is not something a configuration file may
+/// ask for. Plain HTTP is allowed to a private address (loopback or a LAN
+/// range), which is the deliberate trade for an office deployment where the
+/// server has no certificate and everything stays on the local network.
 /// </param>
 /// <param name="DataDirectory">
 /// Where the spool, credentials and cached policy live. Under
@@ -37,25 +40,66 @@ public sealed record AgentOptions(string ServerBaseUrl, string DataDirectory)
     /// The same rule, for the one caller that has an address but no options yet.
     /// </summary>
     /// <remarks>
-    /// Enrolment is that caller: the person types the server address into the
-    /// setup window, and a plain-HTTP address has to be refused before the
-    /// enrolment code is spent rather than after. Static so the rule lives in
-    /// one place — two copies of a security check are one copy and a
-    /// liability.
+    /// Enrolment is that caller: a plain-HTTP public address has to be refused
+    /// before the device joins rather than after. Static so the rule lives in
+    /// one place — two copies of a security check are one copy and a liability.
     ///
-    /// Loopback is allowed only over HTTP or HTTPS. The earlier version
-    /// allowed any scheme on loopback, which would have accepted addresses
-    /// the HTTP client cannot use anyway.
+    /// HTTPS is accepted anywhere. Plain HTTP is accepted only to a private
+    /// address — loopback, or a LAN range — because that traffic never leaves
+    /// the local network. A plain-HTTP public host is still refused: that is
+    /// the case where screenshots would cross the internet in the clear.
     /// </remarks>
     public static bool IsAcceptableTransport(string? serverBaseUrl) =>
         Uri.TryCreate(serverBaseUrl, UriKind.Absolute, out var uri)
         && (uri.Scheme == Uri.UriSchemeHttps
-            || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback));
+            || (uri.Scheme == Uri.UriSchemeHttp && IsPrivateHost(uri)));
+
+    /// <summary>
+    /// Whether the address is on the local machine or a private LAN, where
+    /// plain HTTP stays on the local network rather than crossing the internet.
+    /// </summary>
+    /// <remarks>
+    /// Only a literal IP address counts. A hostname is not classified — it
+    /// could resolve anywhere — so <c>http://</c> to a name is still refused,
+    /// and an office deployment uses the server's LAN IP, which is exactly what
+    /// the download page bakes into the config.
+    /// </remarks>
+    private static bool IsPrivateHost(Uri uri)
+    {
+        if (!System.Net.IPAddress.TryParse(uri.Host, out var ip))
+        {
+            return false;
+        }
+
+        if (System.Net.IPAddress.IsLoopback(ip))
+        {
+            return true;
+        }
+
+        var bytes = ip.GetAddressBytes();
+        if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
+        {
+            // RFC 1918 private ranges, plus link-local 169.254.0.0/16.
+            return bytes[0] == 10
+                || (bytes[0] == 172 && bytes[1] is >= 16 and <= 31)
+                || (bytes[0] == 192 && bytes[1] == 168)
+                || (bytes[0] == 169 && bytes[1] == 254);
+        }
+
+        if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6)
+        {
+            // Unique-local fc00::/7 and link-local fe80::/10.
+            return (bytes[0] & 0xFE) == 0xFC || (bytes[0] == 0xFE && (bytes[1] & 0xC0) == 0x80);
+        }
+
+        return false;
+    }
 
     /// <summary>Why the address was refused, for a message somebody reads.</summary>
     public string TransportProblem =>
         !Uri.TryCreate(ServerBaseUrl, UriKind.Absolute, out _)
             ? $"'{ServerBaseUrl}' is not a valid server address."
-            : $"'{ServerBaseUrl}' is not secure. Oversee only connects over HTTPS, because it "
-              + "sends screenshots and an access token.";
+            : $"'{ServerBaseUrl}' is not secure. Oversee connects over HTTPS to a public server, "
+              + "or over http only to a private LAN address, because it sends screenshots and "
+              + "an access token.";
 }

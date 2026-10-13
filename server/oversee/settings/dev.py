@@ -19,7 +19,11 @@ SECRET_KEY = env.str(
     default="django-insecure-local-development-only-key-0123456789abcdef",
 )
 
-ALLOWED_HOSTS = ["localhost", "127.0.0.1", "[::1]"]
+# Any host, because in development the server is also reached from the office
+# LAN by whatever IP DHCP gave this PC, and that address changes. Safe only
+# because this is the development module — production reads a fixed allow-list
+# from OVERSEE_ALLOWED_HOSTS with no default and refuses to start without it.
+ALLOWED_HOSTS = ["*"]
 
 # The Vite dev server runs on a different port, so the SPA's session requests
 # need their origin trusted for CSRF.
