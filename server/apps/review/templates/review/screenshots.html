@@ -433,13 +433,26 @@
     .totals .slice b { font-family: var(--mono); font-weight: 500; }
     .totals .slice span { color: var(--dim); }
 
+    /* The pager floats at the foot of the screen, pinned there while the
+       frames scroll past, so stepping to the next page never means scrolling
+       to the very bottom first — the spot the selection bar used to hold. */
     .pager {
+      position: sticky;
+      bottom: 14px;
+      z-index: 14;
       display: flex;
       align-items: center;
       gap: 16px;
       justify-content: center;
-      padding: 26px 0 6px;
       flex-wrap: wrap;
+      width: fit-content;
+      max-width: calc(100% - 28px);
+      margin: 26px auto 0;
+      padding: 10px 18px;
+      background: var(--raise);
+      border: 1px solid var(--edge);
+      border-radius: 11px;
+      box-shadow: 0 10px 34px rgba(0, 0, 0, .55);
     }
     .pager-at { color: var(--dim); font-size: 13px; }
 
