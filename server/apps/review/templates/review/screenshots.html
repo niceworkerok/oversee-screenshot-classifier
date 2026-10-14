@@ -718,7 +718,7 @@
     <div class="ribbon" aria-hidden="true">
       {% for mark in sheet.ribbon %}
         <div class="col{% if mark.held %} held{% endif %}"
-             title="{{ mark.label }} — {{ mark.minutes }} min worked">
+             title="{{ mark.label }} — {{ mark.minutes }} min coding">
           <div class="present" style="height: {{ mark.present }}%"></div>
           <div class="worked" style="height: {{ mark.worked }}%"></div>
         </div>
@@ -747,8 +747,8 @@
     {% endif %}
 
     <div class="key">
-      <span><i class="active"></i>Working</span>
-      <span><i class="present"></i>At the machine, not working</span>
+      <span><i class="active"></i>Coding</span>
+      <span><i class="present"></i>Research</span>
       <span><i class="suppressed"></i>A rule held the picture back</span>
       <span><i></i>Nothing recorded</span>
     </div>
@@ -825,7 +825,7 @@
       <section class="hour">
         <div>
           <div class="when">{% if live %}{{ hour.starts_at|naturaltime }}{% else %}{{ hour.label }}{% endif %}</div>
-          <div class="worked">{{ hour.worked }} worked</div>
+          <div class="worked">{{ hour.worked }} coding</div>
         </div>
 
         <div class="strip">

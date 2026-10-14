@@ -39,7 +39,7 @@ from apps.org.models import Organization
 # comes last.
 DEFAULTS: list[dict[str, Any]] = [
     {
-        "name": "Development",
+        "name": "Coding",
         "colour": "#35e6ff",
         "position": 10,
         "processes": [
