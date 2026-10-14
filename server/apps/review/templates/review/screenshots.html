@@ -25,16 +25,35 @@
       background: linear-gradient(90deg, transparent, rgba(53, 230, 255, .55), transparent);
     }
 
+    /* The person, named plainly and large — the page's one real heading, so a
+       supervisor is never in doubt about whose day they are reading. */
+    .day-head {
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+      flex-wrap: wrap;
+      margin-bottom: 22px;
+    }
+    .who-title {
+      margin: 0;
+      font-size: 31px;
+      font-weight: 700;
+      line-height: 1;
+      letter-spacing: -0.03em;
+      color: var(--text);
+    }
+    .who-when { color: var(--dim); font-size: 14px; }
+
     .figures { display: flex; align-items: flex-end; gap: 28px; flex-wrap: wrap; }
 
     .figures .big {
       font-family: var(--mono);
-      font-size: 46px;
+      font-size: 54px;
       font-weight: 500;
       line-height: 1;
       letter-spacing: -0.03em;
       color: var(--cyan);
-      text-shadow: 0 0 28px rgba(53, 230, 255, .4);
+      text-shadow: 0 0 30px rgba(53, 230, 255, .42);
     }
     .figures .caption { color: var(--dim); margin-top: 7px; }
     .figures .aside { margin-left: auto; color: var(--dim); text-align: right; line-height: 1.7; }
@@ -488,32 +507,36 @@
     .viewer-count { margin-left: auto; font-family: var(--mono); color: var(--dim); }
 
     .viewer-close {
-      width: 38px; height: 38px;
-      border: 1px solid var(--edge);
-      border-radius: 7px;
-      background: var(--panel);
+      width: 40px; height: 40px;
+      border: 1px solid var(--edge-2);
+      border-radius: 50%;
+      background: rgba(17, 24, 49, .6);
+      backdrop-filter: blur(8px);
       color: var(--text);
       font: inherit;
-      font-size: 17px;
+      font-size: 18px;
       cursor: pointer;
+      transition: border-color .15s, color .15s, box-shadow .15s;
     }
     .viewer-close:hover { border-color: var(--cyan); color: var(--cyan); box-shadow: var(--glow); }
 
     /* Deleting: magenta, because it is the one destructive, unrecoverable
-       control on the page. */
+       control on the page. A pill, to sit with the round controls. */
     .v-del { margin: 0; display: inline-flex; }
     .viewer-del {
-      height: 38px;
-      padding: 0 14px;
+      height: 40px;
+      padding: 0 16px;
       border: 1px solid rgba(255, 79, 178, .5);
-      border-radius: 7px;
-      background: var(--panel);
+      border-radius: 999px;
+      background: rgba(17, 24, 49, .6);
+      backdrop-filter: blur(8px);
       color: var(--magenta);
       font: inherit;
       font-size: 14px;
       cursor: pointer;
+      transition: background .15s, box-shadow .15s;
     }
-    .viewer-del:hover { background: rgba(255, 79, 178, .12); box-shadow: 0 0 14px rgba(255, 79, 178, .35); }
+    .viewer-del:hover { background: rgba(255, 79, 178, .14); box-shadow: 0 0 14px rgba(255, 79, 178, .35); }
 
     /* The row of bulk-delete controls under the band. */
     .manage {
@@ -617,22 +640,24 @@
       position: absolute;
       top: 50%;
       transform: translateY(-50%);
-      width: 52px; height: 72px;
-      border: 1px solid var(--edge);
-      border-radius: 9px;
-      background: rgba(14, 17, 32, .9);
+      width: 58px; height: 58px;
+      border: 1px solid var(--edge-2);
+      border-radius: 50%;
+      background: rgba(17, 24, 49, .62);
+      backdrop-filter: blur(8px);
       color: var(--text);
       font: inherit;
       font-size: 22px;
       cursor: pointer;
+      transition: border-color .15s, color .15s, box-shadow .15s;
     }
-    .viewer-step.back { left: 18px; }
-    .viewer-step.on { right: 18px; }
+    .viewer-step.back { left: 22px; }
+    .viewer-step.on { right: 22px; }
     .viewer-step:hover { border-color: var(--cyan); color: var(--cyan); box-shadow: var(--glow); }
     .viewer-step:disabled { opacity: .3; cursor: default; box-shadow: none; border-color: var(--edge); }
 
     @media (max-width: 640px) {
-      .viewer-step { width: 42px; height: 58px; font-size: 18px; }
+      .viewer-step { width: 48px; height: 48px; font-size: 18px; }
       .viewer-bar { gap: 10px; padding: 11px 14px; flex-wrap: wrap; }
       .viewer-app { display: none; }
     }
@@ -641,7 +666,8 @@
       .hour { grid-template-columns: 1fr; gap: 14px; }
       .hour .when { font-size: 15px; }
       .strip { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 14px; }
-      .figures .big { font-size: 38px; }
+      .who-title { font-size: 25px; }
+      .figures .big { font-size: 42px; }
       .figures .aside { margin-left: 0; text-align: left; }
       .ribbon { height: 38px; }
     }
@@ -706,6 +732,10 @@
   {% endfor %}
 
   <section class="day" id="day-card">
+    <div class="day-head">
+      <h1 class="who-title">{{ person }}</h1>
+      <span class="who-when">{% if live %}Last 24 hours{% else %}{{ view_day|date:"l j F Y" }}{% endif %}</span>
+    </div>
     <div class="figures">
       <div>
         <div class="big">{{ sheet.worked }}</div>

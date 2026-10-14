@@ -81,23 +81,39 @@
       position: fixed;
       top: -30vh; bottom: -30vh;
       left: 0;
-      width: 44vw;
+      width: 46vw;
       pointer-events: none;
       z-index: 0;
+      /* A defined beam: a soft cyan body with a brighter core and a crisp
+         leading edge, so it reads as a scan passing through rather than a
+         vague glow. */
       background: linear-gradient(90deg,
-        transparent, rgba(53, 230, 255, .07) 45%, rgba(139, 123, 255, .05) 55%, transparent);
-      filter: blur(26px);
+        transparent 8%,
+        rgba(53, 230, 255, .10) 46%,
+        rgba(120, 205, 255, .17) 64%,
+        rgba(220, 245, 255, .13) 73%,
+        transparent 82%);
+      filter: blur(18px);
       opacity: 0;
-      transform: rotate(9deg) translateX(-80vw);
-      animation: sweep 19s linear infinite;
+      transform: rotate(9deg) translateX(-85vw);
+      animation: sweep 14s linear infinite;
       will-change: transform, opacity;
     }
+    /* A second, wider and fainter pass, offset in time so the room is rarely
+       fully dark — a pulse of life rather than one lonely stroke. */
+    .sweep.alt {
+      width: 30vw;
+      background: linear-gradient(90deg,
+        transparent, rgba(139, 123, 255, .10) 55%, transparent);
+      filter: blur(34px);
+      animation-delay: -7s;
+    }
     @keyframes sweep {
-      0%   { transform: rotate(9deg) translateX(-80vw); opacity: 0; }
-      9%   { opacity: 1; }
-      72%  { opacity: 1; }
-      80%  { transform: rotate(9deg) translateX(210vw); opacity: 0; }
-      100% { transform: rotate(9deg) translateX(210vw); opacity: 0; }
+      0%   { transform: rotate(9deg) translateX(-85vw); opacity: 0; }
+      6%   { opacity: 1; }
+      68%  { opacity: 1; }
+      76%  { transform: rotate(9deg) translateX(215vw); opacity: 0; }
+      100% { transform: rotate(9deg) translateX(215vw); opacity: 0; }
     }
 
     /* A quiet vignette for depth, so the lit centre falls off into the
@@ -496,6 +512,7 @@
 </head>
 <body>
   <div class="sweep" aria-hidden="true"></div>
+  <div class="sweep alt" aria-hidden="true"></div>
   <div class="layout">
     <aside class="rail">
       <a class="mark" href="{% url 'review:screenshots' %}">
