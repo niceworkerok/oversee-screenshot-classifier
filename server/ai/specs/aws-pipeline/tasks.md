@@ -86,7 +86,7 @@ a second SQS queue that Django fetches from (spec §6, design §2.2 and §4).
   (which ends in `batchItemFailures`); the log test checks that no line contains the key; the
   offline test checks the sent message's scores equal `classify()` on the same bytes.
   Covers FR-A3, FR-A4, FR-A5, FR-A10, NFR-A5.
-- [ ] **A-20 Console guide for the results queue.** Update [console-setup.md](console-setup.md):
+- [x] **A-20 Console guide for the results queue.** Update [console-setup.md](console-setup.md):
   remove the secret (§5) and the recorder Lambda (§8); add the results queue (14-day retention,
   60 s visibility timeout, 20 s receive wait, SSE), Django's IAM user with its access key and
   receive-and-delete policy, `sqs:SendMessage` in the classifier role, `RESULTS_QUEUE_URL` on
@@ -97,21 +97,21 @@ a second SQS queue that Django fetches from (spec §6, design §2.2 and §4).
 
 ## Phase 3 — Deploy to the dev account
 
-- [ ] **A-11 Console setup.** Follow [console-setup.md](console-setup.md) §4–12 (after A-20):
-  bucket, input queue (no DLQ) and its policy for S3, results queue, IAM role and Django's IAM
-  user per design §5,
-  classifier Lambda (container image, 4096 MB, 60 s) and its SQS trigger (batch 1, max
-  concurrency 5, partial failures), bucket notification on the originals prefix, alarm on the
-  age of the oldest message.
+- [ ] **A-11 Console setup.** Follow [console-setup.md](console-setup.md) §4–12, except §8
+  (Django's user), which waits for A-15: bucket, results queue, input queue (no DLQ) and its
+  policy for S3, the classifier role per design §5, classifier Lambda (container image built
+  after A-19, 4096 MB, 60 s) and its SQS trigger (batch 1, max concurrency 5, partial
+  failures), bucket notification on the originals prefix, and an alarm on the age of the oldest
+  message in each queue.
   Done: each section's check is confirmed from a screenshot, and the S3 test event reaches the
   queue without starting a classification. Covers FR-A8, FR-A10, FR-A11, NFR-A6, NFR-A9.
 - [ ] **A-12 Measure cold starts.** Time the init phase and the first request after a quiet
   period, from CloudWatch.
   Done: numbers saved in `eval/RESULTS.md`, and a yes/no on whether the 10 s init limit is
   exceeded. Covers NFR-A2.
-- [ ] **A-13 End-to-end test.** The recorder Lambda from the guide stands in for Django. Upload
-  test images (drawn screens, no real screenshots), including a missing-object case, then check
-  AC-A1 to AC-A6. Finally follow the guide's removal section and check AC-A7.
+- [ ] **A-13 End-to-end test.** Results are read by polling the results queue in the Console,
+  in place of Django. Upload test images (drawn screens, no real screenshots), including a
+  missing-object case, then check AC-A1 to AC-A6. Finally follow the guide's removal section and check AC-A7.
   Done: each AC is checked and the result is written down. Covers AC-A1 to AC-A7.
 
 ## Phase 4 — Tune and hand over

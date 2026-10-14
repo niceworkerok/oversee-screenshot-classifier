@@ -6,18 +6,12 @@ This guide sets up the whole pipeline by clicking through the AWS Console. Nothi
 on your computer. It is the record of how the pipeline is set up (design §6): if you change a
 setting in the Console, change it here first.
 
-> **Partly out of date (2026-10-13).** Results now go to a results queue that Django fetches
-> from, not to a callback (design §2.2). Sections 0 to 4 and 6 are unaffected. Sections 5
-> (secret), 7 (role), 8 (recorder), 9 (Lambda settings), 10 (its check), 11 (alarm), 12 (first
-> test), and 13 (removal) still describe the callback and are rewritten in task A-20. Stop after
-> §4 until then.
-
 Do the sections in order. Each one ends with a **Check**. Send a screenshot of the check before
 moving on, so mistakes are caught early rather than at the end.
 
-**Never put the callback token in a screenshot or a chat.** It appears in three places: the
-CloudShell output in §5, the Secrets Manager "Retrieve secret value" view, and the recorder
-Lambda's environment variables in §8. Do not screenshot those three screens.
+**Never put Django's secret access key in a screenshot or a chat.** It appears once, when it
+is created in §8. Do not screenshot that screen. Screenshots elsewhere show your account ID,
+which is fine to send here but should not be committed to the repository.
 
 ## 0. Before you start
 
@@ -36,18 +30,20 @@ menu. Wherever this guide says `ACCOUNT_ID`, type those 12 digits **without dash
 | ECR repository (stores the image) | `oversee-classifier` |
 | Build source bucket (holds the code zip) | `oversee-build-source-ACCOUNT_ID` |
 | CodeBuild project (builds the image) | `oversee-classifier-image` |
-| S3 bucket | `oversee-screenshots-ACCOUNT_ID` |
-| Secret (callback token) | `oversee/classifier/callback-token` |
-| SQS queue | `oversee-classifier-queue` |
+| Screenshot bucket | `oversee-screenshots-ACCOUNT_ID` |
+| Results queue (Django fetches from it) | `oversee-classifier-results` |
+| Input queue (S3 events) | `oversee-classifier-queue` |
 | IAM role for the classifier | `oversee-classifier-lambda-role` |
-| Recorder Lambda (stands in for Django while testing) | `oversee-callback-recorder` |
+| IAM user for Django's fetcher | `oversee-django-results-reader` |
 | Classifier Lambda | `oversee-classifier` |
 | Bucket notification | `classify-originals` |
-| Alarm | `oversee-classifier-stuck-messages` |
+| Alarm on the input queue | `oversee-classifier-stuck-messages` |
+| Alarm on the results queue | `oversee-classifier-stuck-results` |
 | Alarm email topic | `oversee-classifier-alerts` |
 
-**Cost.** While nothing is being classified, the setup costs about $1 a month: the image in ECR
-(about $0.30), the secret ($0.40), and the alarm ($0.10). Each image build costs about $0.25.
+**Cost.** While nothing is being classified, the setup costs well under $1 a month: the images
+in ECR (about $0.20 each, at most three kept) and the two alarms ($0.10 each). The queues are
+inside SQS's free tier. Each image build costs a few cents.
 Classifying is estimated in design §8. The budget in §1 warns you before any of this grows.
 
 **Permissions.** If a screen says "access denied" or "not authorized", stop and send a
@@ -241,33 +237,31 @@ decision 1).
 **Check:** the bucket exists, its **Permissions** tab shows "Block all public access: On", and
 its **Properties** tab shows versioning **Disabled**.
 
-## 5. Callback token (Secrets Manager)
+## 5. Results queue (SQS)
 
-The classifier sends this token with every result, and Django (for now, the recorder) refuses
-results without it.
+The classifier puts every result here, and Django fetches them (design §4). Nothing in AWS ever
+connects to Django.
 
-1. Click the **CloudShell** icon (`>_`) to the right of the search bar. A terminal opens at the
-   bottom of the page.
-2. Type this and press Enter:
+1. Search **SQS**, click **Create queue**.
+2. Type: **Standard**. Name: `oversee-classifier-results`.
+3. Configuration:
+   - Visibility timeout: `60` **Seconds**.
+   - Message retention period: `14` **Days** (the maximum, so results survive a long stop of
+     Django's fetcher).
+   - Delivery delay: `0`.
+   - Receive message wait time: `20` **Seconds** (long polling, so an idle fetcher costs almost
+     nothing).
+4. Encryption: **Enabled**, key type **Amazon SQS key (SSE-SQS)**.
+5. Access policy: leave **Basic** with "Only the queue owner" for both senders and receivers.
+   The classifier role (§7) and Django's user (§8) get their rights from IAM instead.
+6. Redrive allow policy: **Disabled**. Dead-letter queue: **Disabled** (design §4).
+7. Click **Create queue**. From its **Details**, copy the **ARN** (you need it in §7 and §8) and
+   the **URL** (you need it in §9).
 
-   ```bash
-   openssl rand -hex 32
-   ```
+**Check:** the queue's **Details** show visibility timeout 1 minute, retention 14 days, receive
+message wait time 20 seconds, encryption SSE-SQS, and no dead-letter queue.
 
-3. It prints 64 letters and digits. That is the token. Keep the CloudShell tab open; you paste
-   the token twice (here and in §8). Do not screenshot it.
-4. Search **Secrets Manager**, click **Store a new secret**.
-5. Secret type: **Other type of secret**. Click the **Plaintext** tab, delete what is there, and
-   paste only the token (no quotes, no braces).
-6. Encryption key: **aws/secretsmanager**. Click **Next**.
-7. Secret name: `oversee/classifier/callback-token`. Click **Next**.
-8. Leave rotation off. Click **Next**, then **Store**.
-9. Open the secret and copy its **Secret ARN**. You need it in §7 and §9.
-
-**Check:** a screenshot of the secret's **Overview** with the name and ARN (the value stays
-hidden there; do not click **Retrieve secret value**).
-
-## 6. Queue (SQS)
+## 6. Input queue (SQS)
 
 1. Search **SQS**, click **Create queue**.
 2. Type: **Standard**. Name: `oversee-classifier-queue`.
@@ -323,8 +317,8 @@ The classifier Lambda runs with this role. It may only do what design §5 lists.
    **Next**.
 4. Role name: `oversee-classifier-lambda-role`. Click **Create role**.
 5. Open the role, click **Add permissions → Create inline policy**, choose **JSON**, and paste
-   the policy below. Replace `ACCOUNT_ID` (three places), `SECRET_ARN` (the ARN from §5), and
-   `QUEUE_ARN` (the ARN from §6). Click **Next**.
+   the policy below. Replace `ACCOUNT_ID` (two places), `INPUT_QUEUE_ARN` (the ARN from §6),
+   and `RESULTS_QUEUE_ARN` (the ARN from §5). Click **Next**.
 
    ```json
    {
@@ -343,16 +337,16 @@ The classifier Lambda runs with this role. It may only do what design §5 lists.
          "Resource": "arn:aws:s3:::oversee-screenshots-ACCOUNT_ID"
        },
        {
-         "Sid": "ReadCallbackToken",
-         "Effect": "Allow",
-         "Action": "secretsmanager:GetSecretValue",
-         "Resource": "SECRET_ARN"
-       },
-       {
-         "Sid": "UseQueue",
+         "Sid": "UseInputQueue",
          "Effect": "Allow",
          "Action": ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"],
-         "Resource": "QUEUE_ARN"
+         "Resource": "INPUT_QUEUE_ARN"
+       },
+       {
+         "Sid": "SendResults",
+         "Effect": "Allow",
+         "Action": "sqs:SendMessage",
+         "Resource": "RESULTS_QUEUE_ARN"
        }
      ]
    }
@@ -363,58 +357,62 @@ The classifier Lambda runs with this role. It may only do what design §5 lists.
 **Check:** the role's **Permissions** tab lists `AWSLambdaBasicExecutionRole` and
 `oversee-classifier-access`, and nothing else.
 
-## 8. Recorder Lambda (stands in for Django)
+## 8. Django's user (IAM)
 
-Django's endpoint does not exist yet (task A-15). Until it does, this small Lambda receives the
-results, checks the token, and writes what it got to its log, so you can see the pipeline work.
-Delete it when Django's endpoint is ready (§13).
+Django's fetcher signs in to AWS as this user, which may only receive and delete results
+(design §4.1 and §5). **Do this section when Django's fetcher is being built (task A-15), not
+before.** The pipeline works without it: results simply wait in the results queue, and you read
+them in the Console in §12. An access key that exists but is not used is only a risk.
 
-1. Search **Lambda**, click **Create function**.
-2. **Author from scratch**. Function name: `oversee-callback-recorder`. Runtime: **Python
-   3.12**. Architecture: **x86_64**. Leave the default execution role ("Create a new role with
-   basic Lambda permissions"). Click **Create function**.
-3. In the **Code** tab, open `lambda_function.py`, replace everything with the code below, and
-   click **Deploy**.
+1. Search **IAM**, open **Users**, click **Create user**.
+2. User name: `oversee-django-results-reader`. Leave **Provide user access to the AWS
+   Management Console** unticked; this user is a program, not a person. Click **Next**.
+3. Permissions options: **Attach policies directly**, tick nothing. Click **Next**, then
+   **Create user**.
+4. Open the user, click **Add permissions → Create inline policy**, choose **JSON**, and paste
+   the policy below with `RESULTS_QUEUE_ARN` (the ARN from §5) put in. Click **Next**.
 
-   ```python
-   import base64
-   import json
-   import logging
-   import os
-
-   logger = logging.getLogger()
-   logger.setLevel(logging.INFO)
-
-
-   def lambda_handler(event, context):
-       headers = {k.lower(): v for k, v in (event.get("headers") or {}).items()}
-       if headers.get("authorization") != "Bearer " + os.environ["EXPECTED_TOKEN"]:
-           logger.info("REJECTED: wrong or missing token")
-           return {"statusCode": 401, "body": "bad token"}
-       body = event.get("body") or ""
-       if event.get("isBase64Encoded"):
-           body = base64.b64decode(body).decode("utf-8")
-       data = json.loads(body)
-       # Test images only, so logging the key is fine here. The classifier itself never logs it.
-       shown = {k: data.get(k) for k in ("key", "status", "top", "error")}
-       logger.info("CALLBACK %s", json.dumps(shown))
-       return {"statusCode": 200, "body": "ok"}
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [
+       {
+         "Sid": "FetchResults",
+         "Effect": "Allow",
+         "Action": ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"],
+         "Resource": "RESULTS_QUEUE_ARN"
+       }
+     ]
+   }
    ```
 
-4. **Configuration → Environment variables → Edit → Add environment variable.** Key
-   `EXPECTED_TOKEN`, value the token from §5. **Save.** Do not screenshot this screen.
-5. **Configuration → Function URL → Create function URL.** Auth type: **NONE**. **Save.** The
-   URL is public, but it refuses anything without the token.
-6. Copy the **Function URL**. You need it in §9.
+5. Policy name: `fetch-oversee-classifier-results`. Click **Create policy**.
+6. Open the **Security credentials** tab, click **Create access key**, choose **Application
+   running outside AWS**, click **Next**, then **Create access key**.
+7. Click **Download .csv file**. This is the only time AWS shows the secret access key. Give the
+   file to whoever sets up the Django server, who puts the two values in the server's
+   environment as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Then delete the file from
+   your Downloads folder. **Do not screenshot this screen or paste the key into a chat.**
 
-**Check:** a screenshot of the function's **Function URL** panel.
+**Check:** a screenshot of the user's **Permissions** tab showing only
+`fetch-oversee-classifier-results`, and of the **Security credentials** tab showing one access
+key as **Active** (this list shows only the key ID, never the secret).
+
+To change the key later, create a second one, switch Django to it, then deactivate and delete
+the old one.
 
 ## 9. Classifier Lambda and its trigger
+
+The image must contain the results-queue code, so it must be built from commit `714ec2b` or
+later. Image `build-4` is older and still has the code that called Django directly; with it,
+every run fails with "missing environment variables". If your newest image is older, make a new
+zip and build again
+(§3) before this section.
 
 1. In **Lambda**, click **Create function**.
 2. Choose **Container image**. Function name: `oversee-classifier`.
 3. Container image URI: click **Browse images**, pick the repository `oversee-classifier` and
-   the image built in §3, and click **Select image**.
+   the newest image, and click **Select image**.
 4. Architecture: **x86_64**.
 5. Open **Change default execution role**, choose **Use an existing role**, and pick
    `oversee-classifier-lambda-role`.
@@ -425,9 +423,8 @@ Delete it when Django's endpoint is ready (§13).
    - Timeout: `1` min `0` sec.
    - **Save.** If the Console does not allow more than 3008 MB (new accounts sometimes have
      this limit), use `3008` and tell me.
-8. **Configuration → Environment variables → Edit**, add three:
-   - `CALLBACK_URL`: the Function URL from §8.
-   - `CALLBACK_SECRET_ARN`: the secret ARN from §5.
+8. **Configuration → Environment variables → Edit**, add two:
+   - `RESULTS_QUEUE_URL`: the queue URL from §5 (it starts with `https://sqs.us-east-1.`).
    - `ORIGINALS_PREFIX`: `assets/`
    - **Save.**
 9. In **Function overview**, click **Add trigger**:
@@ -438,14 +435,14 @@ Delete it when Django's endpoint is ready (§13).
    - Under **Additional settings**, tick **Report batch item failures**.
    - Click **Add**.
 
-**Check:** screenshots of **General configuration**, **Environment variables** (this one holds
-no secret, only the ARN), and **Triggers** showing the queue as **Enabled** with batch size 1
-and maximum concurrency 5.
+**Check:** screenshots of **General configuration**, **Environment variables** (nothing secret
+is in them), and **Triggers** showing the queue as **Enabled** with batch size 1 and maximum
+concurrency 5.
 
 ## 10. Bucket notification
 
-This connects the bucket to the queue. Do it after §9, so the first messages have somewhere to
-go.
+This connects the bucket to the input queue. Do it after §9, so the first messages have
+somewhere to go.
 
 1. Open **S3**, the bucket `oversee-screenshots-ACCOUNT_ID`, tab **Properties**.
 2. Under **Event notifications**, click **Create event notification**.
@@ -459,11 +456,13 @@ If S3 says **Unable to validate the following destination configurations**, the 
 in §6 has a wrong account ID or bucket name.
 
 **Check:** the notification is listed with prefix `assets/`. S3 has also sent a test message to
-the queue; the classifier skips it, so the recorder's log stays empty.
+the input queue; the classifier skips it, so the results queue stays empty.
 
-## 11. Stuck-message alarm (CloudWatch)
+## 11. Stuck-message alarms (CloudWatch)
 
-There is no dead-letter queue, so this alarm is how a lasting failure gets noticed (FR-A5).
+There is no dead-letter queue, so these alarms are how a lasting failure gets noticed (FR-A5).
+The first watches the input queue (classification is failing); the second watches the results
+queue (Django is not fetching).
 
 1. Search **CloudWatch**. Open **Alarms → All alarms**, click **Create alarm**.
 2. Click **Select metric → SQS → Queue Metrics**, find `oversee-classifier-queue`, tick
@@ -477,9 +476,16 @@ There is no dead-letter queue, so this alarm is how a lasting failure gets notic
    `oversee-classifier-alerts`, your email address. Click **Create topic**, then **Next**.
 7. Alarm name: `oversee-classifier-stuck-messages`. Click **Next**, then **Create alarm**.
 8. Open the email from AWS Notifications and click **Confirm subscription**. Without this, the
-   alarm sends nothing.
+   alarms send nothing.
+9. Repeat steps 1 to 7 for the results queue, with these differences: in step 2 pick
+   `oversee-classifier-results`; in step 6 choose **Select an existing SNS topic** and
+   `oversee-classifier-alerts`; in step 7 name it `oversee-classifier-stuck-results`.
 
-**Check:** the alarm is listed (its state may say **Insufficient data** at first, which is
+Until Django's fetcher runs (task A-15), nothing takes results off the results queue, so the
+second alarm fires one hour after a test result arrives. That is expected; §12 says how to clear
+the queue after a test.
+
+**Check:** both alarms are listed (their state may say **Insufficient data** at first, which is
 fine) and the topic's subscription shows **Confirmed** under **SNS → Subscriptions**.
 
 ## 12. First test
@@ -490,13 +496,20 @@ A short smoke test. The full end-to-end checks are task A-13, with drawn test im
    empty Notepad window saved as `.png`.
 2. In **S3**, open the bucket, then the `assets/` folder, and click **Upload → Add files**,
    choose the image, and click **Upload**.
-3. Wait two or three minutes. The very first run is slow, because Lambda loads the 3 GB image.
-4. Open **Lambda → `oversee-callback-recorder` → Monitor → View CloudWatch logs**, and open the
-   newest log stream.
+3. Wait two or three minutes. The very first run is slow, because Lambda loads the image and
+   the model.
+4. Open **SQS → `oversee-classifier-results` → Send and receive messages**, and click **Poll
+   for messages**. Open the message that appears and look at its **Body**.
+5. When you have checked it, go back to the queue and click **Purge**, then confirm, so the
+   test result does not set off the results alarm an hour later.
 
-**Check:** a line `CALLBACK {"key": "assets/...png", "status": "done", "top": "...", ...}`.
-If nothing arrives within ten minutes, open the logs of `oversee-classifier` the same way and
-send the newest lines.
+**Check:** the body looks like
+`{"bucket": "oversee-screenshots-ACCOUNT_ID", "key": "assets/...png", "status": "done", "scores": {...}, "top": "..."}`.
+If no message arrives within ten minutes, open **Lambda → `oversee-classifier` → Monitor → View
+CloudWatch logs**, open the newest log stream, and send the newest lines.
+
+Polling in the Console hides a message for the queue's visibility timeout (one minute), so if
+you poll twice quickly the second poll may show nothing. That is normal.
 
 ## 13. Removing everything
 
@@ -504,19 +517,17 @@ In this order, so nothing is left waiting on something already deleted. The budg
 kept.
 
 1. **S3** → bucket → **Properties** → **Event notifications**: delete `classify-originals`.
-2. **Lambda**: delete `oversee-classifier` (its trigger goes with it) and
-   `oversee-callback-recorder` (its Function URL goes with it).
-3. **SQS**: delete `oversee-classifier-queue`.
-4. **CloudWatch → Alarms**: delete `oversee-classifier-stuck-messages`. **SNS → Topics**:
-   delete `oversee-classifier-alerts`.
-5. **Secrets Manager**: open the secret, **Actions → Delete secret**, waiting period `7` days
-   (the shortest AWS allows).
-6. **IAM → Roles**: delete `oversee-classifier-lambda-role`,
-   `codebuild-oversee-classifier-image-service-role`, and the recorder's role, whose name
-   starts with `oversee-callback-recorder-role-`.
+2. **Lambda**: delete `oversee-classifier` (its trigger goes with it).
+3. **SQS**: delete `oversee-classifier-queue` and `oversee-classifier-results`.
+4. **CloudWatch → Alarms**: delete `oversee-classifier-stuck-messages` and
+   `oversee-classifier-stuck-results`. **SNS → Topics**: delete `oversee-classifier-alerts`.
+5. **IAM → Users**: delete `oversee-django-results-reader`, if you created it (its access key
+   goes with it). Tell whoever runs the Django server, because its fetcher stops working.
+6. **IAM → Roles**: delete `oversee-classifier-lambda-role` and
+   `codebuild-oversee-classifier-image-service-role`.
 7. **CodeBuild**: delete the project `oversee-classifier-image`.
-8. **CloudWatch → Log groups**: delete `/aws/codebuild/oversee-classifier-image`,
-   `/aws/lambda/oversee-classifier`, and `/aws/lambda/oversee-callback-recorder`.
+8. **CloudWatch → Log groups**: delete `/aws/codebuild/oversee-classifier-image` and
+   `/aws/lambda/oversee-classifier`.
 9. **ECR**: delete the repository `oversee-classifier` (its images go with it).
 10. **S3**: for each of the two buckets, `oversee-screenshots-ACCOUNT_ID` and
     `oversee-build-source-ACCOUNT_ID`, select it, click **Empty** and confirm, then **Delete**
