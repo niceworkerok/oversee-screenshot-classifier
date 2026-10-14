@@ -28,6 +28,7 @@ so in words.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Any
@@ -248,16 +249,30 @@ def sheet_for(device: Device, *, since: datetime, offset: int = 0, limit: int = 
         )
 
     # The band and totals cover the whole window, counted rather than drawn from
-    # the loaded page.
+    # the loaded page. Worked time comes from the agent's foreground-activity
+    # intervals, where it reported them.
     for interval in ActivityInterval.objects.filter(
         device=device, started_at__lt=until, ended_at__gt=since
     ):
         _spread(interval, hours, since, until)
 
-    # A magenta cap on any hour a picture was held back, found over the whole
-    # window since those moments may be off this page. Rare, so one small query.
-    for captured_at in window.exclude(suppressed="").values_list("captured_at", flat=True):
-        hours[_hour_of(captured_at, since)].held = True
+    # The band's height is the capture density — the reliable signal that the
+    # machine was in use — not the activity intervals, which are sparse on some
+    # machines and left the band empty even on a day full of screenshots. In one
+    # pass over the window: count real captures per hour, and mark the hours a
+    # picture was held back. Worked time is then clamped to sit within the
+    # captured time so the cyan can never overrun the column.
+    interval_seconds = device.capture_interval_seconds or 60
+    per_hour: Counter[int] = Counter()
+    for captured_at, suppressed in window.values_list("captured_at", "suppressed"):
+        index = _hour_of(captured_at, since)
+        if suppressed:
+            hours[index].held = True
+        else:
+            per_hour[index] += 1
+    for index, hour in enumerate(hours):
+        hour.observed_seconds = min(3600.0, per_hour[index] * interval_seconds)
+        hour.active_seconds = min(hour.active_seconds, hour.observed_seconds)
 
     return Sheet(
         device=device,

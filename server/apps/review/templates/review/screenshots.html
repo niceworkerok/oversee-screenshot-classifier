@@ -412,7 +412,20 @@
     .tag.none { color: var(--faint); }
 
     /* The day's split by category, beside the band. */
-    .totals { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 18px; }
+    /* The category split as one bar, each segment a category's share of the
+       day's screenshots. The legend below names them. */
+    .catbar {
+      display: flex;
+      height: 16px;
+      margin: 20px 0 10px;
+      border: 1px solid var(--edge);
+      border-radius: 8px;
+      overflow: hidden;
+      background: #04060d;
+    }
+    .catseg { height: 100%; min-width: 1px; }
+
+    .totals { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 10px; }
     .totals .slice { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; }
     .totals .slice i { width: 9px; height: 9px; border-radius: 2px; }
     .totals .slice b { font-family: var(--mono); font-weight: 500; }
@@ -693,6 +706,12 @@
     </div>
 
     {% if sheet.totals %}
+      <div class="catbar" aria-hidden="true">
+        {% for slice in sheet.totals %}
+          <span class="catseg" style="width: {{ slice.share }}%; background: {{ slice.colour }};"
+                title="{{ slice.name }} — {{ slice.share }}%"></span>
+        {% endfor %}
+      </div>
       <div class="totals">
         {% for slice in sheet.totals %}
           <span class="slice">
