@@ -285,6 +285,8 @@
 
     /* The select-to-delete checkbox, over the top-left of each thumbnail. A
        sibling of the link, not inside it, so ticking it never opens the viewer. */
+    /* Hidden until the page is in select mode (the Select button, or a
+       long-press on a thumbnail), so the grid stays clean the rest of the time. */
     .pick {
       position: absolute;
       top: 8px; left: 8px;
@@ -292,10 +294,10 @@
       width: 18px; height: 18px;
       cursor: pointer;
       accent-color: var(--magenta);
-      opacity: .55;
-      transition: opacity .12s;
+      display: none;
     }
-    .pick:hover, .pick:checked, .frame:hover .pick { opacity: 1; }
+    body.selecting .pick { display: block; }
+    body.selecting .shard-img { cursor: pointer; }
     .shard:has(.pick:checked) .shard-img { outline: 2px solid var(--magenta); outline-offset: 2px; }
 
     /* One moment's displays, side by side, as a single wider thumbnail. A
@@ -534,24 +536,32 @@
     }
     .preset:hover { color: var(--cyan); border-color: var(--cyan); }
 
-    /* Floating bar when thumbnails are selected for deletion. */
-    .pickbar {
-      position: sticky;
-      bottom: 14px;
-      z-index: 15;
+    /* The manage bar has two faces in the same place. Normally it holds the
+       Select button and the bulk-delete controls; in select mode it swaps to
+       the count and the Delete-selected / Cancel pair, so there is one bar to
+       learn rather than two in different corners of the page. */
+    .manage-default, .manage-select {
       display: flex;
+      flex-wrap: wrap;
       align-items: center;
-      gap: 14px;
-      justify-content: center;
-      width: fit-content;
-      margin: 18px auto 0;
-      padding: 10px 18px;
-      background: var(--raise);
-      border: 1px solid var(--magenta);
-      border-radius: 11px;
+      gap: 14px 20px;
+      width: 100%;
+    }
+    .manage-select { display: none; }
+    body.selecting .manage-default { display: none; }
+    body.selecting .manage-select { display: flex; }
+    .manage-hint { color: var(--dim); }
+    .manage-select .count { color: var(--text); font-size: 14px; }
+
+    /* While selecting, the bar follows the reader down the grid so a thumbnail
+       picked near the bottom is one glance from the Delete button. */
+    body.selecting .manage {
+      position: sticky;
+      top: 10px;
+      z-index: 15;
+      border-color: var(--magenta);
       box-shadow: 0 10px 34px rgba(0, 0, 0, .55);
     }
-    .pickbar .count { color: var(--text); font-size: 13px; }
 
     .note {
       max-width: 640px;
@@ -738,30 +748,50 @@
     so a live refresh cannot reset a half-typed value.
   {% endcomment %}
   {% if sheet.total %}
-    <section class="manage">
-      <form method="post" action="{% url 'review:delete-older' %}"
-            onsubmit="return confirm('Delete every screenshot older than the number of days entered? This cannot be undone.');">
-        {% csrf_token %}
-        <input type="hidden" name="device" value="{{ sheet.device.id }}">
-        <input type="hidden" name="day" value="{{ day_value }}">
-        <span>Delete older than</span>
-        <button type="button" class="preset" data-days="7">1 week</button>
-        <button type="button" class="preset" data-days="30">30 days</button>
-        <input type="number" name="days" value="30" min="1" max="3650" step="1"
-               inputmode="numeric" aria-label="Delete captures older than this many days">
-        <span>days</span>
-        <button class="btn small undo" type="submit">Delete</button>
-      </form>
-
-      {% if not live %}
-        <form method="post" action="{% url 'review:delete-day' %}"
-              onsubmit="return confirm('Delete every screenshot from this day? This cannot be undone.');">
+    <section class="manage" id="manage">
+      {% comment %}
+        The resting face: start a selection, or delete in bulk by age (and, on
+        a fixed day, that whole day).
+      {% endcomment %}
+      <div class="manage-default">
+        <button type="button" class="btn small" id="select-toggle">Select</button>
+        <span class="manage-hint">or long-press a screenshot</span>
+        <form method="post" action="{% url 'review:delete-older' %}"
+              onsubmit="return confirm('Delete every screenshot older than the number of days entered? This cannot be undone.');">
           {% csrf_token %}
           <input type="hidden" name="device" value="{{ sheet.device.id }}">
           <input type="hidden" name="day" value="{{ day_value }}">
-          <button class="btn small undo" type="submit">Delete this day</button>
+          <span>Delete older than</span>
+          <button type="button" class="preset" data-days="7">1 week</button>
+          <button type="button" class="preset" data-days="30">30 days</button>
+          <input type="number" name="days" value="30" min="1" max="3650" step="1"
+                 inputmode="numeric" aria-label="Delete captures older than this many days">
+          <span>days</span>
+          <button class="btn small undo" type="submit">Delete</button>
         </form>
-      {% endif %}
+
+        {% if not live %}
+          <form method="post" action="{% url 'review:delete-day' %}"
+                onsubmit="return confirm('Delete every screenshot from this day? This cannot be undone.');">
+            {% csrf_token %}
+            <input type="hidden" name="device" value="{{ sheet.device.id }}">
+            <input type="hidden" name="day" value="{{ day_value }}">
+            <button class="btn small undo" type="submit">Delete this day</button>
+          </form>
+        {% endif %}
+      </div>
+
+      {% comment %}
+        The selecting face, shown in the same bar while picking thumbnails. The
+        Delete button submits the picture form further down (via form=) because
+        that form wraps the checkboxes and must stay out of reach of the live
+        refresh that would otherwise reset a half-typed age above.
+      {% endcomment %}
+      <div class="manage-select">
+        <span class="count" id="pick-count">0 selected</span>
+        <button type="submit" form="pick-form" class="btn small undo">Delete selected</button>
+        <button type="button" class="btn small" id="pick-cancel">Cancel</button>
+      </div>
     </section>
   {% endif %}
 
@@ -769,8 +799,8 @@
   {% if sheet.captures or sheet.suppressed %}
     {% comment %}
       Only the frames are swapped by the live refresh. The viewer and the
-      selection bar below stay put, so the script that drives the viewer keeps
-      its element references and a click still opens it after a refresh.
+      manage bar above stay put, so the script that drives the viewer keeps its
+      element references and a click still opens it after a refresh.
     {% endcomment %}
     <form id="pick-form" method="post" action="{% url 'review:delete-captures' %}"
           onsubmit="return pickConfirm();">
@@ -851,12 +881,6 @@
       </section>
     {% endfor %}
     </div>
-
-      <div class="pickbar" id="pickbar" hidden>
-        <span class="count" id="pick-count">0 selected</span>
-        <button type="submit" class="btn small undo">Delete selected</button>
-        <button type="button" class="btn small" id="pick-clear">Clear</button>
-      </div>
     </form>
 
     <div class="viewer" id="viewer" hidden role="dialog" aria-modal="true" aria-label="Screenshot">
@@ -998,35 +1022,95 @@
       // Select-to-delete, and the "older than" presets.
       (function () {
         var form = document.getElementById("pick-form");
-        var bar = document.getElementById("pickbar");
+        var toggle = document.getElementById("select-toggle");
+        var cancel = document.getElementById("pick-cancel");
         var count = document.getElementById("pick-count");
 
         function chosen() {
           return form ? form.querySelectorAll("input.pick:checked") : [];
         }
-
-        function refresh() {
-          if (!form || !bar) { return; }
-          var n = chosen().length;
-          count.textContent = n + " selected";
-          bar.hidden = n === 0;
+        function selecting() {
+          return document.body.classList.contains("selecting");
         }
+        function refresh() {
+          if (count) { count.textContent = chosen().length + " selected"; }
+        }
+        function enter() {
+          document.body.classList.add("selecting");
+          refresh();
+        }
+        function leave() {
+          document.body.classList.remove("selecting");
+          Array.prototype.forEach.call(chosen(), function (box) { box.checked = false; });
+          refresh();
+        }
+        function tick(link) {
+          var shard = link.closest(".shard");
+          var box = shard ? shard.querySelector("input.pick") : null;
+          if (box) { box.checked = !box.checked; refresh(); }
+          return !!box;
+        }
+
+        if (toggle) {
+          toggle.addEventListener("click", function () {
+            if (selecting()) { leave(); } else { enter(); }
+          });
+        }
+        if (cancel) { cancel.addEventListener("click", leave); }
 
         if (form) {
           // Delegated, so checkboxes brought in by the live refresh still count.
           form.addEventListener("change", function (event) {
             if (event.target.classList && event.target.classList.contains("pick")) { refresh(); }
           });
-          var clear = document.getElementById("pick-clear");
-          if (clear) {
-            clear.addEventListener("click", function () {
-              Array.prototype.forEach.call(chosen(), function (box) { box.checked = false; });
-              refresh();
-            });
-          }
           window.addEventListener("oversee:frames-changed", refresh);
           refresh();
         }
+
+        // While selecting, a click on a thumbnail ticks it instead of opening
+        // the viewer. Capture phase so this runs before the viewer's own
+        // (bubble-phase) click handler, and stopPropagation keeps it from
+        // firing. swallowClick eats the click that follows a long-press, which
+        // would otherwise untick the thumbnail the press just ticked.
+        var swallowClick = false;
+        document.addEventListener("click", function (event) {
+          if (swallowClick) {
+            swallowClick = false;
+            event.preventDefault();
+            event.stopPropagation();
+            return;
+          }
+          if (!selecting()) { return; }
+          var link = event.target.closest ? event.target.closest("a.shot") : null;
+          if (!link) { return; }
+          event.preventDefault();
+          event.stopPropagation();
+          tick(link);
+        }, true);
+
+        // Long-press a thumbnail (about half a second) to start selecting and
+        // tick it, for a pointer that would rather not reach for the button.
+        var timer = null;
+        function start(event) {
+          swallowClick = false;
+          if (selecting()) { return; }
+          var link = event.target.closest ? event.target.closest("a.shot") : null;
+          if (!link) { return; }
+          timer = window.setTimeout(function () {
+            timer = null;
+            enter();
+            tick(link);
+            swallowClick = true;
+          }, 500);
+        }
+        function stop() {
+          if (timer) { window.clearTimeout(timer); timer = null; }
+        }
+        document.addEventListener("mousedown", start);
+        document.addEventListener("touchstart", start, { passive: true });
+        document.addEventListener("mouseup", stop);
+        document.addEventListener("touchend", stop);
+        document.addEventListener("touchmove", stop);
 
         // Confirm with the real count at submit time.
         window.pickConfirm = function () {
