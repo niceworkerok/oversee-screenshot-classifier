@@ -266,7 +266,9 @@ message wait time 20 seconds, encryption SSE-SQS, and no dead-letter queue.
 1. Search **SQS**, click **Create queue**.
 2. Type: **Standard**. Name: `oversee-classifier-queue`.
 3. Configuration:
-   - Visibility timeout: `6` **Minutes** (six times the Lambda's 1-minute timeout).
+   - Visibility timeout: `6` **Minutes**. Check the unit says Minutes, not Seconds. It must be
+     longer than the Lambda's 5-minute timeout (§9), or Lambda refuses the trigger and a message
+     would be handed out again while it is still being classified.
    - Message retention period: `4` **Days**.
    - Delivery delay: `0`. Leave the rest as it is.
 4. Encryption: **Enabled**, key type **Amazon SQS key (SSE-SQS)**.
@@ -413,17 +415,22 @@ zip and build again
 2. Choose **Container image**. Function name: `oversee-classifier`.
 3. Container image URI: click **Browse images**, pick the repository `oversee-classifier` and
    the newest image, and click **Select image**.
-4. Architecture: **x86_64**.
-5. Open **Change default execution role**, choose **Use an existing role**, and pick
-   `oversee-classifier-lambda-role`.
+4. Architecture: **x86_64**. In the Console as of 2026-10, this is the default: leave the
+   **ARM64 architecture** switch under **Additional settings** off.
+5. Choose the role `oversee-classifier-lambda-role`. As of 2026-10, turn on the **Custom
+   execution role** switch under **Additional settings** and pick **Use an existing role**; in
+   older Consoles it is under **Change default execution role**. Leave every other switch off.
 6. Click **Create function**.
 7. **Configuration → General configuration → Edit:**
-   - Memory: `4096` MB.
+   - Memory: `3008` MB. This account allows no more (the Console says "Member must have value
+     less than or equal to 3008"). If yours allows it, `4096` gives more CPU; task A-14 decides.
    - Ephemeral storage: `512` MB.
-   - Timeout: `1` min `0` sec.
-   - **Save.** If the Console does not allow more than 3008 MB (new accounts sometimes have
-     this limit), use `3008` and tell me.
-8. **Configuration → Environment variables → Edit**, add two:
+   - Timeout: `5` min `0` sec. The first runs on a new copy took over a minute to load the model
+     (2026-10-13), and a 1-minute timeout made every run fail (design §3.4).
+   - **Save.**
+8. **Configuration → Environment variables → Edit**, add two. Type the key names by hand: a
+   pasted name can carry an invisible space, and the Console then refuses it with "The key must
+   start with a letter".
    - `RESULTS_QUEUE_URL`: the queue URL from §5 (it starts with `https://sqs.us-east-1.`).
    - `ORIGINALS_PREFIX`: `assets/`
    - **Save.**
@@ -434,10 +441,14 @@ zip and build again
    - Maximum concurrency: `5`.
    - Under **Additional settings**, tick **Report batch item failures**.
    - Click **Add**.
+10. Wait until the trigger's state is **Enabled** (refresh; it shows **Creating** or
+    **Updating** first, and **Activate trigger: No** until then). Expand **Details** and check
+    **Report batch item failures: Yes**. If it says No, select the trigger, click **Edit**, tick
+    it, and save. Without it, Lambda deletes a message the handler asked to retry.
 
 **Check:** screenshots of **General configuration**, **Environment variables** (nothing secret
 is in them), and **Triggers** showing the queue as **Enabled** with batch size 1 and maximum
-concurrency 5.
+concurrency 5, **Activate trigger: Yes**, and **Report batch item failures: Yes**.
 
 ## 10. Bucket notification
 
@@ -496,8 +507,9 @@ A short smoke test. The full end-to-end checks are task A-13, with drawn test im
    empty Notepad window saved as `.png`.
 2. In **S3**, open the bucket, then the `assets/` folder, and click **Upload → Add files**,
    choose the image, and click **Upload**.
-3. Wait two or three minutes. The very first run is slow, because Lambda loads the image and
-   the model.
+3. Wait up to ten minutes. The first runs on a new copy are slow, because Lambda reads the
+   image and the model from storage the first time (design §3.4). On 2026-10-13 a later upload
+   gave its result in about a minute.
 4. Open **SQS → `oversee-classifier-results` → Send and receive messages**, and click **Poll
    for messages**. Open the message that appears and look at its **Body**.
 5. When you have checked it, go back to the queue and click **Purge**, then confirm, so the

@@ -132,8 +132,8 @@ Notes:
 |---|---|---|
 | Package type | Container image | §2.3 |
 | Architecture | x86_64 | Matches our measurements. arm64 is often ~20% cheaper; tried later (task A-17). |
-| Memory | 4096 MB (start) | Load peak is about 2.2 GB. Lambda gives more CPU with more memory (1 vCPU at 1,769 MB), and speed depends on CPU. Tuned in task A-14. |
-| Timeout | 60 s | Covers a cold start plus one classification. |
+| Memory | 3008 MB (planned 4096) | Load peak is about 2.2 GB. Lambda gives more CPU with more memory (1 vCPU at 1,769 MB), and speed depends on CPU. The dev account allows at most 3008 MB; more needs a quota increase from AWS Support. Tuned in task A-14. |
+| Timeout | 300 s (planned 60) | Covers a cold start plus one classification. 60 s was too short for the first cold starts (§3.4). |
 | Batch size | 1 | One image per run keeps retries and timing simple. |
 | Maximum concurrency | 5 | FR-A8. Set on the SQS event source mapping. |
 | Ephemeral storage (`/tmp`) | 512 MB (minimum) | Not used; images stay in memory. |
@@ -146,9 +146,19 @@ image (AWS caches it) and run our start-up code, which loads the model (about 8�
 laptop, see the classifier's `eval/RESULTS.md`).
 
 - Lambda gives the start-up ("init") phase **10 seconds**. If loading takes longer, Lambda runs
-  the start-up again inside the first request, which then counts against the 60 s timeout.
-  This works, but wastes time on each cold start. Task A-12 measures it.
-- SnapStart (which saves a warm copy) does not support container images, so it is not an option.
+  the start-up again inside the first request, which then counts against the timeout.
+- **What happened on 2026-10-13.** The first runs on new copies hit this: the init phase timed
+  out at 10 s, and the start-up repeated inside the request took longer than the 60 s timeout,
+  so each run failed and the next retry started from scratch. The first attempt took about 35 s
+  before it even began reading the weights; a later one read them in under a second but still
+  timed out. The likely cause is that Lambda reads a container image from storage piece by
+  piece the first time a new copy touches it, plus the slower CPU at 3008 MB. With a 300 s
+  timeout the start-up finishes and classification works; a later upload got its result in
+  about a minute. The real numbers are task A-12's.
+- **SnapStart** (which saves a warm copy after start-up) was listed in the Console on
+  2026-10-13 as supporting container images with Python 3.12. This design first said it did
+  not. It may fix slow cold starts and is the first thing task A-12 should try. Its own
+  constraints (for example, anything random or time-based at start-up) must be checked first.
 - Provisioned concurrency ("always warm" copies) costs money every hour. Not used in the PoC,
   because classification is background work (NFR-A2).
 - If cold starts are too slow, the best fix is a smaller image: precompute the category
@@ -269,9 +279,11 @@ removal section, in order.
 If the bucket already exists (created by the main project), the guide's bucket section is
 skipped and only the notification is added. Who owns the bucket is part of spec §10, decision 1.
 
-Input queue settings: visibility timeout 6 × the Lambda timeout (360 s, AWS's advice), message
-retention 4 days, no redrive policy (no DLQ). A failing message is therefore retried about every
-6 minutes, roughly 960 times, before it expires.
+Input queue settings: visibility timeout 360 s, message retention 4 days, no redrive policy
+(no DLQ). A failing message is therefore retried about every 6 minutes, roughly 960 times,
+before it expires. The 360 s was chosen as 6 × the planned 60 s Lambda timeout (AWS's advice).
+With the 300 s timeout it is only 1.2 ×, which still meets Lambda's rule that it be longer than
+the function timeout; whether to raise it is decided with A-12, once cold starts are fixed.
 
 ## 7. Testing
 
@@ -322,7 +334,7 @@ GB per month) add a little. Task A-14 replaces this guess with measured numbers.
 
 | Risk | What we do |
 |---|---|
-| Cold start longer than the 10 s init phase | Measure (A-12). If too slow, ship a smaller image without the text encoder (A-16). |
+| Cold start longer than the 10 s init phase | Happened (§3.4). Timeout raised to 300 s; try SnapStart and measure (A-12); if still slow, ship a smaller image without the text encoder (A-16). |
 | Lambda slower than the laptop | Tune memory (more memory = more CPU) in A-14, and lower `max_num_patches` if needed. |
 | Django or its fetcher stopped | Results wait in the results queue for up to 14 days; its waiting-too-long alarm fires after an hour. |
 | A result Django cannot save | Not deleted, so it is fetched again every 60 s until it expires; the results queue alarm shows it. |

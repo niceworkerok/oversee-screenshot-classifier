@@ -100,15 +100,21 @@ a second SQS queue that Django fetches from (spec §6, design §2.2 and §4).
 - [ ] **A-11 Console setup.** Follow [console-setup.md](console-setup.md) §4–12, except §8
   (Django's user), which waits for A-15: bucket, results queue, input queue (no DLQ) and its
   policy for S3, the classifier role per design §5, classifier Lambda (container image built
-  after A-19, 4096 MB, 60 s) and its SQS trigger (batch 1, max concurrency 5, partial
+  after A-19, 3008 MB, 300 s) and its SQS trigger (batch 1, max concurrency 5, partial
   failures), bucket notification on the originals prefix, and an alarm on the age of the oldest
   message in each queue.
   Done: each section's check is confirmed from a screenshot, and the S3 test event reaches the
   queue without starting a classification. Covers FR-A8, FR-A10, FR-A11, NFR-A6, NFR-A9.
+  Progress (2026-10-13/14): §4–7, §9, §10, and the §12 first test are done and checked from
+  screenshots, with `build-5`; a test upload gave a correct `done` result in the results
+  queue. §11 (alarms) is still to do.
 - [ ] **A-12 Measure cold starts.** Time the init phase and the first request after a quiet
   period, from CloudWatch.
   Done: numbers saved in `eval/RESULTS.md`, and a yes/no on whether the 10 s init limit is
   exceeded. Covers NFR-A2.
+  Known so far (2026-10-13): yes, it is exceeded, and the first cold starts took over 60 s,
+  so NFR-A2 ("may add up to 60 s") is not met yet. The timeout was raised to 300 s to make it
+  work (design §3.4). Try SnapStart first, then measure with and without it.
 - [ ] **A-13 End-to-end test.** Results are read by polling the results queue in the Console,
   in place of Django. Upload test images (drawn screens, no real screenshots), including a
   missing-object case, then check AC-A1 to AC-A6. Finally follow the guide's removal section and check AC-A7.
@@ -117,6 +123,8 @@ a second SQS queue that Django fetches from (spec §6, design §2.2 and §4).
 ## Phase 4 — Tune and hand over
 
 - [ ] **A-14 Memory, speed, and cost.** Run the same images at 3008, 4096, 6144, and 10240 MB.
+  The dev account allows only 3008 MB today, so the larger sizes need a quota increase from AWS
+  Support first.
   Record time per image and cost per 1,000 images, and pick the setting.
   Done: table in `eval/RESULTS.md`; memory setting updated in the guide and the Lambda; design §8 updated
   with measured cost. Covers NFR-A1, NFR-A3, NFR-A8.
