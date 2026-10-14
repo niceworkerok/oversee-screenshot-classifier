@@ -49,21 +49,20 @@ PAGE_SIZE = 200
 
 @dataclass
 class Frame:
-    """One display's picture at one capture moment.
+    """One capture moment, with all of its displays shown together.
 
-    One frame per display, not per moment: a two-monitor machine produces two
-    frames at the same time, so a supervisor sees both screens rather than only
-    the first. They share a timestamp and a category, and differ by which
-    display they are.
+    One frame per moment, not per display: a two-monitor machine produces one
+    frame holding both screens, shown side by side as a single wider thumbnail
+    with one time and one label, rather than two separate frames. The displays
+    share the moment's timestamp and category.
     """
 
     at: datetime
-    screenshot: Screenshot | None = None
-    # How many monitors were attached at that moment, and which one this is.
+    # The moment's displays, in display order. Empty when the moment was
+    # recorded without a picture (a privacy rule, or a screen that could not be
+    # photographed), in which case `suppressed` says why.
+    shots: list[Screenshot] = field(default_factory=list)
     screens: int = 1
-    display_index: int = 0
-    # Why there is no picture, when something is the reason rather than
-    # absence: a privacy rule, or a screen the agent could not photograph.
     suppressed: str = ""
     process: str = ""
     category: Category | None = None
@@ -74,9 +73,8 @@ class Frame:
         return timezone.localtime(self.at).strftime("%H:%M")
 
     @property
-    def screen_label(self) -> str:
-        """Which monitor this is, shown only when there is more than one."""
-        return f"Screen {self.display_index + 1}" if self.screens > 1 else ""
+    def has_image(self) -> bool:
+        return bool(self.shots)
 
     @property
     def category_name(self) -> str:
@@ -224,42 +222,30 @@ def sheet_for(device: Device, *, since: datetime, offset: int = 0, limit: int = 
 
     # Built oldest-first within each hour; the template reverses to newest-first.
     for group in sorted(page, key=lambda item: item.captured_at):
-        # Ordered by display so "Screen 1" is the primary and the numbering is
+        # Ordered by display so the primary screen is first and the order is
         # stable from one capture to the next.
         shots = sorted(group.screenshots.all(), key=lambda shot: shot.display_index)
         category, rule = categorise_window(group.foreground_process, group.foreground_title, rules)
         index = _hour_of(group.captured_at, since)
-        screens = group.display_count or len(shots) or 1
+        # The number of screens actually shown in this thumbnail — what the
+        # layout widens for and the label counts — not how many were attached.
+        screens = len(shots) if shots else (group.display_count or 1)
 
-        if shots:
-            # One frame per display, so both monitors of a two-screen machine
-            # are shown rather than only the first.
-            for shot in shots:
-                hours[index].frames.append(
-                    Frame(
-                        at=group.captured_at,
-                        screenshot=shot,
-                        screens=screens,
-                        display_index=shot.display_index,
-                        process=group.foreground_process,
-                        category=category,
-                        rule=rule,
-                    )
-                )
-        else:
-            # No picture: a privacy rule held it back, or the agent could not
-            # photograph the screen. Still drawn, as one frame, so the gap is
-            # explained rather than silent (constitution P3).
-            held = group.get_suppressed_display() if group.suppressed else ""
-            hours[index].frames.append(
-                Frame(
-                    at=group.captured_at,
-                    screenshot=None,
-                    screens=screens,
-                    suppressed=held,
-                    process=group.foreground_process,
-                )
+        # One frame per moment holding every display, so a two-monitor machine
+        # shows both screens as a single wide thumbnail. When there is no
+        # picture the moment is still drawn, explained rather than silent (P3).
+        held = "" if shots else (group.get_suppressed_display() if group.suppressed else "")
+        hours[index].frames.append(
+            Frame(
+                at=group.captured_at,
+                shots=shots,
+                screens=screens,
+                suppressed=held,
+                process=group.foreground_process,
+                category=category if shots else None,
+                rule=rule if shots else None,
             )
+        )
 
     # The band and totals cover the whole window, counted rather than drawn from
     # the loaded page.

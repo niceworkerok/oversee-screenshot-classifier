@@ -55,6 +55,9 @@ MIDDLEWARE = [
     # First, so every later line in the request carries the request id and the
     # access line measures the whole request.
     "apps.common.middleware.RequestIdMiddleware",
+    # Renders the dashboard in local time (the agent API stays UTC). Early, so
+    # every view and template downstream sees the activated zone.
+    "apps.common.middleware.DisplayTimezoneMiddleware",
     "django.middleware.security.SecurityMiddleware",
     # WhiteNoise is added by prod.py only. In development Django's staticfiles
     # app serves assets, and WhiteNoise would just warn about a STATIC_ROOT
@@ -182,6 +185,13 @@ LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"
 USE_I18N = True
 USE_TZ = True
+
+# The zone the human-facing pages render in. Captures are stored in UTC (above)
+# and the agent API stays in UTC; this only changes the dashboard, so the
+# timeline and calendar read as a local clock. Set it to an IANA name such as
+# "America/New_York" for daylight-saving correctness; left empty, the server's
+# own current local time is used, so the dashboard matches the PC running it.
+OVERSEE_DISPLAY_TIMEZONE = env.str("OVERSEE_DISPLAY_TIMEZONE", default="")
 
 # ---------------------------------------------------------------------------
 # Static and media files

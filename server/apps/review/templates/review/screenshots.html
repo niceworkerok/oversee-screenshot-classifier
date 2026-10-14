@@ -296,11 +296,17 @@
       transition: opacity .12s;
     }
     .pick:hover, .pick:checked, .frame:hover .pick { opacity: 1; }
-    .frame:has(.pick:checked) .plate { outline: 2px solid var(--magenta); outline-offset: 2px; }
+    .shard:has(.pick:checked) .shard-img { outline: 2px solid var(--magenta); outline-offset: 2px; }
+
+    /* One moment's displays, side by side, as a single wider thumbnail. A
+       two-monitor machine's frame spans two grid columns (inline style) so its
+       two screens read together rather than as two separate frames. */
+    .shots { display: flex; gap: 3px; }
+    .shard { flex: 1; min-width: 0; position: relative; }
 
     /* A lit plate, not a card with a shadow. The pictures are the only
        photographic thing on the page, so they get the light. */
-    .frame .plate {
+    .shard-img {
       display: block;
       aspect-ratio: 16 / 10;
       background: #0a0d1a;
@@ -310,30 +316,29 @@
       position: relative;
       transition: border-color .15s, box-shadow .15s, transform .15s;
     }
-    .frame .plate img {
+    .shard-img img {
       width: 100%; height: 100%;
       object-fit: cover;
       display: block;
       opacity: .82;
       transition: opacity .15s;
     }
-    .frame a.plate:hover {
+    .shard-img:hover {
       border-color: var(--cyan);
       box-shadow: var(--glow-strong);
       transform: translateY(-2px);
     }
-    .frame a.plate:hover img { opacity: 1; }
+    .shard-img:hover img { opacity: 1; }
 
-    .screens {
-      position: absolute;
-      right: 7px; bottom: 7px;
-      font-family: var(--mono);
-      font-size: 10px;
-      background: rgba(7, 9, 18, .85);
-      border: 1px solid var(--edge-2);
-      color: var(--text);
-      padding: 2px 7px;
-      border-radius: 20px;
+    /* The no-picture plates keep the simple single-box look. */
+    .frame .plate {
+      display: block;
+      aspect-ratio: 16 / 10;
+      background: #0a0d1a;
+      border: 1px solid var(--edge);
+      border-radius: 9px;
+      overflow: hidden;
+      position: relative;
     }
 
     .frame .plate.blank,
@@ -763,24 +768,33 @@
 
         <div class="strip">
           {% for frame in hour.newest_first %}
-            <div class="frame">
-              {% if frame.screenshot %}
-                <input type="checkbox" class="pick" name="screenshot"
-                       value="{{ frame.screenshot.id }}"
-                       aria-label="Select the screenshot at {{ frame.label }}">
-                <a class="plate shot"
-                   href="{% url 'review:screenshot' frame.screenshot.id 'full' %}"
-                   data-id="{{ frame.screenshot.id }}"
-                   data-at="{{ frame.label }}"
-                   data-what="{% if frame.category %}{{ frame.category_name }}{% else %}Uncategorised{% endif %}"
-                   data-colour="{{ frame.category_colour }}"
-                   data-app="{{ frame.process }}">
-                  <img src="{% url 'review:screenshot' frame.screenshot.id 'thumb' %}"
-                       alt="{{ frame.screen_label|default:'Screen' }} at {{ frame.label }}" loading="lazy">
-                  {% if frame.screens > 1 %}
-                    <span class="screens">{{ frame.screen_label }}</span>
-                  {% endif %}
-                </a>
+            <div class="frame{% if frame.screens > 1 %} multi{% endif %}"
+                 {% if frame.screens > 1 %}style="grid-column: span {{ frame.screens }};"{% endif %}>
+              {% if frame.has_image %}
+                {% comment %}
+                  Every display of the moment, side by side, as one wide
+                  thumbnail with a single time and label. Each screen is its own
+                  clickable shard so the viewer can open it full size; the
+                  checkbox sits on each so a single screen can be deleted.
+                {% endcomment %}
+                <div class="shots">
+                  {% for shot in frame.shots %}
+                    <div class="shard">
+                      <input type="checkbox" class="pick" name="screenshot" value="{{ shot.id }}"
+                             aria-label="Select the screen at {{ frame.label }}">
+                      <a class="shard-img shot"
+                         href="{% url 'review:screenshot' shot.id 'full' %}"
+                         data-id="{{ shot.id }}"
+                         data-at="{{ frame.label }}"
+                         data-what="{% if frame.category %}{{ frame.category_name }}{% else %}Uncategorised{% endif %}"
+                         data-colour="{{ frame.category_colour }}"
+                         data-app="{{ frame.process }}">
+                        <img src="{% url 'review:screenshot' shot.id 'thumb' %}"
+                             alt="Screen at {{ frame.label }}" loading="lazy">
+                      </a>
+                    </div>
+                  {% endfor %}
+                </div>
               {% elif frame.suppressed %}
                 {% comment %}
                   Drawn, not skipped. A rule working correctly and a broken
@@ -793,7 +807,7 @@
 
               <div class="edge">
                 <span class="time">{{ frame.label }}</span>
-                {% if frame.screens > 1 %}<span class="mins">{{ frame.screen_label }}</span>{% endif %}
+                {% if frame.screens > 1 %}<span class="mins">{{ frame.screens }} screens</span>{% endif %}
               </div>
 
               {% comment %}
@@ -803,7 +817,7 @@
                 the hover text, and stays visible only where no rule matched —
                 there it is the only information there is.
               {% endcomment %}
-              {% if frame.screenshot %}
+              {% if frame.has_image %}
                 <div class="tag{% if not frame.category %} none{% endif %}"
                      title="{{ frame.process }}{% if frame.why %} — {{ frame.why }}{% endif %}">
                   <i style="background: {{ frame.category_colour }}"></i>
