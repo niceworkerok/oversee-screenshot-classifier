@@ -438,23 +438,27 @@
        to the very bottom first — the spot the selection bar used to hold. */
     .pager {
       position: sticky;
-      bottom: 14px;
+      bottom: 16px;
       z-index: 14;
       display: flex;
       align-items: center;
-      gap: 16px;
+      gap: 14px;
       justify-content: center;
       flex-wrap: wrap;
       width: fit-content;
       max-width: calc(100% - 28px);
       margin: 26px auto 0;
-      padding: 10px 18px;
-      background: var(--raise);
-      border: 1px solid var(--edge);
-      border-radius: 11px;
-      box-shadow: 0 10px 34px rgba(0, 0, 0, .55);
+      padding: 8px 10px;
+      /* Glass: see the frames through it, but a clear bright edge so it still
+         reads as its own control floating above them. */
+      background: rgba(14, 18, 35, .45);
+      backdrop-filter: blur(14px) saturate(140%);
+      -webkit-backdrop-filter: blur(14px) saturate(140%);
+      border: 1px solid var(--edge-2);
+      border-radius: 999px;
+      box-shadow: 0 8px 26px rgba(0, 0, 0, .35);
     }
-    .pager-at { color: var(--dim); font-size: 13px; }
+    .pager-at { color: var(--dim); font-size: 13px; padding: 0 4px; }
 
     /* ---- the viewer -------------------------------------------------- */
 
@@ -770,7 +774,8 @@
         <button type="button" class="btn small" id="select-toggle">Select</button>
         <span class="manage-hint">or long-press a screenshot</span>
         <form method="post" action="{% url 'review:delete-older' %}"
-              onsubmit="return confirm('Delete every screenshot older than the number of days entered? This cannot be undone.');">
+              data-confirm="Delete every screenshot older than the number of days you entered? This cannot be undone."
+              data-confirm-title="Delete older screenshots" data-confirm-label="Delete">
           {% csrf_token %}
           <input type="hidden" name="device" value="{{ sheet.device.id }}">
           <input type="hidden" name="day" value="{{ day_value }}">
@@ -785,7 +790,8 @@
 
         {% if not live %}
           <form method="post" action="{% url 'review:delete-day' %}"
-                onsubmit="return confirm('Delete every screenshot from this day? This cannot be undone.');">
+                data-confirm="Delete every screenshot recorded on this day? This cannot be undone."
+                data-confirm-title="Delete this day" data-confirm-label="Delete day">
             {% csrf_token %}
             <input type="hidden" name="device" value="{{ sheet.device.id }}">
             <input type="hidden" name="day" value="{{ day_value }}">
@@ -815,8 +821,7 @@
       manage bar above stay put, so the script that drives the viewer keeps its
       element references and a click still opens it after a refresh.
     {% endcomment %}
-    <form id="pick-form" method="post" action="{% url 'review:delete-captures' %}"
-          onsubmit="return pickConfirm();">
+    <form id="pick-form" method="post" action="{% url 'review:delete-captures' %}">
       {% csrf_token %}
       <input type="hidden" name="device" value="{{ sheet.device.id }}">
       <input type="hidden" name="day" value="{{ day_value }}">
@@ -869,7 +874,6 @@
 
               <div class="edge">
                 <span class="time">{{ frame.label }}</span>
-                {% if frame.screens > 1 %}<span class="mins">{{ frame.screens }} screens</span>{% endif %}
               </div>
 
               {% comment %}
@@ -903,7 +907,8 @@
         <span class="viewer-app" id="v-app"></span>
         <span class="viewer-count" id="v-count"></span>
         <form class="v-del" method="post" action="{% url 'review:delete-captures' %}"
-              onsubmit="return confirm('Delete this screenshot? This cannot be undone.');">
+              data-confirm="Delete this screenshot? This cannot be undone."
+              data-confirm-title="Delete screenshot" data-confirm-label="Delete">
           {% csrf_token %}
           <input type="hidden" name="screenshot" id="v-del-id">
           <input type="hidden" name="device" value="{{ sheet.device.id }}">
@@ -1125,13 +1130,41 @@
         document.addEventListener("touchend", stop);
         document.addEventListener("touchmove", stop);
 
-        // Confirm with the real count at submit time.
-        window.pickConfirm = function () {
-          var n = chosen().length;
-          if (n === 0) { return false; }
-          return confirm("Delete " + n + " selected screenshot" + (n === 1 ? "" : "s")
-            + "? This cannot be undone.");
-        };
+        // Every delete on this page goes through the themed dialog instead of
+        // the browser's grey confirm box. The form carries its wording in
+        // data-confirm*; the picture form is dynamic, so its count is counted
+        // here at submit time. On OK the form is re-submitted with a flag set,
+        // which this handler lets straight through.
+        document.addEventListener("submit", function (event) {
+          var target = event.target;
+          if (target.dataset.okd === "1") { target.dataset.okd = ""; return; }
+          var isPick = target.id === "pick-form";
+          if (!isPick && !target.hasAttribute("data-confirm")) { return; }
+
+          event.preventDefault();
+
+          var opts;
+          if (isPick) {
+            var n = chosen().length;
+            if (n === 0) { return; }
+            opts = {
+              title: "Delete selected",
+              body: "Delete " + n + " selected screenshot" + (n === 1 ? "" : "s")
+                + "? This cannot be undone.",
+              confirmLabel: "Delete " + n,
+            };
+          } else {
+            opts = {
+              title: target.dataset.confirmTitle || "Delete",
+              body: target.dataset.confirm,
+              confirmLabel: target.dataset.confirmLabel || "Delete",
+            };
+          }
+
+          window.overseeConfirm(opts).then(function (okd) {
+            if (okd) { target.dataset.okd = "1"; target.requestSubmit(); }
+          });
+        });
 
         // "1 week" / "30 days" fill the days field.
         Array.prototype.forEach.call(document.querySelectorAll(".preset"), function (button) {

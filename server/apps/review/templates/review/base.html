@@ -31,15 +31,20 @@
     :root {
       color-scheme: dark;
 
-      --void:   #070912;
-      --panel:  #0e1120;
-      --raise:  #141830;
-      --edge:   #232943;
-      --edge-2: #2e3658;
+      /* A deep-navy ladder rather than near-black: the surfaces step up
+         clearly (void < panel < raise) so each one reads as its own plane,
+         and the whole room feels lit rather than switched off. */
+      --void:   #0a0f1f;
+      --panel:  #111831;
+      --raise:  #19223f;
+      --edge:   #2c3760;
+      --edge-2: #3c4b80;
 
-      --text:  #e8ecfb;
-      --dim:   #8c93b5;
-      --faint: #5a6085;
+      /* Brighter secondary text, so captions, hints and idle nav read
+         crisply instead of fading into the background. */
+      --text:  #eef1ff;
+      --dim:   #a8b0d6;
+      --faint: #737da8;
 
       --cyan:    #35e6ff;
       --violet:  #8b7bff;
@@ -66,15 +71,44 @@
       -webkit-font-smoothing: antialiased;
     }
 
-    /* A faint wash so the void has depth rather than being flat black. */
+    /* The one piece of motion on the page: a slow beam that sweeps the room
+       like a radar refresh, then holds dark before the next pass. A single
+       blurred diagonal band of faint cyan, far behind everything, so it reads
+       at the edge of attention and never competes with the screenshots.
+       Frozen (and so invisible, since it rests at zero opacity) when the
+       viewer asks for reduced motion. */
+    .sweep {
+      position: fixed;
+      top: -30vh; bottom: -30vh;
+      left: 0;
+      width: 44vw;
+      pointer-events: none;
+      z-index: 0;
+      background: linear-gradient(90deg,
+        transparent, rgba(53, 230, 255, .07) 45%, rgba(139, 123, 255, .05) 55%, transparent);
+      filter: blur(26px);
+      opacity: 0;
+      transform: rotate(9deg) translateX(-80vw);
+      animation: sweep 19s linear infinite;
+      will-change: transform, opacity;
+    }
+    @keyframes sweep {
+      0%   { transform: rotate(9deg) translateX(-80vw); opacity: 0; }
+      9%   { opacity: 1; }
+      72%  { opacity: 1; }
+      80%  { transform: rotate(9deg) translateX(210vw); opacity: 0; }
+      100% { transform: rotate(9deg) translateX(210vw); opacity: 0; }
+    }
+
+    /* A quiet vignette for depth, so the lit centre falls off into the
+       corners of the room rather than sitting on a flat field. */
     body::before {
       content: "";
       position: fixed;
       inset: 0;
+      z-index: 0;
       pointer-events: none;
-      background:
-        radial-gradient(1100px 620px at 78% -8%, rgba(53, 230, 255, .07), transparent 62%),
-        radial-gradient(820px 520px at 4% 108%, rgba(139, 123, 255, .07), transparent 60%);
+      background: radial-gradient(130% 120% at 50% 0%, transparent 55%, rgba(4, 6, 14, .55));
     }
 
     a { color: var(--cyan); }
@@ -94,12 +128,13 @@
 
     /* ---- the rail ---------------------------------------------------- */
 
-    .layout { display: flex; min-height: 100%; position: relative; }
+    /* Above the sweep and the vignette, which both sit at z-index 0. */
+    .layout { display: flex; min-height: 100%; position: relative; z-index: 1; }
 
     .rail {
       width: var(--rail);
       flex: none;
-      background: linear-gradient(180deg, #0b0e1c, #080a15);
+      background: linear-gradient(180deg, #0d142a, #0a0f1f);
       border-right: 1px solid var(--edge);
       display: flex;
       flex-direction: column;
@@ -111,51 +146,74 @@
     .mark {
       display: flex;
       align-items: center;
-      gap: 11px;
-      padding: 24px 22px 28px;
+      gap: 12px;
+      margin: 0 14px;
+      padding: 22px 8px 18px;
+      border-bottom: 1px solid var(--edge);
       color: var(--text);
-      font-weight: 700;
-      font-size: 17px;
-      letter-spacing: -0.02em;
       text-decoration: none;
     }
+    .mark .word {
+      font-weight: 700;
+      font-size: 18px;
+      letter-spacing: -0.02em;
+      line-height: 1;
+    }
 
-    /* An aperture, drawn rather than fetched. The subject is frames of a
-       screen, so the mark is a lens. */
+    /* A camera iris, drawn rather than fetched. The subject is frames of a
+       screen, so the mark is a lens: blades around a lit centre. */
     .aperture {
-      width: 20px; height: 20px; flex: none;
-      border: 2px solid var(--cyan);
+      width: 26px; height: 26px; flex: none;
       border-radius: 50%;
       position: relative;
-      box-shadow: var(--glow), inset 0 0 8px rgba(53, 230, 255, .35);
+      border: 1.5px solid var(--cyan);
+      background: conic-gradient(from 18deg,
+        #0a1120 0 17%, rgba(53, 230, 255, .35) 17% 20%,
+        #0a1120 20% 37%, rgba(53, 230, 255, .35) 37% 40%,
+        #0a1120 40% 57%, rgba(53, 230, 255, .35) 57% 60%,
+        #0a1120 60% 77%, rgba(53, 230, 255, .35) 77% 80%,
+        #0a1120 80% 97%, rgba(53, 230, 255, .35) 97% 100%);
+      box-shadow: var(--glow), inset 0 0 9px rgba(53, 230, 255, .3);
     }
     .aperture::after {
       content: "";
       position: absolute;
-      inset: 4px 4px auto auto;
-      width: 5px; height: 5px;
-      background: var(--cyan);
+      inset: 7px;
       border-radius: 50%;
+      background: radial-gradient(circle at 35% 30%, #d7f8ff, var(--cyan) 55%, #0b6c82);
+      box-shadow: 0 0 10px rgba(53, 230, 255, .75);
     }
 
-    .rail nav { display: flex; flex-direction: column; gap: 2px; padding: 0 12px; }
+    .rail nav { display: flex; flex-direction: column; gap: 3px; padding: 16px 14px; }
 
+    /* Plain, confident links — no icon on each one, no label heading above
+       them. The active item is marked by a lit cyan edge and brighter text,
+       which is all the signposting one short list needs. */
     .rail nav a {
       display: flex;
       align-items: center;
-      gap: 10px;
-      min-height: 42px;
-      padding: 0 12px;
+      min-height: 44px;
+      padding: 0 16px;
       color: var(--dim);
       text-decoration: none;
-      border-radius: 6px;
+      border-radius: 9px;
+      position: relative;
+      font-size: 14.5px;
       transition: background .15s, color .15s;
     }
     .rail nav a:hover { color: var(--text); background: var(--raise); }
     .rail nav a.here {
-      color: var(--void);
-      background: var(--cyan);
+      color: var(--text);
       font-weight: 500;
+      background: linear-gradient(90deg, rgba(53, 230, 255, .14), transparent 80%);
+    }
+    .rail nav a.here::before {
+      content: "";
+      position: absolute;
+      left: 0; top: 10px; bottom: 10px;
+      width: 3px;
+      border-radius: 0 3px 3px 0;
+      background: var(--cyan);
       box-shadow: var(--glow);
     }
 
@@ -164,48 +222,60 @@
        supervisor should never be in any doubt about whose account they are
        looking through. */
     .whoami {
-      padding: 16px 18px;
+      padding: 11px 12px;
       margin: auto 12px 14px;
       border: 1px solid var(--edge);
-      border-radius: 10px;
-      background: var(--raise);
+      border-radius: 13px;
+      background: linear-gradient(180deg, var(--raise), rgba(20, 24, 48, .35));
       display: flex;
       align-items: center;
       gap: 11px;
     }
     .whoami .badge {
-      width: 34px; height: 34px; flex: none;
-      border-radius: 50%;
+      width: 38px; height: 38px; flex: none;
+      border-radius: 11px;
       display: grid; place-items: center;
-      background: var(--cyan);
-      color: var(--void);
+      background: rgba(53, 230, 255, .09);
+      border: 1px solid rgba(53, 230, 255, .5);
+      color: var(--cyan);
       font-weight: 700;
-      font-size: 15px;
+      font-size: 16px;
       text-transform: uppercase;
-      box-shadow: var(--glow);
     }
-    .whoami .who { min-width: 0; }
+    .whoami .who { min-width: 0; flex: 1; }
     .whoami .name {
       display: block;
       color: var(--text);
       font-weight: 700;
-      font-size: 15px;
+      font-size: 14px;
       letter-spacing: -0.01em;
       overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
     }
-    .whoami form { margin: 0; }
+    .whoami .role {
+      display: block;
+      margin-top: 1px;
+      font-size: 11px;
+      color: var(--faint);
+      overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+    }
+    .whoami form { margin: 0; flex: none; }
     .signout {
-      border: 0;
+      width: 34px; height: 34px;
+      display: grid; place-items: center;
       padding: 0;
+      border: 1px solid var(--edge);
+      border-radius: 50%;
       background: none;
-      font: inherit;
-      font-size: 12px;
       color: var(--dim);
       cursor: pointer;
-      text-decoration: underline;
-      text-underline-offset: 2px;
+      transition: border-color .15s, color .15s, background .15s;
     }
-    .signout:hover { color: var(--cyan); }
+    .signout svg { width: 16px; height: 16px; }
+    .signout:hover {
+      color: var(--magenta);
+      border-color: rgba(255, 79, 178, .5);
+      background: rgba(255, 79, 178, .08);
+    }
 
     /* ---- forms -------------------------------------------------------
        Shared, because more than one page asks an administrator to type
@@ -280,13 +350,40 @@
       clip: rect(0 0 0 0); white-space: nowrap; border: 0;
     }
 
+    /* ---- the confirm dialog ------------------------------------------
+       One themed replacement for the browser's grey confirm box, used by
+       every destructive action. A native <dialog>, so the focus trap, Esc
+       and the backdrop come for free. */
+    .modal {
+      width: min(92vw, 420px);
+      padding: 0;
+      border: 1px solid var(--edge-2);
+      border-radius: 16px;
+      background: var(--panel);
+      color: var(--text);
+      box-shadow: 0 30px 80px rgba(0, 0, 0, .6);
+    }
+    .modal::backdrop {
+      background: rgba(4, 6, 13, .62);
+      backdrop-filter: blur(4px);
+    }
+    .modal[open] { animation: modal-in .16s ease-out; }
+    @keyframes modal-in {
+      from { opacity: 0; transform: translateY(8px) scale(.98); }
+      to   { opacity: 1; transform: none; }
+    }
+    .modal-card { margin: 0; padding: 22px 22px 18px; display: grid; gap: 10px; }
+    .modal-title { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: -0.01em; }
+    .modal-body { margin: 0; color: var(--dim); font-size: 14px; line-height: 1.5; }
+    .modal-acts { display: flex; justify-content: flex-end; gap: 10px; margin-top: 8px; }
+
     /* ---- the sheet --------------------------------------------------- */
 
     .sheet { flex: 1; min-width: 0; padding-bottom: 64px; }
 
     .topbar {
-      background: rgba(10, 13, 26, .86);
-      backdrop-filter: blur(10px);
+      background: rgba(13, 19, 42, .78);
+      backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--edge);
       padding: 14px 28px;
       display: flex;
@@ -310,8 +407,8 @@
       border-radius: 7px;
       transition: border-color .15s, color .15s, box-shadow .15s;
     }
-    .step { width: 38px; font-size: 16px; }
-    .jump { padding: 0 15px; }
+    .step { width: 40px; height: 40px; min-height: 40px; border-radius: 50%; font-size: 16px; }
+    .jump { padding: 0 16px; }
     .step:hover, .jump:hover {
       border-color: var(--cyan);
       color: var(--cyan);
@@ -377,7 +474,9 @@
       }
       .mark { padding: 14px 16px; }
       .rail nav { flex-direction: row; padding: 0; }
-      .whoami { margin: 0 0 0 auto; padding: 8px 12px; }
+      .mark { border-bottom: 0; margin: 0; padding: 14px 16px; }
+      .whoami { margin: 0 0 0 auto; padding: 7px 9px; }
+      .whoami .role { display: none; }
       .topbar { top: 61px; padding: 12px 16px; }
       main { padding: 18px 16px 0; }
     }
@@ -396,17 +495,18 @@
   </style>
 </head>
 <body>
+  <div class="sweep" aria-hidden="true"></div>
   <div class="layout">
     <aside class="rail">
       <a class="mark" href="{% url 'review:screenshots' %}">
         <span class="aperture" aria-hidden="true"></span>
-        Oversee
+        <span class="word">Oversee</span>
       </a>
 
       {% comment %}
-        Two roles that do not overlap, so the rail is not one menu with some
-        items hidden: it is two menus. A supervisor monitors. An administrator
-        manages who can sign in and never sees anybody's screen.
+        Two roles that do not overlap, so the rail is really two short menus in
+        one list. A supervisor monitors. An administrator manages who can sign
+        in and never sees anybody's screen.
       {% endcomment %}
       <nav>
         {% with here=request.resolver_match.url_name %}
@@ -427,16 +527,25 @@
         <span class="badge" aria-hidden="true">{{ request.user.get_username|slice:":1" }}</span>
         <span class="who">
           <span class="name">{{ request.user.get_username }}</span>
-          {% comment %}
-            A form, not a link. Django stopped accepting GET for logout in
-            5.0, so the anchor this replaced answered 405 and the person was
-            left on the page wondering why nothing happened.
-          {% endcomment %}
-          <form method="post" action="{% url 'logout' %}">
-            {% csrf_token %}
-            <button class="signout" type="submit">Sign out</button>
-          </form>
+          <span class="role">
+            {% if is_supervisor and is_admin %}Supervisor and administrator
+            {% elif is_supervisor %}Supervisor
+            {% elif is_admin %}Administrator
+            {% else %}Signed in{% endif %}
+          </span>
         </span>
+        {% comment %}
+          A form, not a link. Django stopped accepting GET for logout in 5.0,
+          so the anchor this replaced answered 405 and the person was left on
+          the page wondering why nothing happened. The button is an icon, with
+          its words kept for screen readers.
+        {% endcomment %}
+        <form method="post" action="{% url 'logout' %}">
+          {% csrf_token %}
+          <button class="signout" type="submit" title="Sign out" aria-label="Sign out">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 17v2a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v2"/><path d="M19 12H9m0 0 3-3m-3 3 3 3"/></svg>
+          </button>
+        </form>
       </div>
     </aside>
 
@@ -445,5 +554,67 @@
       <main>{% block content %}{% endblock %}</main>
     </div>
   </div>
+
+  {% comment %}
+    The confirm dialog every destructive action shares. method="dialog" makes
+    each button close it and report its value, so the script only has to read
+    the result. Any page can ask with window.overseeConfirm({title, body,
+    confirmLabel, danger}); it resolves true when the person confirms.
+  {% endcomment %}
+  <dialog id="confirmer" class="modal" aria-labelledby="confirmer-title">
+    <form method="dialog" class="modal-card">
+      <h2 class="modal-title" id="confirmer-title">Are you sure?</h2>
+      <p class="modal-body" id="confirmer-body"></p>
+      <div class="modal-acts">
+        <button value="cancel" class="btn" id="confirmer-cancel">Cancel</button>
+        <button value="ok" class="btn undo" id="confirmer-ok">Confirm</button>
+      </div>
+    </form>
+  </dialog>
+
+  <script>
+    (function () {
+      var dlg = document.getElementById("confirmer");
+      // Old browsers without <dialog>: fall back to the native box rather than
+      // leave a destructive action with no confirmation at all.
+      if (!dlg || typeof dlg.showModal !== "function") {
+        window.overseeConfirm = function (opts) {
+          return Promise.resolve(window.confirm((opts && opts.body) || "Are you sure?"));
+        };
+        return;
+      }
+      var title = document.getElementById("confirmer-title");
+      var body = document.getElementById("confirmer-body");
+      var ok = document.getElementById("confirmer-ok");
+      var cancel = document.getElementById("confirmer-cancel");
+      var resolver = null;
+
+      window.overseeConfirm = function (opts) {
+        opts = opts || {};
+        title.textContent = opts.title || "Are you sure?";
+        body.textContent = opts.body || "";
+        ok.textContent = opts.confirmLabel || "Confirm";
+        // Destructive by default (magenta); pass danger:false for a plain one.
+        ok.className = "btn " + (opts.danger === false ? "go" : "undo");
+        return new Promise(function (resolve) {
+          resolver = resolve;
+          dlg.returnValue = "cancel";
+          dlg.showModal();
+          // Focus Cancel, not Confirm, so a reflexive Enter never deletes.
+          cancel.focus();
+        });
+      };
+
+      dlg.addEventListener("close", function () {
+        var done = resolver;
+        resolver = null;
+        if (done) { done(dlg.returnValue === "ok"); }
+      });
+      // A click on the backdrop (outside the card) counts as Cancel.
+      dlg.addEventListener("click", function (event) {
+        if (event.target === dlg) { dlg.close("cancel"); }
+      });
+    })();
+  </script>
 </body>
 </html>
