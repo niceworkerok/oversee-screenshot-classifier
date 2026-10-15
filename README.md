@@ -148,14 +148,14 @@ a difference reads as a decision rather than as drift.
 |---|---|
 | [`constitution.md`](./specs/constitution.md) | Before proposing anything. Nine principles; P1 and P2 are hard limits on what this product may do. |
 | [`spec.md`](./specs/spec.md) | You need to know what the system must do. 49 numbered requirements with Given/When/Then acceptance criteria, 13 NFRs, 6 user journeys, and a 10-step POC acceptance scenario. |
-| [`design.md`](./specs/design.md) | You need to know how it is built. Stack decisions with rejected alternatives, full data model, the `/api/v1` contract, upload and enrollment sequences, security controls, test strategy, production migration path. |
+| [`design.md`](./specs/design.md) | You need to know how it is built. Stack decisions with rejected alternatives, full data model, the `/api/v1` contract, upload and enrollment sequences, security controls, production migration path. |
 | [`tasks.md`](./specs/tasks.md) | You want the original breakdown. ~110 tasks with dependencies, sizes, "done when" conditions and a requirement→task traceability matrix. Written before the scope was cut; `plan.md` is what is actually being built. |
 | [`plan.md`](./specs/plan.md) | You are about to write code. The V1 subset step by step, what each step verified, and every amendment to the four documents above. |
 
 ### The working loop
 
 ```
-decide in plan.md  →  implement with its tests  →  verify  →  one commit
+decide in plan.md  →  implement  →  verify  →  one commit
 ```
 
 A change to observable behaviour that is not written down somewhere is incomplete
