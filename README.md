@@ -86,25 +86,27 @@ amendment is the one entry in the log without the legal review the constitution 
 P1 change — get it before running this on anybody else's machine.
 
 **Giving developers the agent.** They do not get a copy by hand; they download it from the
-server. Build a self-contained single file and publish it:
+server. Build a self-contained single file with your server address baked in, and publish it:
 
 ```
-dotnet publish client\Oversee.Agent\Oversee.Agent.csproj -c Release -r win-x64 `
-  --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true `
+dotnet publish client\Oversee.Agent\Oversee.Agent.csproj -c Release `
+  -p:OverseeServerUrl=http://192.168.1.50:8000 `
   --artifacts-path build\agent -o build\agent\out
 cd server
 uv run python manage.py publish_agent --file ..\build\agent\out\Oversee.Agent.exe --release-version 1.0.0
 ```
 
+`OverseeServerUrl` is the address developers' agents connect to — your public `https` URL, or
+your office LAN address. It is compiled into the exe, so the download is one file with the server
+already inside it and nothing a developer can edit to point their screen elsewhere. The
+single-file, self-contained settings live in the csproj, so the plain command above is enough.
 `--artifacts-path` keeps the build away from `client\Oversee.Agent\bin`, so publishing works
 while an agent is running from there. The result is about 170 MB because it carries its own .NET
-runtime; nobody has to install one. It is the whole product in one file — agent, keeper service
-and installer — so there is nothing else to ship.
+runtime; nobody has to install one — agent, keeper service and installer in one file.
 
-Then send the developer <http://127.0.0.1:8000/download/>, which needs no sign-in. They get a zip
-holding the program and an `oversee.config.json` written for whichever address they downloaded
-from — the one on the build machine says `127.0.0.1` and would point every workstation at itself,
-so it is never shipped.
+Then send the developer <http://127.0.0.1:8000/download/>, which needs no sign-in. They download
+one `.exe` and run it; there is no zip to unpack and no config file, because the address is
+already inside the build.
 
 **What to open**, signed in as the account `setup` made:
 
@@ -146,14 +148,14 @@ a difference reads as a decision rather than as drift.
 |---|---|
 | [`constitution.md`](./specs/constitution.md) | Before proposing anything. Nine principles; P1 and P2 are hard limits on what this product may do. |
 | [`spec.md`](./specs/spec.md) | You need to know what the system must do. 49 numbered requirements with Given/When/Then acceptance criteria, 13 NFRs, 6 user journeys, and a 10-step POC acceptance scenario. |
-| [`design.md`](./specs/design.md) | You need to know how it is built. Stack decisions with rejected alternatives, full data model, the `/api/v1` contract, upload and enrollment sequences, security controls, test strategy, production migration path. |
+| [`design.md`](./specs/design.md) | You need to know how it is built. Stack decisions with rejected alternatives, full data model, the `/api/v1` contract, upload and enrollment sequences, security controls, production migration path. |
 | [`tasks.md`](./specs/tasks.md) | You want the original breakdown. ~110 tasks with dependencies, sizes, "done when" conditions and a requirement→task traceability matrix. Written before the scope was cut; `plan.md` is what is actually being built. |
 | [`plan.md`](./specs/plan.md) | You are about to write code. The V1 subset step by step, what each step verified, and every amendment to the four documents above. |
 
 ### The working loop
 
 ```
-decide in plan.md  →  implement with its tests  →  verify  →  one commit
+decide in plan.md  →  implement  →  verify  →  one commit
 ```
 
 A change to observable behaviour that is not written down somewhere is incomplete

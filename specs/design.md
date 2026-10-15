@@ -29,7 +29,7 @@
 | Client capture | **Windows.Graphics.Capture** (primary), BitBlt fallback | GPU-path capture, correct on DWM/hardware-accelerated windows; BitBlt for Win10 pre-1903 edge cases |
 | Client storage | **SQLite** (`Microsoft.Data.Sqlite`) + files on disk | Durable spool (FR-U1) with no service dependency |
 | Client HTTP | `HttpClient` + **Polly** | Retry, circuit breaker, backoff with jitter (FR-U3) |
-| Generated client | **NSwag** from the live OpenAPI schema | Contract drift fails CI (R6) |
+| Generated client | **NSwag** from the live OpenAPI schema | Keeps the client in lockstep with the API; drift shows up when the client is regenerated (R6) |
 | Packaging | **WiX v4** MSI (per-machine), **Docker Compose** for the server | Enterprise-standard install; one-command server bring-up |
 
 ### 1.1 Rejected alternatives
@@ -54,7 +54,7 @@
 flowchart TB
     subgraph WS["Windows Workstation"]
         direction TB
-        TRAY["Tray Shell (WPF)<br/>indicator · pause · disclosure"]
+        TRAY["Tray icon (WPF)<br/>indicator only, no windows"]
         CAP["Capture Engine<br/>WGC / BitBlt · WebP encode · phash"]
         ACT["Activity Monitor<br/>idle · foreground · session · topology"]
         SPOOL[("Spool<br/>SQLite + image files")]
@@ -186,7 +186,9 @@ stored), `organization`, `policy` (FK), `created_by`, `expires_at` (default +48h
 `machine_fingerprint` (unique per org), `agent_version`, `os_username`, `os_user_sid`,
 `display_topology` (JSON), `timezone`, `status` (`pending_consent` | `active` | `revoked` |
 `decommissioned`), `enrolled_at`, `revoked_at`, `revoked_by`, `last_heartbeat_at`,
-`last_capture_at`, `spool_depth`, `clock_offset_ms`, `policy_version_applied`.
+`last_capture_at`, `last_seen_ip`, `spool_depth`, `clock_offset_ms`, `policy_version_applied`.
+`last_seen_ip` is set from the connecting address on enrol, heartbeat, and upload, and is how
+the supervisor recognises a machine now that the agent asks for no name (FR-A4, FR-R1).
 
 **`DeviceCredential`** — `device`, `refresh_token_hash`, `issued_at`, `expires_at`, `rotated_to`
 (self-FK), `used_at`, `revoked`. Reuse of an already-rotated token sets `Device.status='revoked'`
@@ -245,7 +247,7 @@ served (FR-R2). Separated from `AuditEvent` because it is high-volume and querie
 `policy.updated`, `device.revoked`, `retention.purge`, `auth.login_failed`), `target_type`,
 `target_id`, `occurred_at`, `source_ip`, `request_id`, `detail` (JSON). Append-only: no Admin
 add/change/delete permission, enforced by `ModelAdmin` and an `on_delete`-blocking DB trigger
-check in tests (FR-D3).
+(FR-D3).
 
 **`RetentionRun`** — `started_at`, `finished_at`, `policy`, `cutoff`, `groups_deleted`,
 `screenshots_deleted`, `assets_unlinked`, `bytes_freed`, `errors` (JSON).
@@ -412,7 +414,7 @@ RFC 9457 `application/problem+json` with a stable machine `code`:
 ```
 server/
   manage.py
-  pyproject.toml                  # uv / hatch, ruff, mypy, pytest config
+  pyproject.toml                  # uv / hatch, ruff, mypy config
   oversee/
     settings/{base,dev,prod}.py   # django-environ; no secrets in the repo
     urls.py  asgi.py  wsgi.py
@@ -427,11 +429,9 @@ server/
     audit/         # AuditEvent, AccessLog, audit middleware, admin registration
     retention/     # purge job, RetentionRun, orphan reconciliation
     common/        # BlobStore, TaskRunner, phash, imaging, problem+json handler, pagination
-  tests/
-    unit/  api/  integration/  factories/
 web/                              # React review SPA
   src/{api,features/{roster,timeline,grid,lightbox,flags},components,lib}
-  openapi/schema.json             # committed; CI diffs it against the live schema
+  openapi/schema.json             # committed; the hand-written API contract
 ```
 
 ### 5.2 Ingest service
@@ -560,7 +560,7 @@ Single-page React app served same-origin so the Django session cookie applies (`
 
 ```
 client/
-  Oversee.Agent/            # WPF tray shell, disclosure + pause + transparency windows
+  Oversee.Agent/            # tray icon + keeper service; no windows (2026-10-13)
   Oversee.Core/             # capture, activity, policy, spool, uploader (no WPF reference)
     Capture/{IScreenSource,WgcScreenSource,BitBltScreenSource,WebPEncoder,PerceptualHash}
     Activity/{IdleDetector,ForegroundWatcher,SessionWatcher,DisplayTopologyWatcher}
@@ -570,12 +570,11 @@ client/
     Security/{DpapiCredentialStore,TokenManager}
     Consent/{DisclosureGate,ConsentReporter}
   Oversee.Api/              # NSwag-generated client from openapi/schema.json
-  Oversee.Agent.Tests/      # xUnit; FakeScreenSource drives the pipeline headless
   Oversee.Setup/            # WiX v4 MSI
 ```
 
-`Oversee.Core` has no WPF dependency, so the whole pipeline runs in CI against
-`FakeScreenSource` (NFR-10).
+`Oversee.Core` has no WPF dependency, so the whole capture pipeline can run headless, with no
+desktop session (NFR-10).
 
 ### 7.2 Hosts and loops
 
@@ -691,11 +690,11 @@ administrator action, while pause is the user's bounded, logged alternative.
 | Rogue agent writing for another device | `request.device` binding; payload device ids ignored; mismatch = audited security event (FR-S2) |
 | Supervisor viewing out-of-scope data | Scope-filtered querysets for list *and* detail; `404` on out-of-scope ids (FR-R7) |
 | Unlogged screenshot access | `AccessLog` written before bytes in its own transaction; media never statically served (FR-R2) |
-| Tampering with the audit trail | Append-only model, Admin add/change/delete disabled, covered by an explicit test |
+| Tampering with the audit trail | Append-only model, Admin add/change/delete disabled, `on_delete`-blocking DB trigger (FR-D3) |
 | Malicious image payload (decompression bomb, polyglot) | Size cap pre-decode, `MAX_IMAGE_PIXELS` guard, format allowlist, re-encode on ingest so the stored blob is server-produced (FR-S3) |
 | Path traversal via digest-derived paths | Paths derived only from validated 64-hex SHA-256; no client-supplied path component ever reaches the filesystem |
 | TLS downgrade / interception | TLS 1.2+ enforced client-side, no certificate-override UI, optional SPKI pinning (NFR-7) |
-| Secret leakage via logs | `structlog` redaction processor; a test asserts no token-shaped string appears in log output (NFR-8) |
+| Secret leakage via logs | `structlog` redaction processor keeps token-shaped strings out of log output (NFR-8) |
 | CSRF on review mutations | Session auth + `X-CSRFToken`; DRF `SessionAuthentication` enforces it |
 | Brute-force login | `django-axes` lockout; `auth.login_failed` audited (FR-D3) |
 | Disk exhaustion as a denial path | `507` above 95% disk, agent backs off and keeps spooling rather than dropping (R2) |
@@ -721,24 +720,19 @@ at-rest encryption of blobs, and signing of audit-log entries. Both are in §12.
 
 ---
 
-## 10. Testing strategy
+## 10. Verification
 
-| Level | Scope | Tooling |
-|---|---|---|
-| Server unit | Policy versioning, phash/dedup logic, gap attribution, quota math, scope resolution | `pytest`, `factory_boy`, `freezegun` |
-| Server API | Every endpoint × (device auth, session auth, anonymous, wrong-scope, revoked) | `pytest-django` + DRF test client |
-| Ingest integration | Full chunked upload incl. out-of-order chunks, duplicate chunks, digest mismatch, resume after abort, idempotent replay, concurrent uploads from 10 fake devices | `pytest` + a Python fake-agent harness |
-| Security regression | Cross-device write, out-of-scope detail fetch returns 404, image fetch without `AccessLog` fails the test, audit row undeletable, no secrets in logs | `pytest` (these are **required** tests, not nice-to-have) |
-| Retention | 0-day retention deletes rows *and* files; refcounted asset shared by two screenshots is not unlinked early | `pytest` + tmp `MEDIA_ROOT` |
-| Client unit | Capture gating, dedup, backoff/jitter, quota ring buffer, chunk resume, token rotation, DPAPI round-trip | xUnit + `FakeScreenSource` + `FakeClock` + a WireMock-style HTTP stub |
-| Client resilience | Kill `-9` mid-upload and restart; 72h offline simulation at accelerated clock; disk-full spool | xUnit integration suite |
-| Contract | Live schema diffed against `openapi/schema.json`; NSwag regeneration produces no diff | CI job (R6) |
-| E2E | The ten-step [`spec.md` §11](./spec.md#11-acceptance--poc-done) scenario, scripted | Playwright (SPA) + fake agent + a manual checklist for real-display capture |
-| Load | 20 fake devices × 2 displays × 30s interval for 1h; assert NFR-4 p95 and no SQLite `database is locked` errors | `locust` |
+This is a local tool for one operator and a handful of machines. It has no automated test suite
+and no CI — both were removed from the project at the owner's instruction (see
+[`constitution.md` P7](./constitution.md#p7--tests-are-the-acceptance-criteria) and the amendment
+log, and `plan.md` §2).
 
-CI gates: `ruff`, `mypy --strict` on `apps/**/services.py` and `common/`, `dotnet format`,
-coverage ≥ 80% on `apps/ingest`, `apps/review`, `apps/retention`, `Oversee.Core`, and a green
-contract job.
+A change is verified by running the type checker and linters (`ruff check`, `mypy`), the Django
+self-checks (`manage.py check` and `manage.py makemigrations --check`), and building the client
+with warnings as errors (`dotnet build`, `dotnet format --verify-no-changes`) — then by watching a
+real agent against a real server actually do the thing. That last step is the one that matters: it
+is the only check standing between a change and a wrong statement about somebody's working day.
+Because there is no schema test, a change to a request or reply is matched on both sides by hand.
 
 ---
 

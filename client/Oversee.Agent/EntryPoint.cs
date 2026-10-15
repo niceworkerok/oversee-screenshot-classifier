@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Hosting.WindowsServices;
 using Oversee.Agent.Keeper;
+using Oversee.Core.Capture;
 
 namespace Oversee.Agent;
 
@@ -22,6 +23,13 @@ internal static class EntryPoint
     [STAThread]
     public static int Main(string[] args)
     {
+        // First, before WPF. Per-monitor DPI awareness has to be set before any
+        // window exists, or Windows refuses it as "already set" and the screen
+        // is captured at the logical size — cropped or softened on a scaled
+        // display. Doing it here beats WPF to it; the capture pipeline's own
+        // Ensure() call then finds it already done.
+        DpiAwareness.Ensure();
+
         // Started by the Service Control Manager: be the keeper, touch no UI.
         if (WindowsServiceHelpers.IsWindowsService())
         {

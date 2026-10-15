@@ -21,11 +21,12 @@ import hashlib
 import io
 from dataclasses import dataclass
 from datetime import datetime
+from itertools import batched
 from typing import Any
 
 import structlog
 from django.db import transaction
-from django.db.models import F
+from django.db.models import Count, F
 from django.utils import timezone
 from PIL import Image, UnidentifiedImageError
 
@@ -41,6 +42,12 @@ from apps.common.blobstore import get_blob_store
 from apps.devices.models import Device
 
 logger = structlog.get_logger("oversee.captures")
+
+# Ids are fed to the database in batches this size, well under SQLite's
+# 1000-deep expression limit, so deleting thousands of captures at once (an age
+# purge) never builds an IN list too large to run — the limit that crashed the
+# review page before it was paged.
+_IN_BATCH = 500
 
 # Formats an agent may send. WebP is what it should send; PNG and JPEG are
 # accepted so a fallback encoder does not block a capture entirely.
@@ -258,20 +265,42 @@ def store_capture(
                 "has_thumbnail": True,
             },
         )
-        # F() rather than a read-modify-write, so two uploads of the same
-        # image at the same moment cannot lose a reference.
-        ImageAsset.objects.filter(pk=asset.pk).update(reference_count=F("reference_count") + 1)
 
-        screenshot = Screenshot.objects.create(
+        # get_or_create, not create, because the check above is not a lock. Two
+        # uploads of the same capture can arrive at once — a retry overlapping
+        # the first attempt, or a backlog draining after the server was down —
+        # and both pass that check and race to INSERT the same
+        # (group, display_index). The unique constraint turns the loser into an
+        # IntegrityError, which was surfacing as a 500 and failing the upload.
+        # This collapses the race to one row; the loser simply gets it back.
+        screenshot, created = Screenshot.objects.get_or_create(
             group=group,
-            device=device,
-            captured_at=captured_at,
             display_index=display_index,
-            is_foreground_display=is_foreground_display,
-            asset=asset,
+            defaults={
+                "device": device,
+                "captured_at": captured_at,
+                "is_foreground_display": is_foreground_display,
+                "asset": asset,
+            },
         )
 
-        Device.objects.filter(pk=device.pk).update(last_capture_at=timezone.now())
+        if created:
+            # Only on a real insert. Counting on the lost race too would leave
+            # the asset a reference retention could never clear. F() rather
+            # than read-modify-write so concurrent inserts cannot lose a count.
+            ImageAsset.objects.filter(pk=asset.pk).update(
+                reference_count=F("reference_count") + 1
+            )
+            Device.objects.filter(pk=device.pk).update(last_capture_at=timezone.now())
+
+    if not created:
+        logger.info(
+            "capture_already_stored",
+            device_id=str(device.pk),
+            group_id=str(group.pk),
+            display_index=display_index,
+        )
+        return screenshot, False
 
     logger.info(
         "capture_stored",
@@ -282,6 +311,74 @@ def store_capture(
         sha256=digest,
     )
     return screenshot, True
+
+
+def delete_screenshots(screenshots: Any) -> int:
+    """Hard-delete a set of screenshots, and everything left pointing at nothing.
+
+    Takes a queryset, so deleting one capture and deleting a whole day are the
+    same code. For each screenshot it removes the row; an image asset no other
+    screenshot references then has its file and row removed too, and a capture
+    group whose last picture is gone is removed so it does not linger as a
+    "nothing recorded" frame.
+
+    The database rows are deleted first and the image files only after the
+    transaction commits, so a crash leaves a recoverable orphan file rather than
+    a row pointing at a file that is gone (specs/spec.md NFR-6). The caller
+    records the deletion in the audit log first, so the fact that it happened
+    outlives the pictures (constitution P2).
+    """
+    rows = list(screenshots.values_list("asset_id", "group_id"))
+    if not rows:
+        return 0
+
+    asset_ids = {asset_id for asset_id, _ in rows}
+    group_ids = {group_id for _, group_id in rows}
+    orphaned: list[str] = []
+
+    with transaction.atomic():
+        screenshots.delete()
+
+        # Every surviving asset's remaining count. An asset in asset_ids but
+        # absent from this is now pointed at by nothing. Batched, because an age
+        # purge can touch thousands of assets at once.
+        survivors: dict[str, int] = {}
+        for batch in batched(asset_ids, _IN_BATCH):
+            survivors.update(
+                Screenshot.objects.filter(asset_id__in=batch)
+                .values("asset_id")
+                .annotate(remaining=Count("pk"))
+                .values_list("asset_id", "remaining")
+            )
+        orphaned = [digest for digest in asset_ids if digest not in survivors]
+        # Safe now: PROTECT only forbids deleting an asset a screenshot still
+        # points at, and after the delete above none of these does.
+        for batch in batched(orphaned, _IN_BATCH):
+            ImageAsset.objects.filter(pk__in=batch).delete()
+        for digest, remaining in survivors.items():
+            # Keep the counter honest, since retention reads it. Rare: two
+            # screenshots sharing a digest is the exception.
+            ImageAsset.objects.filter(pk=digest).update(reference_count=remaining)
+
+        # Groups still holding a screenshot stay; the rest, if they held an
+        # image (suppressed=""), are removed so an emptied moment does not
+        # render as a "nothing recorded" frame.
+        kept: set[Any] = set()
+        for batch in batched(group_ids, _IN_BATCH):
+            kept.update(
+                Screenshot.objects.filter(group_id__in=batch)
+                .values_list("group_id", flat=True)
+                .distinct()
+            )
+        empty = [group_id for group_id in group_ids if group_id not in kept]
+        for batch in batched(empty, _IN_BATCH):
+            CaptureGroup.objects.filter(pk__in=batch, suppressed="").delete()
+
+    store = get_blob_store()
+    for digest in orphaned:
+        store.delete_all_variants(digest)
+
+    return len(rows)
 
 
 def record_suppressed_capture(

@@ -40,7 +40,6 @@ class EnrollSerializer(serializers.Serializer):
     agent_version = serializers.CharField(max_length=40, required=False, allow_blank=True)
     os_username = serializers.CharField(max_length=200, required=False, allow_blank=True)
     os_user_sid = serializers.CharField(max_length=100, required=False, allow_blank=True)
-    registered_username = serializers.CharField(max_length=100, required=False, allow_blank=True)
     device_timezone = serializers.CharField(
         max_length=64,
         required=False,
@@ -81,29 +80,21 @@ class PolicyDocumentSerializer(serializers.Serializer):
     blocked_title_patterns = serializers.ListField(child=serializers.CharField())
 
 
-class IdentitySerializer(serializers.Serializer):
-    """Who the person at a workstation says they are.
-
-    Blank is allowed, because "I would rather not say" has to be expressible;
-    the review pages show it as "not given" rather than inventing one.
-    """
-
-    registered_username = serializers.CharField(
-        max_length=100, allow_blank=True, trim_whitespace=True
-    )
-
-
-def policy_document(policy: Any) -> dict[str, Any]:
+def policy_document(policy: Any, device: Any) -> dict[str, Any]:
     """The policy as an agent receives it.
 
     Built explicitly rather than by serializing the model, so adding a field to
     CapturePolicy cannot silently widen what agents are told, and the two
     computed values the agent needs (version and digest) sit alongside the
     stored ones.
+
+    The capture interval comes from the device, not the policy: it is set per
+    developer by the supervisor. Everything else is the organization's, shared
+    by every machine.
     """
     return {
         "policy_version": policy.version,
-        "capture_interval_seconds": policy.capture_interval_seconds,
+        "capture_interval_seconds": device.capture_interval_seconds,
         "interval_jitter_pct": policy.interval_jitter_pct,
         "min_capture_gap_seconds": policy.min_capture_gap_seconds,
         "idle_threshold_seconds": policy.idle_threshold_seconds,

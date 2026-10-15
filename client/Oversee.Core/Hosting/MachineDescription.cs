@@ -23,7 +23,7 @@ public static class MachineDescription
     /// <summary>
     /// Describe this machine, asking the screen source for the displays.
     /// </summary>
-    public static DeviceDescription Of(IScreenSource screen, string registeredUsername = "")
+    public static DeviceDescription Of(IScreenSource screen)
     {
         ArgumentNullException.ThrowIfNull(screen);
 
@@ -33,7 +33,6 @@ public static class MachineDescription
             OsVersion: Clip(RuntimeInformation.OSDescription, 100),
             AgentVersion: Clip(Upload.AgentVersion.Current, 40),
             OsUsername: Clip($@"{Environment.UserDomainName}\{Environment.UserName}", 200),
-            RegisteredUsername: Clip(registeredUsername, 100),
             DeviceTimezone: LocalTimezone.IanaName,
             Displays: screen.EnumerateDisplays());
     }

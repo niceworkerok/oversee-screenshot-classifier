@@ -35,6 +35,7 @@ internal sealed class KeeperStateClient : IDisposable
 {
     private readonly ILogger _log;
     private readonly HttpClient _http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    private string _lastNote = string.Empty;
 
     public KeeperStateClient(ILogger log) => _log = log;
 
@@ -49,6 +50,7 @@ internal sealed class KeeperStateClient : IDisposable
         {
             // Unreadable credentials are the agent's problem to surface, not a
             // reason for the keeper to change what it is doing.
+            Note("state check: the stored credentials could not be read");
             return RunState.Unknown;
         }
 
@@ -56,6 +58,7 @@ internal sealed class KeeperStateClient : IDisposable
         {
             // Not enrolled yet. The agent has to run for that to happen, so the
             // keeper leaves it running.
+            Note("state check: not enrolled yet, leaving the agent running");
             return RunState.Unknown;
         }
 
@@ -68,13 +71,15 @@ internal sealed class KeeperStateClient : IDisposable
             using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
             {
-                _log.LogDebug("State poll returned {Status}", (int)response.StatusCode);
+                Note($"state check: server returned HTTP {(int)response.StatusCode}");
                 return RunState.Unknown;
             }
 
             var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             using var document = JsonDocument.Parse(body);
-            return document.RootElement.GetProperty("run_state").GetString() switch
+            var value = document.RootElement.GetProperty("run_state").GetString();
+            Note($"state check: server says {value}");
+            return value switch
             {
                 "stopped" => RunState.Stopped,
                 "run" => RunState.Run,
@@ -88,8 +93,27 @@ internal sealed class KeeperStateClient : IDisposable
                 or KeyNotFoundException
                 or InvalidOperationException)
         {
-            _log.LogDebug(exception, "State poll failed; keeping the last known state");
+            Note($"state check: could not reach {credentials.ServerBaseUrl} ({exception.GetType().Name})");
             return RunState.Unknown;
+        }
+    }
+
+    /// <summary>
+    /// Write a line to the service log, but only when it changes.
+    /// </summary>
+    /// <remarks>
+    /// The keeper asks every ten seconds, so writing each answer would bury the
+    /// log. Writing only transitions — run to stopped, reachable to unreachable
+    /// — leaves a short trail that says exactly what the keeper is seeing, which
+    /// is what "stop did not work" needs to be diagnosable at all.
+    /// </remarks>
+    private void Note(string message)
+    {
+        if (message != _lastNote)
+        {
+            _lastNote = message;
+            _log.LogInformation("{Note}", message);
+            ServiceLog.Write(message);
         }
     }
 

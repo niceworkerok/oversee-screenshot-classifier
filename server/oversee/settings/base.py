@@ -55,6 +55,9 @@ MIDDLEWARE = [
     # First, so every later line in the request carries the request id and the
     # access line measures the whole request.
     "apps.common.middleware.RequestIdMiddleware",
+    # Renders the dashboard in local time (the agent API stays UTC). Early, so
+    # every view and template downstream sees the activated zone.
+    "apps.common.middleware.DisplayTimezoneMiddleware",
     "django.middleware.security.SecurityMiddleware",
     # WhiteNoise is added by prod.py only. In development Django's staticfiles
     # app serves assets, and WhiteNoise would just warn about a STATIC_ROOT
@@ -113,6 +116,13 @@ AXES_LOCKOUT_TEMPLATE = "review/locked.html"
 ROOT_URLCONF = "oversee.urls"
 WSGI_APPLICATION = "oversee.wsgi.application"
 ASGI_APPLICATION = "oversee.asgi.application"
+
+# A themed "this form expired" page instead of Django's raw yellow CSRF screen.
+# This one runs even with DEBUG on, which is the only error page a developer
+# sees locally; 403/404/500 use templates/403.html and friends when DEBUG is
+# off. The whole point is that a stale token looks like an expired form, not a
+# broken product.
+CSRF_FAILURE_VIEW = "apps.common.views.csrf_failure"
 
 TEMPLATES = [
     {
@@ -175,6 +185,13 @@ LANGUAGE_CODE = "en-us"
 TIME_ZONE = "UTC"
 USE_I18N = True
 USE_TZ = True
+
+# The zone the human-facing pages render in. Captures are stored in UTC (above)
+# and the agent API stays in UTC; this only changes the dashboard, so the
+# timeline and calendar read as a local clock. Set it to an IANA name such as
+# "America/New_York" for daylight-saving correctness; left empty, the server's
+# own current local time is used, so the dashboard matches the PC running it.
+OVERSEE_DISPLAY_TIMEZONE = env.str("OVERSEE_DISPLAY_TIMEZONE", default="")
 
 # ---------------------------------------------------------------------------
 # Static and media files

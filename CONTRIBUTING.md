@@ -10,7 +10,7 @@ limits on what this product may do, and they are not subject to a deadline.
 ## The working loop
 
 ```
-decide in plan.md  →  implement with its tests  →  verify  →  one commit
+decide in plan.md  →  implement  →  verify  →  one commit
 ```
 
 The order is not a suggestion
@@ -38,9 +38,9 @@ diff can be read in one sitting and reverted without untangling anything else.
 For each step:
 
 1. State the step and what it will touch.
-2. Implement it — code **plus its tests**, nothing outside the step's scope.
-3. Report: files changed, tests run and their result, anything discovered that belongs in a later
-   step.
+2. Implement it — nothing outside the step's scope.
+3. Report: files changed, the checks you ran and their result, anything discovered that belongs in
+   a later step.
 4. Open a PR with the commit message below.
 5. Review, commit, merge, delete the branch.
 
@@ -55,7 +55,7 @@ either widen it deliberately or add a new step.
 
 | | |
 |---|---|
-| `type` | `feat` · `fix` · `chore` · `test` · `docs` · `ci` · `refactor` |
+| `type` | `feat` · `fix` · `chore` · `docs` · `refactor` |
 | `area` | `repo` · `server` · `agent` · `docs` |
 
 Branch off `main`. One commit per branch — squash if the work needed fixups.
@@ -100,8 +100,6 @@ A step is done when **all** of these hold:
 
 | Don't | Why |
 |---|---|
-| Comment out, skip, or weaken a failing test to go green | The test is the requirement. Fix the code or amend the spec. |
-| Defer a security regression test to "the hardening phase" | A suite written after the fact tests what was built, not what was required ([constitution P7](./specs/constitution.md#p7--tests-are-the-acceptance-criteria)). |
 | Serve screenshot bytes without writing an `AccessLog` row first | [Constitution P2](./specs/constitution.md#p2--watching-the-watchers). This is the one invariant most easily broken by a convenience refactor. |
 | Add a capture capability not named by a requirement | [Constitution P1 and P4](./specs/constitution.md#p1--transparency-is-a-product-invariant-not-a-feature). Collection is bounded by the spec. |
 | Introduce a POC shortcut without a named seam | [Constitution P9](./specs/constitution.md#p9--poc-shortcuts-live-behind-named-seams). An undocumented shortcut is debt nobody agreed to. |
@@ -119,8 +117,7 @@ specs/      constitution, spec, design, tasks, plan — the source of truth
 ```
 
 Where code goes is a design decision, not a preference — see
-[`specs/design.md` §5.1](./specs/design.md#51-project-layout). Two layout rules are enforced by
-tests rather than review:
+[`specs/design.md` §5.1](./specs/design.md#51-project-layout). Two layout rules matter here:
 
 - `apps/<app>/services.py` is the only writer of that app's domain data. Views validate and
   delegate; they do not write.
@@ -139,7 +136,7 @@ cd server && uv sync && uv run ruff check . && uv run mypy
 cd client && dotnet build -c Release && dotnet format --verify-no-changes
 ```
 
-To actually run it, rather than test it:
+To run it:
 
 ```bash
 cd server

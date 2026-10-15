@@ -8,13 +8,17 @@ log through to the server's (specs/spec.md NFR-9).
 
 from __future__ import annotations
 
+import datetime
 import re
 import time
 import uuid
 from collections.abc import Callable
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 import structlog
+from django.conf import settings
 from django.http import HttpRequest, HttpResponse
+from django.utils import timezone
 
 logger = structlog.get_logger("oversee.request")
 
@@ -79,6 +83,44 @@ class RequestIdMiddleware:
             # Cleared on every path. Worker threads are reused, so a leftover
             # request id would be stamped onto an unrelated request's logs.
             structlog.contextvars.clear_contextvars()
+
+
+class DisplayTimezoneMiddleware:
+    """Render the human-facing pages in the operator's local time.
+
+    Times are stored in UTC and the agent API stays in UTC — only the dashboard
+    switches, so the timeline, the day boundaries and the calendar read as the
+    clock on the machine running the server rather than as UTC.
+    OVERSEE_DISPLAY_TIMEZONE pins a zone by IANA name (for daylight-saving
+    correctness); with none set, the server's own current local offset is used,
+    so the dashboard simply matches this PC.
+    """
+
+    def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:
+        self.get_response = get_response
+
+    def __call__(self, request: HttpRequest) -> HttpResponse:
+        # The agent API speaks UTC; only the pages people read are localised.
+        if request.path.startswith("/api/"):
+            return self.get_response(request)
+        timezone.activate(_display_zone())
+        try:
+            return self.get_response(request)
+        finally:
+            timezone.deactivate()
+
+
+def _display_zone() -> datetime.tzinfo:
+    """The zone the dashboard renders in: the pinned one, or this PC's own."""
+    configured = settings.OVERSEE_DISPLAY_TIMEZONE
+    if configured:
+        try:
+            return ZoneInfo(configured)
+        except (ZoneInfoNotFoundError, ValueError):
+            logger.warning("display_timezone_unknown", name=configured)
+    # Nothing pinned: the server's current local time, so the dashboard matches
+    # the clock on this machine.
+    return datetime.datetime.now().astimezone().tzinfo or datetime.UTC
 
 
 def _elapsed_ms(started: float) -> float:

@@ -108,24 +108,14 @@
     <div class="brand"><span class="aperture" aria-hidden="true"></span> Oversee</div>
 
     <h1>Get the Oversee agent</h1>
-    <p class="lede">
-      Your workplace monitors company workstations with this program. Read what it does,
-      then download and run it.
-    </p>
+    <p class="lede">This program lets your workplace see this computer's screen.</p>
 
     <section class="plainly">
-      <h2>What it does once you run it</h2>
+      <h2>What it does</h2>
       <ul>
-        <li>When you first run it, Windows asks for permission to install it. Choose Yes;
-          it needs that to set itself up to keep running.</li>
-        <li>It takes a picture of your screen on a schedule your supervisor sets, and sends
-          each one to this server, where your supervisor can see it.</li>
-        <li>It asks you for a name once, the first time it runs. After that only a
-          supervisor can change it, so pick the name you are known by at work.</li>
-        <li>It keeps capturing when the server is unreachable and uploads the backlog once
-          it can, so a dropped connection does not create a gap.</li>
-        <li>It starts with Windows and keeps running. You cannot pause or stop it yourself
-          — ask your supervisor if you need it stopped.</li>
+        <li>Takes a picture of your screen now and then and sends it to your workplace.</li>
+        <li>Asks your name once. Only a supervisor can change it later.</li>
+        <li>Starts with Windows and keeps running. You can't turn it off.</li>
       </ul>
     </section>
 
@@ -135,10 +125,11 @@
           Download the agent &middot; {{ agent.size_mb }} MB
         </a>
         <p class="how">
-          You will get a zip holding <code>{{ agent.filename }}</code> and a small file that
-          tells it which server to use. Unzip both into the same folder, keep them together,
-          and run the program. It installs itself and keeps running from then on — there is
-          nothing else to set up.
+          Download the file and run it. Click Yes when Windows asks — it sets itself up.
+        </p>
+        <p class="how">
+          If Windows shows a blue &ldquo;Windows protected your PC&rdquo; box, click
+          <b>More info</b>, then <b>Run anyway</b>.
         </p>
         <dl>
           <dt>Version</dt><dd>{{ agent.version }}</dd>
@@ -146,15 +137,8 @@
           <dt>Published</dt><dd>{{ agent.published_at|date:"j M Y, H:i" }}</dd>
           <dt>SHA-256</dt><dd>{{ agent.sha256 }}</dd>
         </dl>
-        <p class="after">
-          The checksum is of <code>{{ agent.filename }}</code> inside the zip, so you can
-          confirm the program is the one this server published. In PowerShell:
-          <code>Get-FileHash .\{{ agent.filename }}</code>
-        </p>
       {% else %}
-        <p class="nothing">
-          No build has been published yet. Ask your supervisor to publish one.
-        </p>
+        <p class="nothing">No build published yet. Ask your supervisor to publish one.</p>
       {% endif %}
     </section>
   </main>

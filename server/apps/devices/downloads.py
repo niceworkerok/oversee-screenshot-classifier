@@ -17,9 +17,6 @@ monitored person sees of it, so it is the wrong place to be coy.
 
 from __future__ import annotations
 
-import hashlib
-import json
-import zipfile
 from pathlib import Path
 
 from django.conf import settings
@@ -34,15 +31,13 @@ def download_page(request: HttpRequest) -> HttpResponse:
     return render(request, "devices/download.html", {"agent": _current()})
 
 
-def download_file(request: HttpRequest) -> FileResponse:
-    """Send the current build of one program, with its configuration.
+def download_file(request: HttpRequest) -> FileResponse:  # noqa: ARG001 - Django view signature
+    """Send the current build: one executable, nothing beside it.
 
-    A zip rather than the bare executable, because the agent will not start
-    without a file beside it naming the server. The build machine has one of
-    those and it says 127.0.0.1, so shipping whatever was lying next to the
-    compiler would hand every workstation an address that means themselves.
-    This writes a fresh one from the address the download was actually
-    fetched from, which is the only address known to work for this person.
+    Just the exe now. The server address is compiled into the build at publish
+    time (`OverseeServerUrl`), so there is no config file to travel with it and
+    nothing a developer can edit to point their screen at a different server.
+    A machine that can reach this page downloads one file and runs it.
 
     Nothing is logged against a person here, because there is no person: the
     download is anonymous. The release row records which build is current, and
@@ -58,50 +53,13 @@ def download_file(request: HttpRequest) -> FileResponse:
         # serving an empty file that fails confusingly on the workstation.
         raise Http404("That build is recorded but its file is missing from this server.")
 
-    bundle = _bundle_for(release, stored, _server_url(request))
+    suffix = Path(release.filename).suffix
     return FileResponse(
-        bundle.open("rb"),
+        stored.open("rb"),
         as_attachment=True,
-        filename=f"{Path(release.filename).stem}-{release.version}.zip",
-        content_type="application/zip",
+        filename=f"{Path(release.filename).stem}-{release.version}{suffix}",
+        content_type="application/vnd.microsoft.portable-executable",
     )
-
-
-def _server_url(request: HttpRequest) -> str:
-    """The address this download was fetched from.
-
-    Safe to trust only because ALLOWED_HOSTS has already refused anything
-    else: Django rejects an unknown Host header before a view sees it, so a
-    forged one cannot point a workstation somewhere of the caller's choosing.
-    """
-    return f"{request.scheme}://{request.get_host()}"
-
-
-def _bundle_for(release: AgentRelease, exe: Path, server_url: str) -> Path:
-    """The zip for this build and this address, made once and kept.
-
-    Cached rather than rebuilt per request: the agent is a self-contained
-    build of about 170 MB, and copying that through Python every time
-    somebody clicks is work with nothing to show for it. The name carries
-    both the build's digest and the address, so a new build or a different
-    hostname produces a different file rather than a stale one.
-    """
-    key = hashlib.sha256(f"{release.sha256}|{server_url}".encode()).hexdigest()[:16]
-    bundle = Path(settings.AGENT_DIST_ROOT) / f"{release.sha256}-{key}.zip"
-    if bundle.is_file():
-        return bundle
-
-    partial = bundle.with_suffix(".partial")
-    # ZIP_STORED, not deflate: a single-file .NET build is already compressed,
-    # so the second pass costs seconds of CPU to save almost nothing.
-    with zipfile.ZipFile(partial, "w", zipfile.ZIP_STORED) as archive:
-        archive.write(exe, arcname=release.filename)
-        archive.writestr(
-            "oversee.config.json",
-            json.dumps({"serverBaseUrl": server_url}, indent=2) + "\n",
-        )
-    partial.replace(bundle)
-    return bundle
 
 
 def _current() -> AgentRelease | None:

@@ -1,3 +1,4 @@
+using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
@@ -53,6 +54,25 @@ public sealed record AgentConfiguration
     /// </exception>
     public static AgentConfiguration Load(string? path = null)
     {
+        // A server address baked into the exe at publish time wins over
+        // everything, and is the whole point of an office build: there is then
+        // no file to ship beside the agent and nothing a developer can edit to
+        // point their screen somewhere else. The file below is the fallback for
+        // a build with no address baked in — local development, mainly.
+        var embedded = EmbeddedServerUrl();
+        if (!string.IsNullOrWhiteSpace(embedded))
+        {
+            var baked = embedded.Trim().TrimEnd('/');
+            if (!AgentOptions.IsAcceptableTransport(baked))
+            {
+                throw new AgentConfigurationException(
+                    $"This agent was built for '{baked}', which Oversee will not connect to. "
+                    + "The address must be HTTPS, or a private LAN address.");
+            }
+
+            return new AgentConfiguration { ServerBaseUrl = baked };
+        }
+
         var file = path ?? DefaultPath;
 
         if (!File.Exists(file))
@@ -99,6 +119,20 @@ public sealed record AgentConfiguration
     }
 
     private const string Example = """{ "serverBaseUrl": "https://oversee.example.com" }""";
+
+    /// <summary>
+    /// The server address compiled into this build, or null when none was.
+    /// </summary>
+    /// <remarks>
+    /// Set with <c>-p:OverseeServerUrl=…</c> at publish time, which the project
+    /// turns into an assembly-metadata attribute. Read by reflection so it
+    /// works in the single-file build, where there is no separate file to open.
+    /// </remarks>
+    private static string? EmbeddedServerUrl() =>
+        typeof(AgentConfiguration).Assembly
+            .GetCustomAttributes<AssemblyMetadataAttribute>()
+            .FirstOrDefault(attribute => attribute.Key == "OverseeServerUrl")
+            ?.Value;
 }
 
 /// <summary>

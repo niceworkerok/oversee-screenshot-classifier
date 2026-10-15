@@ -28,9 +28,12 @@ so in words.
 
 from __future__ import annotations
 
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from typing import Any
 
+from django.db.models import Count
 from django.utils import timezone
 
 from apps.activity.categories import categorise_window, rules_for
@@ -38,17 +41,29 @@ from apps.activity.models import ActivityInterval, Category, CategoryRule, Inter
 from apps.captures.models import CaptureGroup, Screenshot
 from apps.devices.models import Device
 
+# How many capture moments the detail strip shows at once. The band and the
+# totals still cover the whole window; only the thumbnails are paged, because a
+# busy day holds thousands and loading them all at once is slow and, past about
+# a thousand, more than SQLite will build a single query for.
+PAGE_SIZE = 200
+
 
 @dataclass
 class Frame:
-    """One capture moment."""
+    """One capture moment, with all of its displays shown together.
+
+    One frame per moment, not per display: a two-monitor machine produces one
+    frame holding both screens, shown side by side as a single wider thumbnail
+    with one time and one label, rather than two separate frames. The displays
+    share the moment's timestamp and category.
+    """
 
     at: datetime
-    screenshot: Screenshot | None = None
-    # Monitors attached at that moment. The frame shows one of them.
+    # The moment's displays, in display order. Empty when the moment was
+    # recorded without a picture (a privacy rule, or a screen that could not be
+    # photographed), in which case `suppressed` says why.
+    shots: list[Screenshot] = field(default_factory=list)
     screens: int = 1
-    # Why there is no picture, when something is the reason rather than
-    # absence: a privacy rule, or a screen the agent could not photograph.
     suppressed: str = ""
     process: str = ""
     category: Category | None = None
@@ -57,6 +72,10 @@ class Frame:
     @property
     def label(self) -> str:
         return timezone.localtime(self.at).strftime("%H:%M")
+
+    @property
+    def has_image(self) -> bool:
+        return bool(self.shots)
 
     @property
     def category_name(self) -> str:
@@ -80,6 +99,9 @@ class Hour:
     frames: list[Frame] = field(default_factory=list)
     active_seconds: float = 0.0
     observed_seconds: float = 0.0
+    # Set over the whole window, not derived from the loaded frames, because a
+    # held-back moment may be off the current page.
+    held: bool = False
 
     @property
     def label(self) -> str:
@@ -94,10 +116,6 @@ class Hour:
         return list(reversed(self.frames))
 
     @property
-    def has_anything(self) -> bool:
-        return bool(self.frames) or self.observed_seconds > 0
-
-    @property
     def share_worked(self) -> float:
         return round(min(100.0, self.active_seconds * 100 / 3600), 2)
 
@@ -106,20 +124,28 @@ class Hour:
         idle = max(0.0, self.observed_seconds - self.active_seconds)
         return round(min(100.0, idle * 100 / 3600), 2)
 
-    @property
-    def held(self) -> bool:
-        return any(frame.suppressed for frame in self.frames)
-
 
 @dataclass
 class Sheet:
-    """A whole day, as the page renders it."""
+    """A whole window, as the page renders it.
+
+    The band and the totals describe the whole window; the detail strip shows
+    one page of its capture moments, newest first. `total` is how many moments
+    the window holds, `shown` how many are on this page, and `has_next` whether
+    an older page exists.
+    """
 
     device: Device
     day: datetime
     hours: list[Hour]
     captures: int
     suppressed: int
+    totals: list[dict[str, object]]
+    total: int = 0
+    shown: int = 0
+    offset: int = 0
+    limit: int = PAGE_SIZE
+    has_next: bool = False
 
     @property
     def active_seconds(self) -> float:
@@ -130,8 +156,16 @@ class Sheet:
         return format_span(self.active_seconds)
 
     @property
+    def has_prev(self) -> bool:
+        return self.offset > 0
+
+    @property
+    def page(self) -> int:
+        return self.offset // self.limit + 1
+
+    @property
     def ribbon(self) -> list[dict[str, object]]:
-        """The whole day as one band, a column per hour.
+        """The whole window as one band, a column per hour.
 
         The hero of the page: the shape of a day before any of its detail.
         Each column fills from the bottom — worked time first, then time at
@@ -150,31 +184,6 @@ class Sheet:
             for hour in self.hours
         ]
 
-    @property
-    def totals(self) -> list[dict[str, object]]:
-        """Minutes per category across the day, largest first.
-
-        Counted from the frames rather than from the intervals, so this says
-        the same thing as the pictures beside it. A day whose summary
-        disagreed with its own screenshots would be worse than no summary.
-        """
-        counts: dict[str, dict[str, object]] = {}
-        for hour in self.hours:
-            for frame in hour.frames:
-                if frame.screenshot is None:
-                    continue
-                row = counts.setdefault(
-                    frame.category_name,
-                    {"name": frame.category_name, "colour": frame.category_colour, "frames": 0},
-                )
-                row["frames"] = int(row["frames"]) + 1  # type: ignore[call-overload]
-
-        total = sum(int(row["frames"]) for row in counts.values()) or 1  # type: ignore[call-overload]
-        ordered = sorted(counts.values(), key=lambda row: -int(row["frames"]))  # type: ignore[call-overload]
-        for row in ordered:
-            row["share"] = round(int(row["frames"]) * 100 / total, 1)  # type: ignore[call-overload]
-        return ordered
-
 
 def format_span(seconds: float) -> str:
     """A duration a person reads at a glance: 6h 12m, or 48m."""
@@ -183,55 +192,133 @@ def format_span(seconds: float) -> str:
     return f"{hours}h {minutes:02d}m" if hours else f"{minutes}m"
 
 
-def sheet_for(device: Device, *, since: datetime) -> Sheet:
-    """Build one day's sheet for one machine."""
+def sheet_for(device: Device, *, since: datetime, offset: int = 0, limit: int = PAGE_SIZE) -> Sheet:
+    """Build one window's sheet for one machine, a page of its captures at a time.
+
+    The detail strip holds the `limit` most recent moments from `offset`,
+    because a busy day has thousands and loading them all is slow and, past
+    about a thousand, more than SQLite will build a query for. The band and the
+    totals still describe the whole window — they are counted, not drawn from
+    the loaded pictures — so the summary stays honest while the thumbnails page.
+    """
     until = since + timedelta(days=1)
     rules = rules_for(device)
-
-    groups = (
-        CaptureGroup.objects.filter(device=device, captured_at__gte=since, captured_at__lt=until)
-        .prefetch_related("screenshots__asset")
-        .order_by("captured_at")
-    )
-
     hours = [Hour(starts_at=since + timedelta(hours=index)) for index in range(24)]
 
-    captured = 0
-    suppressed = 0
+    window = CaptureGroup.objects.filter(
+        device=device, captured_at__gte=since, captured_at__lt=until
+    )
 
-    for group in groups:
-        shots = list(group.screenshots.all())
+    # The page of detail moments: the most recent `limit` from `offset`, newest
+    # first. One extra is fetched to learn whether an older page exists; the
+    # IN this prefetch builds is now bounded by the page size, so it can never
+    # outgrow SQLite's expression limit however many captures the window holds.
+    page = list(
+        window.order_by("-captured_at").prefetch_related("screenshots__asset")[
+            offset : offset + limit + 1
+        ]
+    )
+    has_next = len(page) > limit
+    page = page[:limit]
+
+    # Built oldest-first within each hour; the template reverses to newest-first.
+    for group in sorted(page, key=lambda item: item.captured_at):
+        # Ordered by display so the primary screen is first and the order is
+        # stable from one capture to the next.
+        shots = sorted(group.screenshots.all(), key=lambda shot: shot.display_index)
         category, rule = categorise_window(group.foreground_process, group.foreground_title, rules)
+        index = _hour_of(group.captured_at, since)
+        # The number of screens actually shown in this thumbnail — what the
+        # layout widens for and the label counts — not how many were attached.
+        screens = len(shots) if shots else (group.display_count or 1)
 
-        held = group.get_suppressed_display() if group.suppressed else ""
-        frame = Frame(
-            at=group.captured_at,
-            screenshot=shots[0] if shots else None,
-            screens=group.display_count or 1,
-            suppressed="" if shots else held,
-            process=group.foreground_process,
-            category=category if shots else None,
-            rule=rule if shots else None,
+        # One frame per moment holding every display, so a two-monitor machine
+        # shows both screens as a single wide thumbnail. When there is no
+        # picture the moment is still drawn, explained rather than silent (P3).
+        held = "" if shots else (group.get_suppressed_display() if group.suppressed else "")
+        hours[index].frames.append(
+            Frame(
+                at=group.captured_at,
+                shots=shots,
+                screens=screens,
+                suppressed=held,
+                process=group.foreground_process,
+                category=category if shots else None,
+                rule=rule if shots else None,
+            )
         )
-        hours[_hour_of(group.captured_at, since)].frames.append(frame)
 
-        if shots:
-            captured += len(shots)
-        elif group.suppressed:
-            suppressed += 1
-
+    # The band and totals cover the whole window, counted rather than drawn from
+    # the loaded page. Worked time comes from the agent's foreground-activity
+    # intervals, where it reported them.
     for interval in ActivityInterval.objects.filter(
         device=device, started_at__lt=until, ended_at__gt=since
     ):
         _spread(interval, hours, since, until)
 
+    # The band's height is the capture density — the reliable signal that the
+    # machine was in use — not the activity intervals, which are sparse on some
+    # machines and left the band empty even on a day full of screenshots. In one
+    # pass over the window: count real captures per hour, and mark the hours a
+    # picture was held back. Worked time is then clamped to sit within the
+    # captured time so the cyan can never overrun the column.
+    interval_seconds = device.capture_interval_seconds or 60
+    per_hour: Counter[int] = Counter()
+    for captured_at, suppressed in window.values_list("captured_at", "suppressed"):
+        index = _hour_of(captured_at, since)
+        if suppressed:
+            hours[index].held = True
+        else:
+            per_hour[index] += 1
+    for index, hour in enumerate(hours):
+        hour.observed_seconds = min(3600.0, per_hour[index] * interval_seconds)
+        hour.active_seconds = min(hour.active_seconds, hour.observed_seconds)
+
     return Sheet(
         device=device,
         day=since,
         hours=hours,
-        captures=captured,
-        suppressed=suppressed,
+        captures=Screenshot.objects.filter(
+            device=device, captured_at__gte=since, captured_at__lt=until
+        ).count(),
+        suppressed=window.exclude(suppressed="").count(),
+        totals=_totals_for(window, rules),
+        total=window.count(),
+        shown=len(page),
+        offset=offset,
+        limit=limit,
+        has_next=has_next,
     )
+
+
+def _totals_for(window: Any, rules: Any) -> list[dict[str, object]]:
+    """Screenshots per category across the whole window, largest first.
+
+    Counted from a grouped query over (process, title) rather than the loaded
+    page, so the summary covers the whole window even though only a page of
+    thumbnails is shown. Still per-screenshot — a two-monitor moment counts as
+    the two pictures it is — so it agrees with the detail strip.
+    """
+    counts: dict[str, dict[str, object]] = {}
+    combos = (
+        window.values("foreground_process", "foreground_title")
+        .annotate(shots=Count("screenshots"))
+        .filter(shots__gt=0)
+    )
+    for combo in combos:
+        category, _ = categorise_window(
+            combo["foreground_process"], combo["foreground_title"], rules
+        )
+        name = category.name if category else "Uncategorised"
+        colour = category.colour if category else "#5a6085"
+        row = counts.setdefault(name, {"name": name, "colour": colour, "frames": 0})
+        row["frames"] = int(row["frames"]) + int(combo["shots"])  # type: ignore[call-overload]
+
+    total = sum(int(row["frames"]) for row in counts.values()) or 1  # type: ignore[call-overload]
+    ordered = sorted(counts.values(), key=lambda row: -int(row["frames"]))  # type: ignore[call-overload]
+    for row in ordered:
+        row["share"] = round(int(row["frames"]) * 100 / total, 1)  # type: ignore[call-overload]
+    return ordered
 
 
 def _hour_of(moment: datetime, since: datetime) -> int:

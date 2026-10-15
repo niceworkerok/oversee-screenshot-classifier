@@ -10,7 +10,19 @@
   -->
   <PropertyGroup>
     <TargetFramework>net10.0-windows</TargetFramework>
+    <!-- The server address to compile into this build. Empty by default, so a
+         plain build falls back to the config file (local development). An
+         office build passes it at publish time —
+         `dotnet publish … -p:OverseeServerUrl=http://192.168.1.50:8000` — and
+         then the exe needs no config file and a developer has nothing to edit
+         to point their screen elsewhere. Read back at runtime by
+         AgentConfiguration via the assembly metadata below. -->
+    <OverseeServerUrl></OverseeServerUrl>
   </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="OverseeServerUrl" Value="$(OverseeServerUrl)" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.12" />

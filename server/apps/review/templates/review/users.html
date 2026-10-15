@@ -1,7 +1,7 @@
 {% extends "review/base.html" %}
 {% load humanize %}
 
-{% block title %}Workstations — Oversee{% endblock %}
+{% block title %}Users — Oversee{% endblock %}
 
 {% block style %}
   .intro {
@@ -90,6 +90,21 @@
   .rename input::placeholder { color: var(--faint); }
   .rename input:focus { border-color: var(--cyan); outline: none; box-shadow: var(--glow); }
 
+  .interval { display: flex; gap: 6px; align-items: center; }
+  .interval input {
+    width: 70px;
+    min-height: 34px;
+    padding: 0 10px;
+    font: inherit;
+    font-size: 14px;
+    color: var(--text);
+    background: var(--void);
+    border: 1px solid var(--edge);
+    border-radius: 7px;
+  }
+  .interval input:focus { border-color: var(--cyan); outline: none; box-shadow: var(--glow); }
+  .interval .unit { color: var(--faint); font-size: 13px; }
+
   .none { padding: 24px 16px; color: var(--faint); }
 
   .share {
@@ -112,23 +127,19 @@
 
 {% block topbar %}
   <div class="topbar">
-    <strong style="font-size: 16px;">Workstations</strong>
+    <strong style="font-size: 16px;">Users</strong>
   </div>
 {% endblock %}
 
 {% block content %}
   <p class="intro">
-    Every machine running the agent. The name beside each one is what the person at that
-    keyboard typed the first time it ran — a claim, not an account — and it is the name
-    their screenshots are filed under. The agent asks once and will not change it
-    afterwards, so this is where it gets corrected. Leave it empty and the machine reads
-    as its hostname.
+    The developers being monitored. Rename anyone whose name is wrong.
   </p>
 
   <p class="share">
-    New machines get the agent from
-    <a href="{% url 'agent-download-page' %}">{{ request.scheme }}://{{ request.get_host }}{% url 'agent-download-page' %}</a>.
-    That page needs no sign-in, so it is the link to send somebody on their first day.
+    New developers get the agent at
+    <a href="{% url 'agent-download-page' %}">{{ request.scheme }}://{{ request.get_host }}{% url 'agent-download-page' %}</a>
+    (no sign-in needed).
   </p>
 
   {% for message in messages %}
@@ -140,8 +151,9 @@
       <thead>
         <tr>
           <th scope="col">Shown as</th>
+          <th scope="col">IP address</th>
           <th scope="col">Machine</th>
-          <th scope="col">Windows account</th>
+          <th scope="col">Capture every</th>
           <th scope="col">Status</th>
           <th scope="col">Last heard from</th>
           <th scope="col">Monitoring</th>
@@ -163,8 +175,23 @@
                 <button class="btn small" type="submit">Save</button>
               </form>
             </td>
+            <td class="mono">{% if device.last_seen_ip %}{{ device.last_seen_ip }}{% else %}<span class="never">Not seen yet</span>{% endif %}</td>
             <td class="mono">{{ device.hostname }}</td>
-            <td class="mono">{{ device.os_username|default:"—" }}</td>
+            <td>
+              <form class="interval" method="post">
+                {% csrf_token %}
+                <input type="hidden" name="device" value="{{ device.pk }}">
+                <input type="hidden" name="action" value="interval">
+                <label class="visually-hidden" for="int-{{ device.pk }}">
+                  Seconds between captures for {{ device.hostname }}
+                </label>
+                <input id="int-{{ device.pk }}" name="capture_interval_seconds" type="number"
+                       min="30" max="3600" step="10" inputmode="numeric"
+                       value="{{ device.capture_interval_seconds }}">
+                <span class="unit">s</span>
+                <button class="btn small" type="submit">Save</button>
+              </form>
+            </td>
             <td><span class="chip {{ device.status }}">{{ device.get_status_display }}</span></td>
             <td class="ago">
               {% if device.last_heartbeat_at %}
@@ -194,7 +221,7 @@
             </td>
           </tr>
         {% empty %}
-          <tr><td class="none" colspan="6">No workstations have enrolled yet.</td></tr>
+          <tr><td class="none" colspan="7">No one has run the agent yet.</td></tr>
         {% endfor %}
       </tbody>
     </table>
