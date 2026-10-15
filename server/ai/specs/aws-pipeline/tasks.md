@@ -97,17 +97,18 @@ a second SQS queue that Django fetches from (spec §6, design §2.2 and §4).
 
 ## Phase 3 — Deploy to the dev account
 
-- [ ] **A-11 Console setup.** Follow [console-setup.md](console-setup.md) §4–12, except §8
-  (Django's user), which waits for A-15: bucket, results queue, input queue (no DLQ) and its
+- [x] **A-11 Console setup.** Follow [console-setup.md](console-setup.md) §4–12, except §8
+  (Django's user), which waits for A-15, and §11 (alarms), moved to A-13 and A-15: bucket, results queue, input queue (no DLQ) and its
   policy for S3, the classifier role per design §5, classifier Lambda (container image built
   after A-19, 3008 MB, 300 s) and its SQS trigger (batch 1, max concurrency 5, partial
-  failures), bucket notification on the originals prefix, and an alarm on the age of the oldest
-  message in each queue.
+  failures), and bucket notification on the originals prefix.
   Done: each section's check is confirmed from a screenshot, and the S3 test event reaches the
   queue without starting a classification. Covers FR-A8, FR-A10, FR-A11, NFR-A6, NFR-A9.
   Progress (2026-10-13/14): §4–7, §9, §10, and the §12 first test are done and checked from
   screenshots, with `build-5`; a test upload gave a correct `done` result in the results
-  queue. §11 (alarms) is still to do.
+  queue. §11 (alarms) was deferred on 2026-10-15: while testing, failures are watched in the
+  Console by hand, and an alarm on the results queue would fire after every test until Django's
+  fetcher exists.
 - [ ] **A-12 Measure cold starts.** Time the init phase and the first request after a quiet
   period, from CloudWatch.
   Done: numbers saved in `eval/RESULTS.md`, and a yes/no on whether the 10 s init limit is
@@ -115,7 +116,8 @@ a second SQS queue that Django fetches from (spec §6, design §2.2 and §4).
   Known so far (2026-10-13): yes, it is exceeded, and the first cold starts took over 60 s,
   so NFR-A2 ("may add up to 60 s") is not met yet. The timeout was raised to 300 s to make it
   work (design §3.4). Try SnapStart first, then measure with and without it.
-- [ ] **A-13 End-to-end test.** Results are read by polling the results queue in the Console,
+- [ ] **A-13 End-to-end test.** First create the input-queue alarm (guide §11 steps 1–8), so a
+  lasting failure is noticed from here on (FR-A5). Results are read by polling the results queue in the Console,
   in place of Django. Upload test images (drawn screens, no real screenshots), including a
   missing-object case, then check AC-A1 to AC-A6. Finally follow the guide's removal section and check AC-A7.
   Done: each AC is checked and the result is written down. Covers AC-A1 to AC-A7.
@@ -133,7 +135,8 @@ a second SQS queue that Django fetches from (spec §6, design §2.2 and §4).
   key, and deletes the message only after saving (design §4.1).
   Done: tested in the main project with a fake queue (save then delete, a failed save is not
   deleted, a duplicate is saved once); AC-A1 passes with the real fetcher instead of polling in
-  the Console. Needs A-02 first. Covers FR-A12.
+  the Console. Needs A-02 first. Covers FR-A12. Once it runs, create the results-queue alarm
+  (guide §11 step 9).
 
 ## Later / only if needed
 

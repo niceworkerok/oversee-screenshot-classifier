@@ -475,6 +475,11 @@ There is no dead-letter queue, so these alarms are how a lasting failure gets no
 The first watches the input queue (classification is failing); the second watches the results
 queue (Django is not fetching).
 
+**When (decided 2026-10-15).** Not during the first setup. Create the input-queue alarm (steps
+1 to 8) at the start of task A-13, and the results-queue alarm (step 9) once Django's fetcher
+runs (task A-15). Until then, check for failures by hand: the Lambda's **Monitor** tab
+(**Errors**), its logs in CloudWatch, and whether the input queue empties.
+
 1. Search **CloudWatch**. Open **Alarms → All alarms**, click **Create alarm**.
 2. Click **Select metric → SQS → Queue Metrics**, find `oversee-classifier-queue`, tick
    **ApproximateAgeOfOldestMessage**, click **Select metric**.
