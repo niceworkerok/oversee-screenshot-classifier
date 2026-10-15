@@ -1,0 +1,36 @@
+# Default categories and prompts (specs/screenshot-classifier/design.md section 2.1).
+#
+# Each key is a category; its list holds the prompts that describe it. The key
+# order is the order of the output scores. `other` must always be present.
+# Settings left out here (model_id, temperature, ...) use the defaults in config.py.
+categories:
+  code:
+    - "a screenshot of source code in a code editor"
+    - "a screenshot of an IDE like VS Code or PyCharm with code"
+    - "a screenshot of a terminal with command line output"
+    - "a screenshot of a code diff or pull request review"
+  doc:
+    - "a screenshot of technical documentation"
+    - "a screenshot of an API reference page"
+    - "a screenshot of a README or developer wiki page"
+    - "a screenshot of a software tutorial with code examples"
+  chat:
+    - "a screenshot of a chat app like Slack, Teams or Discord"
+    - "a screenshot of a text message conversation"
+    - "a screenshot of a conversation with an AI chatbot"
+  email:
+    - "a screenshot of an email inbox"
+    - "a screenshot of an email being read or written in Gmail or Outlook"
+  web:
+    - "a screenshot of a website"
+    - "a screenshot of a news article"
+    - "a screenshot of a news website front page with headlines"
+    - "a screenshot of an online shopping page"
+    - "a screenshot of search engine results"
+    - "a screenshot of a web dashboard with charts"
+    - "a screenshot of a social media feed"
+  other:
+    - "a screenshot of a computer desktop"
+    - "a screenshot of a video player"
+    - "a screenshot of system settings"
+    - "a blank screen"

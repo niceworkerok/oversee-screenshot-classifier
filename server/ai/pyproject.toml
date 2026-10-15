@@ -1,0 +1,59 @@
+[build-system]
+# Below 80: on Windows, the newer setuptools failed the editable install with
+# "WinError 32 ... being used by another process" inside screen_classifier.egg-info.
+requires = ["setuptools>=68,<80"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "screen-classifier"
+version = "0.1.0.dev0"
+description = "Score a screenshot across content categories (code, doc, chat, email, web, other), CPU only."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    # Install the CPU-only build of torch; see README.md.
+    "torch>=2.2",
+    # 4.49 is the first release with SigLIP 2 (NaFlex).
+    "transformers>=4.49",
+    "pillow>=10.0",
+    "numpy>=1.26",
+    "pyyaml>=6.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest>=8.0",
+    "ruff>=0.6",
+    "mypy>=1.11",
+    "types-PyYAML",
+    "scikit-learn>=1.4",
+]
+
+[tool.setuptools.packages.find]
+include = ["screen_classifier*"]
+
+[tool.setuptools.package-data]
+# config.py reads the default categories from this file at import time.
+screen_classifier = ["default_config.yaml"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+# Slow tests load the real model (about 1.5 GB download on first run), so they
+# are skipped by default and in CI. Run them with `pytest -m slow`; a -m given on
+# the command line replaces this one.
+addopts = "-m 'not slow' --strict-markers"
+markers = ["slow: loads the real Hugging Face model"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+# Python only. Without this, ruff format also rewrites the code samples in specs/*.md.
+include = ["*.py", "*.pyi", "**/pyproject.toml"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP"]
+
+[tool.mypy]
+python_version = "3.10"
+strict = true
+packages = ["screen_classifier", "aws"]
