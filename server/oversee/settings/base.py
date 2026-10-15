@@ -256,6 +256,13 @@ OVERSEE_ENROLMENT_ORG = env.str("OVERSEE_ENROLMENT_ORG", default="oversee")
 # instead of streaming through Django. The AccessLog row is still written first.
 OVERSEE_USE_PROXY_FILE_SERVING = env.bool("OVERSEE_USE_PROXY_FILE_SERVING", default=False)
 
+# A copy of each original screenshot in S3, where the AWS classifier listens
+# (apps/common/s3copy.py). Empty bucket means off, and the server behaves as
+# before. The prefix must match the classifier Lambda's ORIGINALS_PREFIX.
+OVERSEE_S3_BUCKET = env.str("OVERSEE_S3_BUCKET", default="")
+OVERSEE_S3_PREFIX = env.str("OVERSEE_S3_PREFIX", default="assets/")
+OVERSEE_S3_REGION = env.str("OVERSEE_S3_REGION", default="us-east-1")
+
 # Operational alerts: refresh-token reuse, disk pressure, failed retention runs.
 OVERSEE_ADMIN_ALERT_EMAILS = env.list("OVERSEE_ADMIN_ALERT_EMAILS", default=[])
 

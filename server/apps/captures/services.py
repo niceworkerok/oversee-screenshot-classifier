@@ -39,6 +39,7 @@ from apps.captures.models import (
     Screenshot,
 )
 from apps.common.blobstore import get_blob_store
+from apps.common.s3copy import copy_original, delete_original
 from apps.devices.models import Device
 
 logger = structlog.get_logger("oversee.captures")
@@ -254,6 +255,13 @@ def store_capture(
     store.store_bytes(image_data, digest, "original")
     store.store_bytes(derive_thumbnail(image_data), digest, "thumb")
 
+    # The copy for the classifier, before the row, for the same reason: if it
+    # fails, nothing is recorded and the agent's retry does it again. Skipped
+    # when the asset row exists, because the bucket already has these bytes and
+    # a second put would classify the same image twice.
+    if not ImageAsset.objects.filter(pk=digest).exists():
+        copy_original(image_data, digest)
+
     with transaction.atomic():
         asset, _ = ImageAsset.objects.get_or_create(
             sha256=digest,
@@ -377,6 +385,7 @@ def delete_screenshots(screenshots: Any) -> int:
     store = get_blob_store()
     for digest in orphaned:
         store.delete_all_variants(digest)
+        delete_original(digest)
 
     return len(rows)
 

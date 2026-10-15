@@ -17,6 +17,7 @@ dependencies = [
     "structlog>=25.1,<26",              # JSON logging with request-id correlation
     "gunicorn>=23.0,<24",
     "whitenoise>=6.8,<7",               # serves the built SPA assets
+    "boto3>=1.35,<2",                   # copies originals to S3 for the classifier
 ]
 
 [dependency-groups]
@@ -100,6 +101,11 @@ ignore_errors = true
 [[tool.mypy.overrides]]
 module = ["oversee.settings.*"]
 ignore_errors = true
+
+# boto3 ships no type information. It is used in one module, behind two calls.
+[[tool.mypy.overrides]]
+module = ["boto3", "boto3.*", "botocore", "botocore.*"]
+ignore_missing_imports = true
 
 # django-axes ships no py.typed marker, so the Django plugin cannot resolve its
 # models when it walks INSTALLED_APPS.
