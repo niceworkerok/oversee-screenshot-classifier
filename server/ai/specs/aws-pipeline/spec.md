@@ -8,13 +8,18 @@ Related: [design.md](design.md) · [tasks.md](tasks.md) ·
 ## 1. Summary
 
 When a screenshot is saved to an S3 bucket, AWS starts a Lambda function by itself. The Lambda
-reads the image, scores it with the `screen_classifier` package, and puts the result in a
-results queue. The Django app, which runs in a private network, fetches results from that queue
-and saves them.
+reads the image, scores it with the `screen_classifier` package, puts the result in a results
+queue, and then deletes the image from S3. The Django app, which runs in a private network,
+fetches results from that queue and saves them.
 
 ```
 screenshot saved in S3  ──►  Lambda runs screen_classifier  ──►  results queue  ◄──  Django fetches and saves
+                             then deletes the S3 copy
 ```
+
+The S3 copy exists only to be classified. Django keeps its own copy of every screenshot, so
+deleting the S3 one loses nothing, and the bucket holds only the screenshots still waiting
+(FR-A13).
 
 The scores are the same JSON the package already returns:
 
@@ -49,7 +54,8 @@ classifier package itself does not change.
 - Changing the classifier (categories, prompts, model). That stays in the classifier spec.
 - A GPU. Lambda has no GPU, and the classifier is built for CPU.
 - Reading or storing the text on the screen (no OCR).
-- Re-classifying old screenshots in bulk. It can be added later as its own requirement.
+- Re-classifying old screenshots in bulk. It can be added later as its own requirement. Because
+  the S3 copy is deleted once classified (FR-A13), it would need Django to upload the images again.
 - Moving the Django app itself to AWS.
 - How the screenshot gets into S3. That belongs to the main project (see §10, decision 1).
 
@@ -60,15 +66,18 @@ classifier package itself does not change.
 2. S3 sends an "object created" event to an SQS queue.
 3. The queue starts the Lambda function with the event.
 4. The Lambda reads the image from S3 into memory and calls `screen_classifier.classify()`.
-5. The Lambda puts the result in the results queue.
+5. The Lambda puts the result in the results queue, and only then deletes the image from S3.
 6. Django fetches the result from the results queue, saves the scores on the matching image,
    and then deletes the message. Django only makes outgoing connections to AWS; nothing in AWS
    connects to Django.
 7. If something fails for a short-lived reason, the message goes back to the queue and is tried
    again later. It keeps being retried until the queue's retention period ends, then SQS
    deletes it. An alarm fires when a message has been waiting too long.
-8. If the image itself is bad (broken, empty, too large) or no longer exists in S3, retrying
-   cannot help. The Lambda puts a `failed` result in the results queue and does not retry.
+8. If the image itself is bad (broken, empty, too large), retrying cannot help. The Lambda puts
+   a `failed` result in the results queue, deletes the image, and does not retry.
+9. If the image no longer exists in S3, the Lambda sends nothing and does not retry. Either it
+   already classified and deleted that image (a repeated event), or Django deleted the
+   screenshot before it was classified. In both cases there is nothing to report.
 
 ## 5. Input
 
@@ -109,8 +118,10 @@ Bad image:
 Rules:
 
 - `scores` and `top` follow the classifier spec §6 exactly.
-- The same result can arrive twice (SQS delivers at least once, and S3 events can repeat).
-  Django saves it as an update matched by `bucket` + `key`, not a second row.
+- The same result can arrive twice (SQS delivers at least once, and S3 events can repeat), when
+  the repeat is classified before the first run deletes the image. Django saves it as an update
+  matched by `bucket` + `key`, not a second row. A repeat that comes after the delete sends
+  nothing (FR-A4), so a `failed` result never follows a `done` one for the same image.
 - Django deletes a message only after the result is saved. If saving fails, the message comes
   back after the queue's visibility timeout and is tried again.
 - Results wait in the queue for up to 14 days (the SQS maximum) while Django is not fetching.
@@ -123,19 +134,23 @@ Rules:
   `screen_classifier.classify()`. The result format is unchanged.
 - **FR-A3 Report.** The result is put in the results queue in the format of §6. Django fetches
   it from there; AWS never connects to Django.
-- **FR-A4 Bad images.** A bad image (classifier `InvalidImageError`, or over 50 MB) or a missing
-  object (S3 `NoSuchKey`, for example deleted by retention before it was classified) is reported
-  as a `failed` result and is not retried.
+- **FR-A4 Bad images and missing objects.** A bad image (classifier `InvalidImageError`, or over
+  50 MB) is reported as a `failed` result and is not retried. A missing object (S3 `NoSuchKey`)
+  sends no result and is not retried: it was either already classified and deleted (FR-A13), or
+  deleted by Django before it was classified. Changed 2026-10-16; until then a missing object
+  was reported as `failed`, which a repeated event would have sent after a `done`.
 - **FR-A5 Retries.** Any other failure (other S3 errors, network, a failed send to the results
   queue, timeout) is retried until the queue's retention period ends (4 days). After that, SQS
   deletes the message and that image is not classified. There is no dead-letter queue. An alarm is raised when the oldest
   message in the queue has waited longer than a set time, so a lasting failure is noticed before
   messages expire. The results queue has the same kind of alarm, so a stopped Django fetcher is
   noticed too.
-- **FR-A6 Duplicates.** S3 can deliver the same event more than once. A duplicate gives the same
-  result and does no harm.
+- **FR-A6 Duplicates.** S3 can deliver the same event more than once. A duplicate either gives
+  the same result again (if it runs before the image is deleted) or nothing (if after), and
+  does no harm either way.
 - **FR-A7 Ignore other objects.** Thumbnails, previews, and non-image files never start a
-  classification, and the Lambda never writes to the bucket, so it cannot trigger itself.
+  classification. The Lambda never adds or changes objects in the bucket; it only deletes
+  originals (FR-A13), and a delete is not an "object created" event, so it cannot trigger itself.
 - **FR-A8 Concurrency cap.** The number of Lambda copies running at the same time has a
   configurable maximum (default 5), so a burst of uploads cannot run up the bill.
 - **FR-A9 Offline model.** The model is inside the Lambda's container image. The Lambda never
@@ -150,6 +165,12 @@ Rules:
 - **FR-A12 Django fetches results.** Django reads the results queue with its own AWS access
   key, which may only receive and delete messages on that one queue. It saves each result as in
   §6 and deletes the message after saving. The fetcher is built in the main project.
+- **FR-A13 Delete after classifying.** Once its result (`done` or `failed`) is in the results
+  queue, the Lambda deletes the original from S3. It never deletes before the result is sent, so
+  a failed send leaves the image for the retry. A failed delete is logged and not retried,
+  because the result is already sent. Anything left behind (a failed delete, or an image whose
+  message expired after 4 days of failures) is removed by a bucket lifecycle rule 7 days after
+  upload. Added 2026-10-16, so the bucket does not keep every screenshot forever.
 
 ## 8. Non-functional requirements
 
@@ -164,8 +185,8 @@ Rules:
   Lambda, through the encrypted results queue to Django.
 - **NFR-A5 Logs.** Logs never contain an object key, image path, access key, or secret (main spec
   NFR-8). They may contain the SQS message id, the S3 ETag, the status, and timings.
-- **NFR-A6 Security.** Least privilege: the Lambda can only read objects under the originals
-  prefix, use its input queue, and send to the results queue. Django's access key can only
+- **NFR-A6 Security.** Least privilege: the Lambda can only read and delete objects under the
+  originals prefix, use its input queue, and send to the results queue. Django's access key can only
   receive and delete messages on the results queue. The bucket and both queues are encrypted, and
   all AWS calls use HTTPS.
 - **NFR-A7 Same results as local.** The Lambda uses the pinned model revision, so it gives the
@@ -180,19 +201,21 @@ Rules:
 
 - **AC-A1** In a development AWS account, uploading one image of each category to the bucket
   puts a correct result message for each in the results queue, checked by polling the queue in
-  the Console.
-- **AC-A2** Uploading a broken image produces one `failed` result and no retries.
+  the Console, and each image is gone from the bucket afterwards.
+- **AC-A2** Uploading a broken image produces one `failed` result and no retries, and the image
+  is gone from the bucket afterwards.
 - **AC-A3** With the Lambda unable to send to the results queue (its send permission removed),
   a message is retried and stays in the input queue, and the input queue's alarm fires once its
   threshold passes. With nothing fetching results, they stay in the results queue and its alarm
   fires.
-- **AC-A4** Sending the same S3 event twice produces the same result both times.
+- **AC-A4** Sending the same S3 event again after its result arrived produces no second result
+  and no retry, because the image is already deleted.
 - **AC-A5** Uploading a thumbnail, a preview, or a `.txt` file starts no classification.
 - **AC-A6** 100 uploads at once are all classified, with no more than the concurrency cap running
   at the same time, and NFR-A1 is met for warm runs.
 - **AC-A7** Following [console-setup.md](console-setup.md) in an empty account section creates a
   working pipeline, and following its removal section deletes everything again (the budget is
-  kept).
+  kept). The bucket has the lifecycle rule of FR-A13.
 
 ## 10. Decisions to confirm
 

@@ -95,6 +95,19 @@ a second SQS queue that Django fetches from (spec §6, design §2.2 and §4).
   Done: the guide matches design §4–6, and no section mentions the callback, the token, or the
   recorder. Covers FR-A11, FR-A12, NFR-A6.
 
+## Phase 2c — Delete each screenshot once classified
+
+Added 2026-10-16: the bucket kept every screenshot forever, though the classifier needs each one
+only for the minute it takes to classify it (spec FR-A13).
+
+- [ ] **A-21 Delete after classifying.** The handler deletes the original after its result is
+  sent (`done` or `failed`); a failed delete is a logged warning, not a retry. A missing object
+  sends no result. `container_check.py` checks the delete. The guide adds `s3:DeleteObject` to
+  the classifier role (§7) and a 7-day lifecycle rule on `assets/` (§4).
+  Done: a CodeBuild build with this code passes its container check, the role and the lifecycle
+  rule are changed in the Console, and the §12 first test shows a `done` result with the image
+  gone from `assets/`. Covers FR-A4, FR-A6, FR-A7, FR-A13, NFR-A6.
+
 ## Phase 3 — Deploy to the dev account
 
 - [x] **A-11 Console setup.** Follow [console-setup.md](console-setup.md) §4–12, except §8

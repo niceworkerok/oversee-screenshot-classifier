@@ -3,7 +3,8 @@
 aws/buildspec.yml runs this inside the new image the way Lambda runs it: no
 network, a read-only filesystem with only /tmp writable, and
 AWS_LAMBDA_FUNCTION_NAME set, so importing the handler loads the model as
-Lambda's init phase does. See specs/aws-pipeline/design.md section 7.
+Lambda's init phase does. It also checks the original is deleted once its
+result is sent (spec FR-A13). See specs/aws-pipeline/design.md section 7.
 
 The file is mounted into the container for the check and is not part of the
 image. Any failure exits non-zero, which fails the build and stops the push.
@@ -44,10 +45,15 @@ def require(condition: bool, message: str) -> None:
 class _FakeS3:
     def __init__(self, data: bytes) -> None:
         self._data = data
+        self.deleted: list[tuple[str, str]] = []
 
     def get_object(self, *, Bucket: str, Key: str) -> Mapping[str, Any]:
         require((Bucket, Key) == (BUCKET, KEY), "process() asked S3 for the wrong object")
         return {"Body": io.BytesIO(self._data)}
+
+    def delete_object(self, *, Bucket: str, Key: str) -> Mapping[str, Any]:
+        self.deleted.append((Bucket, Key))
+        return {}
 
 
 def drawn_screen() -> bytes:
@@ -80,9 +86,10 @@ def check_model_loaded_at_import() -> None:
 def check_process_classifies() -> None:
     data = drawn_screen()
     sent: list[Mapping[str, Any]] = []
+    s3 = _FakeS3(data)
     deps = h.Deps(
         settings=h.Settings("https://sqs.invalid/results", "assets/"),
-        s3=_FakeS3(data),
+        s3=s3,
         classify=screen_classifier.classify,
         send=sent.append,
     )
@@ -91,6 +98,8 @@ def check_process_classifies() -> None:
     require(len(sent) == 1, f"expected one result, got {len(sent)}")
     body = sent[0]
     require(body["status"] == "done", f"result status is {body['status']!r}, not 'done'")
+    # FR-A13: the original is deleted once its result is sent.
+    require(s3.deleted == [(BUCKET, KEY)], f"expected the original deleted, got {s3.deleted}")
 
     # NFR-A7: the same scores as calling the package directly on the same bytes.
     direct = screen_classifier.classify(data)

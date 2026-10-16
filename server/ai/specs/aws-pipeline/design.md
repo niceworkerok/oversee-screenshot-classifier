@@ -26,7 +26,7 @@ The pieces, in plain words:
 
 | Piece | What it does |
 |---|---|
-| **S3 bucket** | Stores the screenshots. Sends an event when a new original is saved. |
+| **S3 bucket** | Holds each screenshot only until it is classified; the Lambda then deletes it (spec FR-A13), and a lifecycle rule removes anything left after 7 days. Sends an event when a new original is saved. |
 | **SQS input queue** | A waiting line of "please classify this" messages. It holds them until the Lambda is free, and retries them when something fails. |
 | **Lambda** | Runs our Python code when there is a message. AWS starts and stops copies of it by itself. |
 | **SQS results queue** | Holds each finished result until Django fetches it. |
@@ -105,11 +105,15 @@ def handler(event, context):
                 data = read_object(record, max_bytes=50 * 2**20)    # into memory only (NFR-A4)
                 result = screen_classifier.classify(data)
                 send_result(record, status="done", result=result)
-            except (screen_classifier.InvalidImageError, TooLargeError, MissingObjectError) as e:
+            except MissingObjectError:
+                continue                                  # FR-A4: already done, or deleted; send nothing
+            except (screen_classifier.InvalidImageError, TooLargeError) as e:
                 send_result(record, status="failed", error=str(e))    # FR-A4: no retry
             except Exception:
                 logger.exception("classification failed", extra={"message_id": message["messageId"]})
                 failures.append({"itemIdentifier": message["messageId"]})  # FR-A5: retry
+                continue
+            delete_original(record)                       # FR-A13: only after the result is sent
     return {"batchItemFailures": failures}
 ```
 
@@ -120,7 +124,17 @@ Notes:
 - **Partial batch failures.** Returning `batchItemFailures` tells SQS to retry only the failed
   messages, not the whole batch. The event source mapping turns on `ReportBatchItemFailures`.
 - **A failed send is retried.** If the results queue cannot be reached, even while reporting a
-  bad image, the input message is retried like any other failure.
+  bad image, the input message is retried like any other failure. The image is not deleted, so
+  the retry can still read it.
+- **Deleting the original (added 2026-10-16).** After the result is sent, `done` or `failed`,
+  the handler deletes the object. Sending first and deleting second means a crash between the
+  two leaves an image that is classified again on retry (a harmless duplicate result), never a
+  deleted image with no result. A failed delete is logged as a warning and the message is not
+  retried, because the result is already sent; the lifecycle rule (§6) removes the leftover.
+- **A missing object sends nothing.** `NoSuchKey` means the image was already classified and
+  deleted by an earlier run of the same event, or Django deleted the screenshot first. Sending
+  `failed` there would let a repeated event overwrite a good `done` result in Django, so the
+  handler logs it and moves on.
 - **Logs.** The handler logs the message id, the S3 ETag, the status, and timings. It never logs
   the key or the image (NFR-A5).
 - **Sending** uses the boto3 SQS client with its default retries. Anything that still fails is
@@ -230,19 +244,21 @@ API). The message format in spec §6 is the contract between the Lambda and the 
 
 The Lambda's role may only:
 
-- `s3:GetObject` on `arn:aws:s3:::<bucket>/<originals prefix>*`
+- `s3:GetObject` and `s3:DeleteObject` on `arn:aws:s3:::<bucket>/<originals prefix>*`. The
+  delete is for FR-A13, removing each original once its result is sent.
 - `s3:ListBucket` on `arn:aws:s3:::<bucket>`. Without it, S3 answers a missing object with
-  `AccessDenied` instead of `NoSuchKey`, and the Lambda cannot tell a deleted screenshot
-  (reported as `failed`, FR-A4) from a real permission problem (retried, FR-A5). It is not
+  `AccessDenied` instead of `NoSuchKey`, and the Lambda cannot tell an already-deleted screenshot
+  (skipped with no result, FR-A4) from a real permission problem (retried, FR-A5). It is not
   narrowed with an `s3:prefix` condition, because a `GetObject` request carries no prefix, so the
   condition would likely not match and S3 would still answer `AccessDenied`. Listing shows key
-  names only, never image bytes. The end-to-end test (A-13) checks that a missing object is
-  reported as `failed`.
+  names only, never image bytes. The end-to-end test (A-13) checks that a missing object gives
+  no result and no retry.
 - `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:GetQueueAttributes` on the input queue
 - `sqs:SendMessage` on the results queue
 - write its own CloudWatch logs
 
-It has no `s3:PutObject`, so it cannot change screenshots or trigger itself (FR-A7).
+It has no `s3:PutObject`, so it cannot add or change screenshots, and it cannot trigger itself:
+a delete is not an "object created" event, which is all the bucket notification sends (FR-A7).
 
 Django's fetcher has its own IAM user, with an access key and one policy that allows only
 `sqs:ReceiveMessage`, `sqs:DeleteMessage`, and `sqs:GetQueueAttributes` on the results queue. It
@@ -266,6 +282,12 @@ AWS tools, so nothing is built or deployed from it:
   Django's IAM user and access key, the Lambda and its SQS trigger (batch size 1, maximum
   concurrency 5, partial batch failures on), the bucket's event notification, and a CloudWatch
   alarm on each queue's `ApproximateAgeOfOldestMessage` above 1 hour.
+
+The bucket has a lifecycle rule that expires objects under the originals prefix 7 days after
+upload (spec FR-A13). Normally the Lambda has deleted each image within a minute or two, so the
+rule only catches leftovers: a failed delete, or an image whose input message expired after 4
+days of failures. 7 days is longer than those 4 days, so the rule never removes an image that
+is still waiting to be classified.
 
 The bucket notification filters on the originals prefix only. S3 allows one suffix per
 notification, so filtering on five image suffixes would take five notifications; the Lambda
@@ -319,7 +341,9 @@ The results queue adds about 3 requests a minute for the idle fetcher plus one s
 receive per image, well inside SQS's free 1 million requests a month.
 
 Identical frames are stored once as one `ImageAsset`, so the real number of new objects (and
-the cost) is likely lower. Cold starts and the container image storage in ECR (about $0.10 per
+the cost) is likely lower. S3 storage stays small, because each image is deleted once classified
+(FR-A13): the bucket holds only the images still in the input queue, plus at most 7 days of
+leftovers. Cold starts and the container image storage in ECR (about $0.10 per
 GB per month) add a little. Task A-14 replaces this guess with measured numbers.
 
 ## 9. Relation to the existing docs
@@ -338,10 +362,11 @@ GB per month) add a little. Task A-14 replaces this guess with measured numbers.
 | Lambda slower than the laptop | Tune memory (more memory = more CPU) in A-14, and lower `max_num_patches` if needed. |
 | Django or its fetcher stopped | Results wait in the results queue for up to 14 days; its waiting-too-long alarm fires after an hour. |
 | A result Django cannot save | Not deleted, so it is fetched again every 60 s until it expires; the results queue alarm shows it. |
-| Failure lasts longer than 4 days | The message expires and the image is never classified. No DLQ by decision; the alarm is the only warning. |
+| Failure lasts longer than 4 days | The message expires and the image is never classified. No DLQ by decision; the alarm is the only warning. The image stays in S3 until the lifecycle rule removes it at 7 days. |
+| Deleting the original fails | Logged as a warning; the result is already sent, so nothing is retried. The lifecycle rule removes the image after 7 days. |
 | A permanent failure (for example the send permission missing) | Retried about 960 times before it expires, each a paid Lambda run. The alarm shows it within an hour. |
 | Burst of uploads raises the bill | Concurrency cap; cost alarm on the account. |
 | Console setup drifts from the guide | The guide is the record; Console changes go into the guide first. Screenshots of each section are checked during setup. |
 | Django's access key leaks | It can only read and delete results, not screenshots. Never logged; can be rotated (§4.1). |
-| Same event delivered twice | Django saves each result as an update keyed by bucket + key (FR-A6). |
+| Same event delivered twice | Before the delete, the repeat gives the same result, and Django saves it as an update keyed by bucket + key (FR-A6). After the delete, the repeat finds no object and sends nothing (FR-A4). |
 | Image too big for memory | 50 MB object limit before download, and the classifier's 50-megapixel limit. |

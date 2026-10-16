@@ -234,8 +234,19 @@ decision 1).
 7. Click **Create bucket**.
 8. Open the bucket, click **Create folder**, name it `assets`, and create it.
 
-**Check:** the bucket exists, its **Permissions** tab shows "Block all public access: On", and
-its **Properties** tab shows versioning **Disabled**.
+The lifecycle rule. The classifier deletes each screenshot once its result is sent (spec
+FR-A13); this rule removes anything it left behind. If your bucket already exists, do only
+these steps.
+
+9. In the bucket, open the **Management** tab and click **Create lifecycle rule**.
+10. Lifecycle rule name: `expire-leftover-originals`. Rule scope: **Limit the scope of this
+    rule using one or more filters**, Prefix `assets/`.
+11. Lifecycle rule actions: tick **Expire current versions of objects** only.
+12. Days after object creation: `7`. Click **Create rule**.
+
+**Check:** the bucket exists, its **Permissions** tab shows "Block all public access: On", its
+**Properties** tab shows versioning **Disabled**, and its **Management** tab lists
+`expire-leftover-originals` as **Enabled** with prefix `assets/`.
 
 ## 5. Results queue (SQS)
 
@@ -327,9 +338,9 @@ The classifier Lambda runs with this role. It may only do what design §5 lists.
      "Version": "2012-10-17",
      "Statement": [
        {
-         "Sid": "ReadOriginals",
+         "Sid": "ReadAndDeleteOriginals",
          "Effect": "Allow",
-         "Action": "s3:GetObject",
+         "Action": ["s3:GetObject", "s3:DeleteObject"],
          "Resource": "arn:aws:s3:::oversee-screenshots-ACCOUNT_ID/assets/*"
        },
        {
@@ -356,8 +367,15 @@ The classifier Lambda runs with this role. It may only do what design §5 lists.
 
 6. Policy name: `oversee-classifier-access`. Click **Create policy**.
 
+If the role already exists from before 2026-10-16, its policy lacks `s3:DeleteObject`. Open the
+role, click `oversee-classifier-access`, click **Edit**, change the first statement to the one
+above (Sid `ReadAndDeleteOriginals`), and click **Next**, then **Save changes**. Without it, the
+classifier still works, but every delete fails with a warning in its log and screenshots stay
+in the bucket until the lifecycle rule (§4) removes them.
+
 **Check:** the role's **Permissions** tab lists `AWSLambdaBasicExecutionRole` and
-`oversee-classifier-access`, and nothing else.
+`oversee-classifier-access`, and nothing else, and `oversee-classifier-access` allows
+`s3:GetObject` and `s3:DeleteObject` on `assets/*`.
 
 ## 8. Django's user (IAM)
 
@@ -521,7 +539,10 @@ A short smoke test. The full end-to-end checks are task A-13, with drawn test im
    test result does not set off the results alarm an hour later.
 
 **Check:** the body looks like
-`{"bucket": "oversee-screenshots-ACCOUNT_ID", "key": "assets/...png", "status": "done", "scores": {...}, "top": "..."}`.
+`{"bucket": "oversee-screenshots-ACCOUNT_ID", "key": "assets/...png", "status": "done", "scores": {...}, "top": "..."}`,
+and the image is no longer in the bucket's `assets/` folder (refresh it), because the classifier
+deletes each image once its result is sent. If the image is still there, the role is missing
+`s3:DeleteObject` (§7), and the log has a line with `delete=failed`.
 If no message arrives within ten minutes, open **Lambda → `oversee-classifier` → Monitor → View
 CloudWatch logs**, open the newest log stream, and send the newest lines.
 

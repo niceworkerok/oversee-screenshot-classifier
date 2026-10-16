@@ -1,6 +1,7 @@
 """Lambda entry point: an SQS event in, results to the results queue out.
 
-See specs/aws-pipeline/design.md section 3.2. process() does the work and
+Each original is deleted from S3 once its result is sent (spec FR-A13). See
+specs/aws-pipeline/design.md section 3.2. process() does the work and
 takes its S3 client, classifier, and result sender as arguments, so the tests
 run it with fakes. handler() is what Lambda calls; it builds the
 real ones from the environment on first use.
@@ -32,12 +33,13 @@ class TooLargeError(Exception):
 
 
 class MissingObjectError(Exception):
-    """The object no longer exists in S3. Retrying cannot help (FR-A4)."""
+    """The object no longer exists in S3. Nothing is sent and nothing retried (FR-A4)."""
 
 
 # Errors that retrying cannot fix: reported as a "failed" result (FR-A4).
+# A missing object is handled on its own, because it sends nothing.
 # Everything else hands the message back to the queue (FR-A5).
-BAD_INPUT_ERRORS = (InvalidImageError, TooLargeError, MissingObjectError)
+BAD_INPUT_ERRORS = (InvalidImageError, TooLargeError)
 
 
 class _Body(Protocol):
@@ -46,9 +48,10 @@ class _Body(Protocol):
 
 
 class S3Client(Protocol):
-    """The one boto3 S3 client method the handler uses."""
+    """The two boto3 S3 client methods the handler uses."""
 
     def get_object(self, *, Bucket: str, Key: str) -> Mapping[str, Any]: ...
+    def delete_object(self, *, Bucket: str, Key: str) -> Mapping[str, Any]: ...
 
 
 def _s3_error_code(error: Exception) -> str | None:
@@ -139,18 +142,53 @@ def _classify_one(record: S3Record, message_id: str, deps: Deps) -> None:
     try:
         data = read_object(deps.s3, record)
         body = done_body(record, deps.classify(data))
+    except MissingObjectError:
+        # Already classified and deleted by an earlier run of the same event,
+        # or deleted by Django first. A "failed" here could overwrite a good
+        # "done" in Django, so nothing is sent (FR-A4).
+        logger.info(
+            "message=%s etag=%s status=missing seconds=%.2f",
+            message_id,
+            record.etag,
+            time.monotonic() - started,
+        )
+        return
     except BAD_INPUT_ERRORS as e:
         body = failed_body(record, str(e))
     # Raises if the results queue does not take it, so the message is retried,
-    # including a "failed" result that did not get through.
+    # including a "failed" result that did not get through. The image is still
+    # there for the retry, because it is only deleted below.
     deps.send(body)
+    deleted = delete_original(deps.s3, record, message_id)
     logger.info(
-        "message=%s etag=%s status=%s seconds=%.2f",
+        "message=%s etag=%s status=%s deleted=%s seconds=%.2f",
         message_id,
         record.etag,
         body["status"],
+        deleted,
         time.monotonic() - started,
     )
+
+
+def delete_original(client: S3Client, record: S3Record, message_id: str) -> bool:
+    """Remove a classified original from S3 (FR-A13). Returns whether it worked.
+
+    Never raises. The result is already in the results queue, so retrying the
+    message would only classify the image again; a leftover is removed by the
+    bucket's lifecycle rule instead. The warning carries the error type only,
+    because a boto3 error's text includes the key (NFR-A5).
+    """
+    try:
+        client.delete_object(Bucket=record.bucket, Key=record.key)
+    except Exception as e:
+        logger.warning(
+            "message=%s etag=%s delete=failed error=%s",
+            message_id,
+            record.etag,
+            type(e).__name__,
+        )
+        return False
+    return True
 
 
 _deps: Deps | None = None
