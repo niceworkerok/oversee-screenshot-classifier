@@ -17,6 +17,7 @@ import io
 import json
 import math
 import os
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -106,6 +107,12 @@ def check_process_classifies() -> None:
     require(
         body["model"] == f"{pinned.model_id}@{pinned.revision}",
         f"model is {body['model']!r}, not the pinned model",
+    )
+    stamp = body["classified_at"]
+    require(
+        isinstance(stamp, str)
+        and re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", stamp) is not None,
+        f"classified_at is {stamp!r}, not a UTC time like 2026-10-17T14:03:12Z",
     )
     # FR-A13: the original is deleted once its result is sent.
     require(s3.deleted == [(BUCKET, KEY)], f"expected the original deleted, got {s3.deleted}")

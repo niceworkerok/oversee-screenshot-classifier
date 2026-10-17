@@ -100,6 +100,7 @@ Success:
   "key": "assets/ab/cd/abcd1234....png",
   "sha256": "abcd1234...",
   "model": "google/siglip2-base-patch16-naflex@b53b807d3a2d5e2b3911292f2d69e5341cdc064c",
+  "classified_at": "2026-10-17T14:03:12Z",
   "status": "done",
   "scores": { "code": 0.2, "doc": 0.6, "chat": 0.05, "email": 0.0, "web": 0.13, "other": 0.02 },
   "top": "doc"
@@ -114,6 +115,7 @@ Bad image:
   "key": "assets/ab/cd/abcd1234....png",
   "sha256": "abcd1234...",
   "model": "google/siglip2-base-patch16-naflex@b53b807d3a2d5e2b3911292f2d69e5341cdc064c",
+  "classified_at": "2026-10-17T14:03:12Z",
   "status": "failed",
   "error": "cannot read the image: ..."
 }
@@ -129,6 +131,11 @@ Rules:
 - `model` names the model and its pinned revision as `<model id>@<revision>`, or just the model
   id if no revision is set, so results can be told apart after a model change. It does not
   change when only the prompts change. Added 2026-10-17.
+- `classified_at` is when the Lambda finished with the image, in UTC, as ISO 8601 to the second
+  with a `Z` (for example `2026-10-17T14:03:12Z`). A result can wait in a queue or be retried,
+  so this is the time of the work, not of its arrival. Added 2026-10-17.
+- There is no format version field. If the format ever changes incompatibly, new messages add
+  `"version": 2`, and a message without `version` is read as today's format.
 - The same result can arrive twice (SQS delivers at least once, and S3 events can repeat), when
   the repeat is classified before the first run deletes the image. Django saves it as an update
   matched by `bucket` + `key`, not a second row. A repeat that comes after the delete sends

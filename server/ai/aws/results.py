@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Mapping
+from datetime import datetime, timezone
 from typing import Any, Protocol
 
 from aws.events import S3Record
@@ -39,9 +40,20 @@ def failed_body(record: S3Record, sha256: str | None, model: str, error: str) ->
 
 
 def _identity(record: S3Record, sha256: str | None, model: str) -> dict[str, Any]:
-    # Which image and which model, on every result (spec §6). sha256 is the
-    # fingerprint Django already uses for the stored image.
-    return {"bucket": record.bucket, "key": record.key, "sha256": sha256, "model": model}
+    # Which image, which model, and when, on every result (spec §6). sha256 is
+    # the fingerprint Django already uses for the stored image.
+    return {
+        "bucket": record.bucket,
+        "key": record.key,
+        "sha256": sha256,
+        "model": model,
+        "classified_at": _utc_now(),
+    }
+
+
+def _utc_now() -> str:
+    """Now in UTC, to the second, as "2026-10-17T14:03:12Z" (spec §6)."""
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 class ResultSender:
