@@ -114,6 +114,12 @@ only for the minute it takes to classify it (spec FR-A13).
   build log and screenshots were not reviewed here. Not yet seen: a repeated event giving no
   second result (AC-A4), which waits for A-13.
 
+- [ ] **A-22 Fingerprint and model in each result.** Every result message carries `sha256`
+  (computed from the bytes read, `null` for a too-large object) and `model`
+  (`<model id>@<revision>`), per spec §6. `container_check.py` checks both.
+  Done: a CodeBuild build with this code passes its container check, and the §12 first test
+  shows a result with both fields. Covers FR-A3.
+
 ## Phase 3 — Deploy to the dev account
 
 - [x] **A-11 Console setup.** Follow [console-setup.md](console-setup.md) §4–12, except §8

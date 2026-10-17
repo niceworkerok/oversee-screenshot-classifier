@@ -9,6 +9,7 @@ real ones from the environment on first use.
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
 import time
@@ -19,7 +20,14 @@ from typing import Any, Protocol
 import screen_classifier
 from aws.events import S3Record, is_original_image, s3_records
 from aws.results import ResultSender, done_body, failed_body
-from screen_classifier import ClassificationResult, InvalidImageError
+from screen_classifier import (
+    CONFIG_ENV_VAR,
+    DEFAULT_CONFIG,
+    ClassificationResult,
+    ClassifierConfig,
+    InvalidImageError,
+    load_config,
+)
 
 logger = logging.getLogger(__name__)
 logger.setLevel(logging.INFO)
@@ -116,6 +124,21 @@ class Deps:
     s3: S3Client
     classify: Callable[[bytes], ClassificationResult]
     send: Callable[[Mapping[str, Any]], None]
+    # "<model id>@<revision>", put on every result (spec §6).
+    model: str
+
+
+def model_version(config: ClassifierConfig) -> str:
+    """The model and its pinned revision, as results name it (spec §6)."""
+    if config.revision is None:
+        return config.model_id
+    return f"{config.model_id}@{config.revision}"
+
+
+def classifier_config(environ: Mapping[str, str]) -> ClassifierConfig:
+    """The config screen_classifier.classify() uses, read the same way it reads it."""
+    path = environ.get(CONFIG_ENV_VAR)
+    return load_config(path) if path else DEFAULT_CONFIG
 
 
 def process(event: Mapping[str, Any], deps: Deps) -> dict[str, list[dict[str, str]]]:
@@ -139,9 +162,12 @@ def process(event: Mapping[str, Any], deps: Deps) -> dict[str, list[dict[str, st
 
 def _classify_one(record: S3Record, message_id: str, deps: Deps) -> None:
     started = time.monotonic()
+    # Stays None only if the object is refused as too large before download.
+    sha256: str | None = None
     try:
         data = read_object(deps.s3, record)
-        body = done_body(record, deps.classify(data))
+        sha256 = hashlib.sha256(data).hexdigest()
+        body = done_body(record, sha256, deps.model, deps.classify(data))
     except MissingObjectError:
         # Already classified and deleted by an earlier run of the same event,
         # or deleted by Django first. A "failed" here could overwrite a good
@@ -154,7 +180,7 @@ def _classify_one(record: S3Record, message_id: str, deps: Deps) -> None:
         )
         return
     except BAD_INPUT_ERRORS as e:
-        body = failed_body(record, str(e))
+        body = failed_body(record, sha256, deps.model, str(e))
     # Raises if the results queue does not take it, so the message is retried,
     # including a "failed" result that did not get through. The image is still
     # there for the retry, because it is only deleted below.
@@ -205,6 +231,7 @@ def _deps_from_env() -> Deps:
         s3=boto3.client("s3"),
         classify=screen_classifier.classify,
         send=ResultSender(boto3.client("sqs"), settings.results_queue_url),
+        model=model_version(classifier_config(os.environ)),
     )
 
 

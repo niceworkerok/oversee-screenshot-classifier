@@ -98,6 +98,8 @@ Success:
 {
   "bucket": "oversee-screenshots",
   "key": "assets/ab/cd/abcd1234....png",
+  "sha256": "abcd1234...",
+  "model": "google/siglip2-base-patch16-naflex@b53b807d3a2d5e2b3911292f2d69e5341cdc064c",
   "status": "done",
   "scores": { "code": 0.2, "doc": 0.6, "chat": 0.05, "email": 0.0, "web": 0.13, "other": 0.02 },
   "top": "doc"
@@ -110,6 +112,8 @@ Bad image:
 {
   "bucket": "oversee-screenshots",
   "key": "assets/ab/cd/abcd1234....png",
+  "sha256": "abcd1234...",
+  "model": "google/siglip2-base-patch16-naflex@b53b807d3a2d5e2b3911292f2d69e5341cdc064c",
   "status": "failed",
   "error": "cannot read the image: ..."
 }
@@ -118,6 +122,13 @@ Bad image:
 Rules:
 
 - `scores` and `top` follow the classifier spec §6 exactly.
+- `sha256` is the SHA-256 of the bytes the Lambda read, in lowercase hex. It is the same
+  fingerprint Django uses to identify a stored image, so Django can find the image without
+  reading it out of the key. It is `null` only for an object refused as too large, which is never
+  downloaded. Added 2026-10-17.
+- `model` names the model and its pinned revision as `<model id>@<revision>`, or just the model
+  id if no revision is set, so results can be told apart after a model change. It does not
+  change when only the prompts change. Added 2026-10-17.
 - The same result can arrive twice (SQS delivers at least once, and S3 events can repeat), when
   the repeat is classified before the first run deletes the image. Django saves it as an update
   matched by `bucket` + `key`, not a second row. A repeat that comes after the delete sends

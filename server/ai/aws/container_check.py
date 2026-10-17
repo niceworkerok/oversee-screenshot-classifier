@@ -12,6 +12,7 @@ image. Any failure exits non-zero, which fails the build and stops the push.
 
 from __future__ import annotations
 
+import hashlib
 import io
 import json
 import math
@@ -92,12 +93,20 @@ def check_process_classifies() -> None:
         s3=s3,
         classify=screen_classifier.classify,
         send=sent.append,
+        model=h.model_version(h.classifier_config(os.environ)),
     )
     result = h.process(sqs_event(data), deps)
     require(result == {"batchItemFailures": []}, f"process() asked for a retry: {result}")
     require(len(sent) == 1, f"expected one result, got {len(sent)}")
     body = sent[0]
     require(body["status"] == "done", f"result status is {body['status']!r}, not 'done'")
+    # Spec §6: which image (its fingerprint) and which model, on every result.
+    require(body["sha256"] == hashlib.sha256(data).hexdigest(), "sha256 is not the image's")
+    pinned = screen_classifier.DEFAULT_CONFIG
+    require(
+        body["model"] == f"{pinned.model_id}@{pinned.revision}",
+        f"model is {body['model']!r}, not the pinned model",
+    )
     # FR-A13: the original is deleted once its result is sent.
     require(s3.deleted == [(BUCKET, KEY)], f"expected the original deleted, got {s3.deleted}")
 

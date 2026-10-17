@@ -22,18 +22,26 @@ class SQSClient(Protocol):
     def send_message(self, *, QueueUrl: str, MessageBody: str) -> Mapping[str, Any]: ...
 
 
-def done_body(record: S3Record, result: ClassificationResult) -> dict[str, Any]:
+def done_body(
+    record: S3Record, sha256: str, model: str, result: ClassificationResult
+) -> dict[str, Any]:
     return {
-        "bucket": record.bucket,
-        "key": record.key,
+        **_identity(record, sha256, model),
         "status": "done",
         "scores": result["scores"],
         "top": result["top"],
     }
 
 
-def failed_body(record: S3Record, error: str) -> dict[str, Any]:
-    return {"bucket": record.bucket, "key": record.key, "status": "failed", "error": error}
+def failed_body(record: S3Record, sha256: str | None, model: str, error: str) -> dict[str, Any]:
+    """sha256 is None only for an object refused as too large, which was never read."""
+    return {**_identity(record, sha256, model), "status": "failed", "error": error}
+
+
+def _identity(record: S3Record, sha256: str | None, model: str) -> dict[str, Any]:
+    # Which image and which model, on every result (spec §6). sha256 is the
+    # fingerprint Django already uses for the stored image.
+    return {"bucket": record.bucket, "key": record.key, "sha256": sha256, "model": model}
 
 
 class ResultSender:
