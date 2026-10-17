@@ -25,12 +25,12 @@ The S3 copy exists only to be classified. Django keeps its own copy of every scr
 deleting the S3 one loses nothing, and the bucket holds only the screenshots still waiting
 (FR-A13).
 
-The scores are the same JSON the package already returns:
+The scores are the same ones the package already returns; the result message carries them
+without the package's `top` field, which Django works out itself (§6):
 
 ```json
 {
-  "scores": { "code": 0.2, "doc": 0.6, "chat": 0.05, "email": 0.0, "web": 0.13, "other": 0.02 },
-  "top": "doc"
+  "scores": { "code": 0.2, "doc": 0.6, "chat": 0.05, "email": 0.0, "web": 0.13, "other": 0.02 }
 }
 ```
 
@@ -107,8 +107,7 @@ Success:
   "model": "google/siglip2-base-patch16-naflex@b53b807d3a2d5e2b3911292f2d69e5341cdc064c",
   "classified_at": "2026-10-17T14:03:12Z",
   "status": "done",
-  "scores": { "code": 0.2, "doc": 0.6, "chat": 0.05, "email": 0.0, "web": 0.13, "other": 0.02 },
-  "top": "doc"
+  "scores": { "code": 0.2, "doc": 0.6, "chat": 0.05, "email": 0.0, "web": 0.13, "other": 0.02 }
 }
 ```
 
@@ -128,7 +127,12 @@ Bad image:
 
 Rules:
 
-- `scores` and `top` follow the classifier spec §6 exactly.
+- `scores` follows the classifier spec §6 exactly: one entry per category in config order, four
+  decimal places, summing to exactly 1.
+- There is no `top` field. Django works out the top category from `scores` as the category with
+  the highest score, taking the first in message order on a tie. This can differ from the
+  package's own `top` only when two scores are equal after rounding to four places. Removed
+  2026-10-17, so the message holds no value Django could find disagreeing with `scores`.
 - `sha256` is the SHA-256 of the bytes the Lambda read, in lowercase hex. It is the same
   fingerprint Django uses to identify a stored image, so Django can find the image without
   reading it out of the key. It is `null` only for an object refused as too large, which is never

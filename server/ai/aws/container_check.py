@@ -119,7 +119,7 @@ def check_process_classifies() -> None:
 
     # NFR-A7: the same scores as calling the package directly on the same bytes.
     direct = screen_classifier.classify(data)
-    require(body["top"] == direct["top"], "top category differs from a direct classify()")
+    require("top" not in body, "the result still carries 'top'; Django works it out (spec §6)")
     require(body["scores"].keys() == direct["scores"].keys(), "categories differ")
     for category, score in direct["scores"].items():
         require(

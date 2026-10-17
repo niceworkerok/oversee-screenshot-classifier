@@ -118,10 +118,10 @@ only for the minute it takes to classify it (spec FR-A13).
 
 - [ ] **A-22 Fingerprint, model, and time in each result.** Every result message carries
   `sha256` (computed from the bytes read, `null` for a too-large object), `model`
-  (`<model id>@<revision>`), and `classified_at` (UTC, to the second), per spec §6.
-  `container_check.py` checks all three.
+  (`<model id>@<revision>`), and `classified_at` (UTC, to the second), and no longer carries
+  `top`, which Django works out from `scores` (spec §6). `container_check.py` checks all of it.
   Done: a CodeBuild build with this code passes its container check, and the §12 first test
-  shows a result with all three fields. Covers FR-A3.
+  shows a result with the three fields and no `top`. Covers FR-A3.
 
 ## Phase 3 — Deploy to the dev account
 

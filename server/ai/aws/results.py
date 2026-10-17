@@ -30,8 +30,8 @@ def done_body(
     return {
         **_identity(record, sha256, model),
         "status": "done",
+        # No "top": Django works it out from the scores (spec §6).
         "scores": result["scores"],
-        "top": result["top"],
     }
 
 

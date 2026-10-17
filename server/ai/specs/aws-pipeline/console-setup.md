@@ -566,7 +566,7 @@ A short smoke test. The full end-to-end checks are task A-13, with drawn test im
    test result does not set off the results alarm an hour later.
 
 **Check:** the body looks like
-`{"bucket": "oversee-screenshots-ACCOUNT_ID", "key": "assets/...png", "status": "done", "scores": {...}, "top": "..."}`,
+`{"bucket": "oversee-screenshots-ACCOUNT_ID", "key": "assets/...png", "sha256": "...", "model": "...", "classified_at": "...", "status": "done", "scores": {...}}`,
 and the image is no longer in the bucket's `assets/` folder (refresh it), because the classifier
 deletes each image once its result is sent. If the image is still there, the role is missing
 `s3:DeleteObject` (§7), and the log has a line with `delete=failed`.
