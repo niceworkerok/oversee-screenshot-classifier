@@ -61,6 +61,11 @@ ethical grounds and **must not** be added without a documented legal review
   scope as `FR-T1`–`FR-T4` (§5.9). That is observation against readable rules, not
   inference from images, and it replaces the previous blanket exclusion of "productivity
   scoring". See [`plan.md` §2.1](./plan.md#21-specmd-3--time-categorisation).*
+  *Amended 2026-10-17: classification of image content by the screen classifier is now in
+  scope as `FR-K1`–`FR-K4` (§5.10), and only as a labelled guess that never measures work.
+  OCR and every other inference from pixels stay excluded. The reason above still governs: a
+  classification is shown with its scores so it can be inspected, and nothing is computed
+  from it. See [`plan.md` §2.9](./plan.md#29-screenshot-classification-2026-10-17).*
 - ❌ Multi-tenant SaaS isolation (POC is single-organization).
 - ❌ macOS / Linux agents.
 - ❌ Timelapse / video encoding.
@@ -525,6 +530,55 @@ A monitored user can view their own daily breakdown for their own device.
 - *When* they open their own view
 - *Then* they see the same categories and totals their supervisor sees for that device
 - *And* they can see no other device.
+
+### 5.10 Screenshot classification — `FR-K*`
+
+> Added 2026-10-17. Narrows the §3 exclusion of "inference from screenshot pixels" to allow
+> exactly this, and nothing more. The classifier and its AWS pipeline are specified in
+> `server/ai/specs/`; this section covers what the server keeps and how it may be used.
+
+**FR-K1 — A classification is stored with the image** · P1
+Each stored image can carry one classification from the classifier pipeline: a status (`done`
+or `failed`); for `done`, a score per category (`code`, `doc`, `chat`, `email`, `web`, `other` —
+the classifier's own set, unrelated to the FR-T4 categories) and the top category, which the
+server works out as the highest score, the first in the message's order on a tie; for `failed`,
+the error; and in both cases the model that produced it and when. It is stored on `ImageAsset`,
+because identical frames share one image and are classified once.
+
+- *Given* an uploaded screenshot whose image the pipeline scores `doc` highest
+- *When* the result arrives (FR-K4)
+- *Then* that image's classification is `done` with the six scores, top `doc`, the model and the time
+- *And* every screenshot sharing that image shows the same classification.
+
+**FR-K2 — Always shown as a labelled guess** · P1
+Wherever a classification appears, it is labelled as an automatic guess from the picture and
+shown with its scores, never as a bare category stated as fact. An image with no
+classification says so rather than showing a default.
+
+- *Given* an image scored code 0.41, doc 0.38
+- *When* a supervisor views it
+- *Then* they see that it is a guess, and both scores, so they can see how close it was.
+
+**FR-K3 — Never a measurement of work** · P0
+A classification never feeds the FR-T categories, the daily summary, any total or ranking, or any
+automated action (§3 still excludes automated disciplinary action). It describes a picture; it
+does not measure a person.
+
+- *Given* a day whose summary and totals have been computed
+- *When* every classification is deleted, or a different model re-scores every image
+- *Then* no figure in the summary, the totals or the categories changes.
+
+**FR-K4 — Results arrive through one protected endpoint** · P1
+The pipeline delivers each result to `POST /api/v1/classifier/results`, in the contract of
+`server/ai/specs/aws-pipeline/spec.md` §6.1. The server accepts only a request carrying the
+shared token in `X-Oversee-Token`, matches the image by `sha256`, and answers within 5 seconds:
+`2xx` when saved or when no such image exists (for example deleted since), `401` for a wrong or
+missing token, `400` for an unusable message, `5xx` when it could not save. Saving the same
+result twice changes nothing.
+
+- *Given* a result for an image the server holds
+- *When* it is delivered twice, once with a wrong token
+- *Then* the wrong-token request gets `401` and changes nothing, the other is saved, and a repeat of it gives the same stored values.
 
 ## 6. Non-functional requirements
 

@@ -262,6 +262,31 @@ with seven named for the activity, plus Uncategorised: Development, Job marketpl
 Training, Communication, Design, Entertainment, Research. Research is checked last because it
 catches the rest of the browser. `spec.md` FR-T4 carries the table and the three limits.
 
+### 2.9 Screenshot classification, 2026-10-17
+
+`spec.md` §3 excluded "inference from screenshot pixels" outright: no OCR, no vision model, no
+classification of image content. The owner decided to bring the screen classifier in
+(`server/ai`, already running on AWS), so its results can be stored on the server. The exclusion
+is narrowed, not removed, and the new section `spec.md` §5.10 (`FR-K1`–`FR-K4`) says exactly what
+is allowed.
+
+What is allowed: each image carries one classification — scores across six content categories,
+the top one, the model and the time — delivered by the AWS pipeline to one token-protected
+endpoint. What still holds, as the owner's two conditions: a classification is always shown as a
+labelled guess with its scores (FR-K2), and it never measures work — no FR-T category, summary,
+total or automated action is computed from it (FR-K3). OCR and every other inference from pixels
+stay excluded.
+
+**What is given up.** The §3 reasoning was that a guess nobody can inspect has no place in a
+record used to judge someone. Showing the scores keeps it inspectable, and FR-K3 keeps it out of
+the judging, but a supervisor will still read a guess about somebody's screen, and nothing stops a
+person drawing conclusions from it. The monitored person is not told: the notice that would have
+said so was removed on 2026-10-11 (§2.7). Each original also leaves the server for an S3 bucket
+in the same AWS account, and is deleted there once classified (`server/ai` FR-A13). Constitution
+P1's list of non-goals does not name this one, so the constitution does not require a legal
+review for it; the review already owed for the 2026-10-11 P1 change should cover it before the
+agent runs on anybody else's machine.
+
 ---
 
 ### 2.4 Scope cut, 2026-10-10
@@ -843,6 +868,19 @@ captures survives until both do.
 **Acceptance** Running the command twice is harmless, and the guide works on a machine that has
 never seen the project.
 
+#### F5 · Store classification results
+**Objective** The classifier's results reach the server and are kept with each image
+(`spec.md` §5.10, §2.9 above).
+**Depends on** The AWS pipeline in `server/ai` (its tasks A-23 and A-24).
+**Implementation** Classification fields on `ImageAsset` and a migration; `POST
+/api/v1/classifier/results` checking a shared token from the environment, matching by `sha256`,
+working out the top category from the scores, and answering within 5 seconds as FR-K4 lists. No
+review page shows it yet; showing it, labelled as FR-K2 requires, is a later step.
+**Acceptance** Against the deployed server: a result posted with the token is saved on the
+right image; a wrong token gets `401` and saves nothing; a repeat saves the same values; a result
+for an unknown image gets `2xx`. Then the EventBridge Pipe delivers real results and the results
+queue stays empty.
+
 ## 6. Deliberately not in V1
 
 Chunked resumable upload. Supervisor-to-device scoping. React SPA. Perceptual-hash deduplication.
@@ -882,5 +920,6 @@ gaps, and neither is a reason to run this on an untrusted network.
 | F2 | ◐ | The live wall: one tile per machine, refreshed every fifteen seconds by about twenty lines of vanilla JavaScript and no library. 801 server tests, ruff and mypy clean. A stale frame is refused by the image route as well as left off the page, so a reviewer cannot reach a frozen screen with nothing around it to say so. Watching is logged by the minute per watcher rather than by the frame — the amendment in F2 above says why, and what is and is not given up. The URL ordering was a real bug the tests caught: `live` was being swallowed by the day route, which matches any string on purpose so a mistyped date shows today, and so it quietly rendered the day page instead of the frame. **Driven end to end:** a real agent's 960x540 preview of this screen appeared on the wall, four fetches inside a minute wrote exactly one `live` access-log row, and when the agent was killed the route started answering 404 and the tile replaced the picture with "Not reporting. The last preview arrived 1 minute ago." |
 | F3 | ◐ | Categories and rules an administrator edits, the timeline strip, and a daily summary that accounts for every second. 818 server tests, ruff, mypy and format clean. `Category` and `CategoryRule` live in `apps/activity` because they are meaningless apart from the intervals they classify, and strictly downstream of them: changing a rule re-describes a day and never rewrites it, which has its own test. Rows are kept in four kinds — category, uncategorised, unattended, no data — and the arithmetic that they sum to the elapsed window is asserted directly rather than believed (FR-T1). The strip spans the whole clock face while the rows count only the hours that have happened, so today's hour marks stay true and the rest of the day reads as not yet rather than as missing. The per-application list from F1a is gone: two answers to one question, and this one can name its reasons. Found by the tests: the F1a chart helpers had been placing intervals at nine in the morning *today*, which is in the future when the suite runs at two, so the new clamp correctly ignored them — those tests now use a day that is over. Not yet driven end to end; the owner is testing this one by hand. |
 | F4 | ☐ | Retention and a setup guide. |
+| F5 | ☐ | Classification results stored on the server. Spec amended 2026-10-17 (§2.9, `spec.md` §5.10); not built. |
 | A2 | ◐ | The owner's four rules, 2026-10-11: capture never skips and the interval is back to 60s; offline spooling restated as a rule; the machine name made write-once with the tray menu removed; and the six categories installed. §2.8 records each, including the one that cannot be met in full — a user-session process cannot photograph the Windows lock screen, so "do not skip" is honoured as recording every interval rather than producing a picture of every interval. The review dashboard is untouched, as asked. |
 | A1 | ◐ | Agent reduced to one window, at the owner's instruction over four rounds on 2026-10-11. All test code and caches removed (§2.5); pause removed end to end (§2.5); the enrolment key removed so an agent needs only an address (§2.6); the monitoring notice, the consent gate on both halves, and the "what is monitored" screen removed, so the agent captures the moment it starts (§2.7). What is left of the agent's interface is the tray icon, one menu item reading "Register username…", and the window it opens — offered once at first run, dismissible, and reachable afterwards through `/api/v1/agent/identity`. Client builds with 0 warnings and `dotnet format` clean; server ruff, mypy, `manage.py check` and the migration check all clean, with five migrations (`org.0005_drop_pause`, `org.0006_open_enrolment`, `devices.0006_drop_pause`, `devices.0007_registered_username`, `devices.0008_active_on_arrival`). Constitution P4 struck, P7 rewritten, P1 narrowed — all three logged, and the P1 row is the one entry without the legal review the constitution requires for a P1 change. **Not yet run:** the owner is testing by hand, so the window, the tray and capture-without-consent are verified by the compiler and the type checker, not by watching them. |

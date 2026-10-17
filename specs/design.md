@@ -208,7 +208,11 @@ current policy version (FR-C1).
 **`ImageAsset`** — content-addressed blob. `sha256` (PK), `byte_size`, `width`, `height`,
 `format`, `phash` (64-bit int), `rel_path`, `thumb_rel_path`, `preview_rel_path`, `refcount`,
 `created_at`. Identical frames across devices or times store once; `refcount` reaching zero in
-the retention job is what actually unlinks files (FR-D4).
+the retention job is what actually unlinks files (FR-D4). *Added 2026-10-17 (FR-K1):*
+`classification_status` (`""` until a result arrives, then `done` or `failed`),
+`classification_scores` (JSON, null), `classification_top` (blank), `classification_error`
+(blank), `classification_model` (blank), `classified_at` (null). On the image rather than the
+screenshot, so identical frames carry one classification. Deleting the image deletes it.
 
 **`Screenshot`** — `id` (UUIDv7), `group` (FK), `device` (denormalized for scope filtering and
 index locality), `display_index`, `display_bounds` (JSON), `scale_factor`, `is_foreground`,
@@ -404,6 +408,20 @@ RFC 9457 `application/problem+json` with a stable machine `code`:
 | 429 | `rate_limited` | Honour `Retry-After`; keep spooling meanwhile |
 | 451 | `consent_required` | Re-show the disclosure; do not capture |
 | 507 | `server_storage_full` | Back off to the maximum interval, keep spooling, alert in the tray |
+
+### 4.6 Classifier results endpoint (added 2026-10-17)
+
+| Method | Path | Purpose | Spec |
+|---|---|---|---|
+| `POST` | `/classifier/results` | Save one classification on the matching `ImageAsset`. Called by AWS (an EventBridge Pipe), not by agents or people | FR-K1, FR-K4 |
+
+Authenticated by a shared token in `X-Oversee-Token`, compared in constant time with a value
+from the server's environment; no session, no CSRF, no device token. The body is
+`{"result": {...}}`, the message in `server/ai/specs/aws-pipeline/spec.md` §6, and §6.1 there is
+the full contract. The view matches the image by `sha256`, derives the top category from the
+scores, saves, and answers within 5 seconds: `200` saved or image unknown, `401` bad token, `400`
+unusable body, `500` could not save. Only `400` makes AWS drop a result, so it is reserved for a
+message that can never be used.
 
 ---
 
