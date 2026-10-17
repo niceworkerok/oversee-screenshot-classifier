@@ -38,7 +38,7 @@ from django.utils import timezone
 
 from apps.activity.categories import categorise_window, rules_for
 from apps.activity.models import ActivityInterval, Category, CategoryRule, IntervalKind
-from apps.captures.models import CaptureGroup, Screenshot
+from apps.captures.models import CaptureGroup, ClassificationStatus, ImageAsset, Screenshot
 from apps.devices.models import Device
 
 # How many capture moments the detail strip shows at once. The band and the
@@ -89,6 +89,52 @@ class Frame:
     def why(self) -> str:
         """What to show under the frame when a rule chose its category."""
         return self.rule.describe() if self.rule else ""
+
+    # The screen classifier's guess (specs/spec.md FR-K2). Shown beside the
+    # rule's colour, never in place of the rules behind the band and totals:
+    # it describes a picture and measures nobody (FR-K3).
+
+    @property
+    def guessed_shot(self) -> Screenshot | None:
+        """The screen the badge speaks for: the one with the active window."""
+        for shot in self.shots:
+            if shot.is_foreground_display:
+                return shot
+        return self.shots[0] if self.shots else None
+
+    @property
+    def guess(self) -> str:
+        """The classifier's top category for that screen, or "" if there is none."""
+        shot = self.guessed_shot
+        if shot is None or shot.asset.classification_status != ClassificationStatus.DONE:
+            return ""
+        return shot.asset.classification_top
+
+    @property
+    def guess_failed(self) -> bool:
+        shot = self.guessed_shot
+        return shot is not None and shot.asset.classification_status == ClassificationStatus.FAILED
+
+    @property
+    def hovers(self) -> list[tuple[Screenshot, str]]:
+        """Each screen with its own scores, for the text shown on hover."""
+        return [(shot, guess_summary(shot.asset)) for shot in self.shots]
+
+
+def guess_summary(asset: ImageAsset) -> str:
+    """The classifier's scores as one line, labelled as a guess (FR-K2).
+
+    Highest first. sorted() is stable, so equal scores keep the order the
+    classifier sent them in, the same order that decided the top category.
+    """
+    if not asset.classification_status:
+        return "Not classified yet"
+    if asset.classification_status == ClassificationStatus.FAILED:
+        return "Automatic guess from the picture: the classifier could not read it"
+    scores = asset.classification_scores or {}
+    ranked = sorted(scores.items(), key=lambda item: item[1], reverse=True)
+    listed = " · ".join(f"{name} {round(score * 100)}%" for name, score in ranked)
+    return f"Automatic guess from the picture: {listed}"
 
 
 @dataclass
