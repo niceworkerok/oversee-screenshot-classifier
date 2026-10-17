@@ -58,6 +58,11 @@ class SuppressionReason(models.TextChoices):
     SECURE_DESKTOP = "secure_desktop", "Windows secure desktop"
 
 
+class ClassificationStatus(models.TextChoices):
+    DONE = "done", "Classified"
+    FAILED = "failed", "Could not be classified"
+
+
 class ImageAsset(models.Model):
     """The bytes of one image, shared by every screenshot that matches it."""
 
@@ -73,6 +78,23 @@ class ImageAsset(models.Model):
     reference_count = models.PositiveIntegerField(default=0)
     has_thumbnail = models.BooleanField(default=False)
     created_at = models.DateTimeField(default=timezone.now, editable=False)
+
+    # The screen classifier's guess about what this picture shows (specs/spec.md
+    # FR-K1), delivered by the AWS pipeline (apps/captures/classifications.py).
+    # On the image rather than the screenshot, so identical frames are
+    # classified once. A guess about a picture, never a measure of a person:
+    # nothing may compute a category, summary or total from it (FR-K3).
+    classification_status = models.CharField(
+        max_length=10,
+        choices=ClassificationStatus.choices,
+        blank=True,
+        help_text="Empty until a result arrives.",
+    )
+    classification_scores = models.JSONField(null=True, blank=True)
+    classification_top = models.CharField(max_length=40, blank=True)
+    classification_error = models.TextField(blank=True)
+    classification_model = models.CharField(max_length=200, blank=True)
+    classified_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         ordering: ClassVar[list[str]] = ["-created_at"]

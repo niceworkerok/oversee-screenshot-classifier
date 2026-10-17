@@ -12,6 +12,7 @@ from django.contrib.auth import views as auth_views
 from django.urls import include, path
 
 from apps.accounts import views as account_views
+from apps.captures import classifications
 from apps.common import views as common_views
 from apps.devices import downloads
 
@@ -48,6 +49,13 @@ urlpatterns = [
     path("api/v1/agent/", include("apps.devices.urls")),
     path("api/v1/agent/", include("apps.captures.urls")),
     path("api/v1/agent/", include("apps.activity.urls")),
+    # Classification results, posted by AWS with a shared token rather than by
+    # an agent or a person (apps/captures/classifications.py).
+    path(
+        "api/v1/classifier/results",
+        classifications.receive_result,
+        name="classifier-results",
+    ),
     # Unauthenticated on purpose: the reverse proxy and the container runtime
     # poll these before a session exists.
     path("healthz", common_views.healthz, name="healthz"),

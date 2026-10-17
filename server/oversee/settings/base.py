@@ -263,6 +263,12 @@ OVERSEE_S3_BUCKET = env.str("OVERSEE_S3_BUCKET", default="")
 OVERSEE_S3_PREFIX = env.str("OVERSEE_S3_PREFIX", default="assets/")
 OVERSEE_S3_REGION = env.str("OVERSEE_S3_REGION", default="us-east-1")
 
+# The shared secret the AWS pipeline sends in X-Oversee-Token when it delivers a
+# classification result (apps/captures/classifications.py). Empty means every
+# delivery is refused with 401, which AWS retries, so results wait in the
+# results queue rather than being lost until this is set.
+OVERSEE_CLASSIFIER_TOKEN = env.str("OVERSEE_CLASSIFIER_TOKEN", default="")
+
 # Operational alerts: refresh-token reuse, disk pressure, failed retention runs.
 OVERSEE_ADMIN_ALERT_EMAILS = env.list("OVERSEE_ADMIN_ALERT_EMAILS", default=[])
 
