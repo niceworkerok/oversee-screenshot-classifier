@@ -785,5 +785,14 @@ The POC's shortcuts are deliberately confined behind four seams. Crossing the 20
 | **SSO / SCIM** for supervisors | Medium | `django-allauth` SAML/OIDC; roles mapped from IdP groups |
 | Thumbnails at the edge | Low | Derived variants are already separate blobs; front with a CDN that honours `private` caching rules |
 
+**Temporary demo on Render (added 2026-10-17).** The server can also run on Render with no
+persistent disk and no PostgreSQL (`server/Dockerfile`, `server/deploy/render-demo.md`). The
+SQLite database, `MEDIA_ROOT` and `AGENT_DIST_ROOT` then live inside the container, so every
+deploy or restart wipes all data, including the audit log, and the start recreates only the
+organisation and the admin login. This is a shortcut beyond the POC's: it is acceptable only
+for a demo with no real monitoring data. It sits behind the same seams as the rows above
+(`OVERSEE_DB_PATH`, the `BlobStore` interface, `OVERSEE_AGENT_DIST_ROOT`), and leaving it means
+a persistent disk, or PostgreSQL plus S3 storage.
+
 Non-goals in [`spec.md` §3](./spec.md#3-non-goals-explicitly-out-of-scope) do **not** become
 goals at scale. They stay out.

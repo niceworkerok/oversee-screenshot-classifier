@@ -1,0 +1,14 @@
+# Kept out of the image: secrets, local data, and the classifier, which runs on
+# AWS Lambda and is not part of the Django server.
+.env
+.venv/
+ai/
+media/
+agentdist/
+staticfiles/
+*.sqlite3
+*.sqlite3-*
+__pycache__/
+*.pyc
+.mypy_cache/
+.ruff_cache/
