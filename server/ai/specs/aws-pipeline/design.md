@@ -16,10 +16,14 @@ Related: [spec.md](spec.md) · [tasks.md](tasks.md) ·
                          │   CloudWatch alarms                             │             │
                          │   (oldest message too old,                      ▼             │
                          │    on both queues)                      SQS results queue     │
-                         └──────────────────────────────────────────▲───────────────────┘
-                                                                    │ HTTPS, outgoing only:
-                                                                    │ receive, then delete
-                                                Django fetcher (private network)
+                         │                                                 │             │
+                         │                                                 ▼             │
+                         │                                    EventBridge Pipe           │
+                         │                                    → API destination          │
+                         └─────────────────────────────────────────────────┬─────────────┘
+                                                                           │ HTTPS POST,
+                                                                           │ token header
+                                                       Django results endpoint (public)
 ```
 
 The pieces, in plain words:
@@ -29,13 +33,16 @@ The pieces, in plain words:
 | **S3 bucket** | Holds each screenshot only until it is classified; the Lambda then deletes it (spec FR-A13), and a lifecycle rule removes anything left after 7 days. Sends an event when a new original is saved. |
 | **SQS input queue** | A waiting line of "please classify this" messages. It holds them until the Lambda is free, and retries them when something fails. |
 | **Lambda** | Runs our Python code when there is a message. AWS starts and stops copies of it by itself. |
-| **SQS results queue** | Holds each finished result until Django fetches it. |
-| **Django fetcher** | A small process on the Django side that asks the results queue for new messages, saves them, and deletes them. |
+| **SQS results queue** | Holds each finished result until it is delivered to Django. |
+| **EventBridge Pipe** | Takes each result from the results queue and hands it to the API destination; deletes the message only once Django has accepted it. |
+| **API destination and connection** | The API destination is Django's results URL and a rate limit; its connection holds the secret token, which AWS keeps in Secrets Manager. |
+| **Django results endpoint** | One HTTPS endpoint on the deployed Django that checks the token and saves the result (built in the main project). |
 | **ECR** | Stores the Lambda's container image (our code + torch + the model). |
 | **CloudWatch** | Collects logs and numbers, and raises the alarms. |
 
-Django runs in a private network. It can make outgoing HTTPS connections to AWS, but nothing
-outside can connect to it. Every arrow that touches Django therefore starts at Django.
+Django is deployed with a public HTTPS address (decided 2026-10-17), so AWS can call it. Until
+then it ran in a private network that AWS could not reach, which is why the first design had
+Django fetch results itself (§2.2).
 
 ## 2. Choices and why
 
@@ -51,18 +58,19 @@ S3 can start a Lambda directly. We put an SQS queue in between, because:
   until the failure is fixed. A message still failing when the 4 days run out is deleted by SQS, and
   that image is never classified. There is no dead-letter queue to catch it.
 
-### 2.2 Results through a queue that Django fetches from
+### 2.2 Results through a queue, pushed to Django by a Pipe
 
 | Option | Good | Bad |
 |---|---|---|
-| **A. Results queue, Django fetches** (chosen) | Works from a private network, because Django only makes outgoing calls. Results wait safely while Django is stopped (up to 14 days). Scores still land in Django's own database. No token or public endpoint to protect. | Django needs an AWS access key and one long-running fetcher process. |
-| B. Lambda calls a Django endpoint over HTTPS | No process on the Django side; results arrive at once. | Impossible here: Django is in a private network and cannot be reached from AWS. |
+| **E. Results queue, EventBridge Pipe posts to a Django endpoint** (chosen 2026-10-17) | No process on the Django side and no AWS access key in Django. Each image is classified once: if Django is down, only the cheap delivery waits and retries, for up to 14 days. No code changes in the Lambda, and AWS keeps the token in Secrets Manager. | Needs Django on a public HTTPS address, an endpoint to protect with a token, and answers within 5 s. A Pipe and its API destination to set up in the Console. |
+| A. Results queue, Django fetches | Works from a private network, because Django only makes outgoing calls. | Django needs an AWS access key and one long-running fetcher process; on a hosted platform that is an extra paid service. Chosen 2026-10-13, replaced by E on 2026-10-17. |
+| B. Lambda calls a Django endpoint over HTTPS | No queue and no Pipe. | While Django is down or redeploying, the Lambda fails and the input queue retries it, so the same image is classified again on every retry, and it gives up after 4 days. The token would live with the Lambda. |
 | C. Lambda writes to DynamoDB | Django is not called at all. | A second database; Django has to read from AWS to show or filter scores. |
 | D. Lambda writes `results/<key>.json` to S3 | Simplest on the AWS side. | Django has to list the bucket to find new files and remember which it has read; easy to fall out of sync. |
 
-A fits best. The main project's data rules (access logs, retention) live in Django, so the
-scores should too, and a queue is the simplest way for a private Django to collect them. B was
-the earlier choice, dropped on 2026-10-13 when it turned out Django is not reachable from AWS.
+E fits best now that Django is deployed. The main project's data rules (access logs,
+retention) live in Django, so the scores should too. A was right while Django was in a private
+network, and B was the original choice before that.
 
 ### 2.3 Container image, not a zip
 
@@ -214,31 +222,42 @@ The queue is a standard SQS queue (not FIFO), encrypted, with these settings:
 
 | Setting | Value | Why |
 |---|---|---|
-| Message retention | 14 days (the maximum) | Results survive a long stop of the Django fetcher. |
-| Visibility timeout | 60 s | Time for Django to save one batch before the messages come back. |
-| Receive wait time | 20 s | Long polling: one request waits up to 20 s for messages, so an idle fetcher costs almost nothing. |
-| Dead-letter queue | none | Same choice as the input queue. A result Django cannot save stays until it expires; the alarm shows it. |
+| Message retention | 14 days (the maximum) | Results survive a long stop of Django. |
+| Visibility timeout | 60 s | How long a result waits before the Pipe tries again after Django failed to take it. AWS advises at least 6 × the target's run time, and the API destination's limit is 5 s, so 30 s is the minimum. |
+| Receive wait time | 20 s | Long polling, so an idle queue costs almost nothing. |
+| Dead-letter queue | none | Same choice as the input queue. A result Django cannot take stays until it expires; the alarm shows it. |
 
-### 4.1 The Django fetcher
+### 4.1 Delivery to Django: the Pipe
 
-The fetcher is built in the main project (task A-15). It is a long-running process, for
-example a management command, that loops:
+Three pieces, all made in the Console (console-setup.md §8):
 
-1. Receive up to 10 messages with a 20 s wait.
-2. For each message, save the result as an update matched by `bucket` + `key` (FR-A6). The
-   same result can arrive twice, and saving it again does no harm.
-3. Delete each message only after its result is saved (FR-A12). A message whose save fails is
-   not deleted, so it comes back after the visibility timeout.
+- **Connection** `oversee-django`: authorization type **API key**, header `X-Oversee-Token`,
+  value a long random secret. AWS stores it in Secrets Manager by itself. The same value is set
+  in Django's environment. To change it, change Django and the connection together; results
+  that fail with `401` in between stay in the queue and go through once both match.
+- **API destination** `oversee-django-results`: `POST https://<django host>/api/v1/classifier/results`,
+  the connection above, and an invocation rate limit of 10 per second, well above the PoC's
+  rate (about one result a second) and low enough that a backlog cannot flood Django.
+- **Pipe** `oversee-results-to-django`: source the results queue, batch size 1 (one result per
+  request), no filter, no enrichment, target the API destination, and target input
+  `{"result": <$.body>}`. The wrapper is needed: Pipes parses an SQS body that is JSON, and
+  passed on bare it loses its quotes and is no longer valid JSON (AWS's Pipes input
+  transformation docs).
+
+How a result moves (spec §6.1): the Pipe reads it, posts it, and deletes it from the queue only
+on a `2xx`. On `401`, `407`, `409`, `429`, `5xx`, or no answer within 5 s, the message becomes
+visible again after the visibility timeout and is retried, until it expires at 14 days. AWS
+does not retry other `4xx` answers, so Django returns `400` only for a message it can never
+use, and `2xx` for an image it no longer has.
 
 Messages are not in order. Two messages for the same image only happen when the same event was
-classified twice, and both carry the same result, so the order does not matter.
+classified twice, and both carry the same result, so the order does not matter. Django saves by
+`sha256`, so a second delivery overwrites the first with the same values.
 
-The fetcher signs in with an access key of its own IAM user (§5). The key is kept only in the
-Django server's environment or secret store, and never logged. To change it, create a second
-key for the same user, switch Django to it, then delete the old one.
-
-With no endpoint, nothing is added to the main OpenAPI schema (constitution P6 covers the HTTP
-API). The message format in spec §6 is the contract between the Lambda and the fetcher.
+The Django endpoint itself is built in the main project (task A-23), along with the main
+spec's requirement for storing classification results. It is called by AWS, not by agents, so
+it is outside the agent API; whether it belongs in the main OpenAPI schema (constitution P6) is
+for the main design to decide. The message format in spec §6 and §6.1 is the contract.
 
 ## 5. Permissions (least privilege)
 
@@ -260,9 +279,13 @@ The Lambda's role may only:
 It has no `s3:PutObject`, so it cannot add or change screenshots, and it cannot trigger itself:
 a delete is not an "object created" event, which is all the bucket notification sends (FR-A7).
 
-Django's fetcher has its own IAM user, with an access key and one policy that allows only
-`sqs:ReceiveMessage`, `sqs:DeleteMessage`, and `sqs:GetQueueAttributes` on the results queue. It
-cannot read screenshots or send messages. (Writing screenshots to S3 through `BlobStore` is the
+The Pipe has its own execution role, which may only:
+
+- `sqs:ReceiveMessage`, `sqs:DeleteMessage`, `sqs:GetQueueAttributes` on the results queue
+- `events:InvokeApiDestination` on the one API destination
+
+The Console creates this role when the Pipe is made; console-setup.md §8 says what to check in
+it. Django needs no AWS access key for results. (Its key for copying screenshots to S3 is the
 main project's own permission, spec §10 decision 1.)
 
 The bucket is encrypted (SSE-S3 or SSE-KMS) and blocks public access. Both queues use SSE.
@@ -279,9 +302,9 @@ AWS tools, so nothing is built or deployed from it:
   the check passes.
 - **Everything else** is created screen by screen: the budget, the ECR repository, the bucket,
   the input queue and its policy that lets S3 send to it, the results queue, the Lambda's role,
-  Django's IAM user and access key, the Lambda and its SQS trigger (batch size 1, maximum
-  concurrency 5, partial batch failures on), the bucket's event notification, and a CloudWatch
-  alarm on each queue's `ApproximateAgeOfOldestMessage` above 1 hour.
+  the Lambda and its SQS trigger (batch size 1, maximum concurrency 5, partial batch failures
+  on), the bucket's event notification, the connection, API destination and Pipe to Django
+  (§4.1), and a CloudWatch alarm on each queue's `ApproximateAgeOfOldestMessage` above 1 hour.
 
 The bucket has a lifecycle rule that expires objects under the originals prefix 7 days after
 upload (spec FR-A13). Normally the Lambda has deleted each image within a minute or two, so the
@@ -337,8 +360,10 @@ A-14), that is 6 GB-s each:
 38,400 × 6 GB-s × $0.0000167 ≈ $3.85 per day ≈ $85 per 22-day month
 ```
 
-The results queue adds about 3 requests a minute for the idle fetcher plus one send and one
-receive per image, well inside SQS's free 1 million requests a month.
+The results queue adds one send, one receive, and one delete per image, plus the Pipe's own
+polling, well inside SQS's free 1 million requests a month. The Pipe and the API destination
+are charged per request, a small amount per million (check the EventBridge pricing page; it was
+not confirmed when this was written).
 
 Identical frames are stored once as one `ImageAsset`, so the real number of new objects (and
 the cost) is likely lower. S3 storage stays small, because each image is deleted once classified
@@ -360,13 +385,16 @@ GB per month) add a little. Task A-14 replaces this guess with measured numbers.
 |---|---|
 | Cold start longer than the 10 s init phase | Happened (§3.4). Timeout raised to 300 s; try SnapStart and measure (A-12); if still slow, ship a smaller image without the text encoder (A-16). |
 | Lambda slower than the laptop | Tune memory (more memory = more CPU) in A-14, and lower `max_num_patches` if needed. |
-| Django or its fetcher stopped | Results wait in the results queue for up to 14 days; its waiting-too-long alarm fires after an hour. |
-| A result Django cannot save | Not deleted, so it is fetched again every 60 s until it expires; the results queue alarm shows it. |
+| Django stopped or redeploying | Results wait in the results queue for up to 14 days and are posted again every 60 s; nothing is classified twice. The results queue alarm fires after an hour. |
+| A result Django cannot save | Django answers `5xx`, so it is posted again every 60 s until it expires; the results queue alarm shows it. |
+| Django answers slower than 5 s | Counted as a failure and retried; a result is never lost to it, but Django must save quickly. |
+| Token mismatch after a change on one side | Django answers `401`, which is retried, so results wait in the queue until both sides match. |
+| Django answers a non-retryable `4xx` by mistake | The result is dropped. Django returns `400` only for a message it can never use (spec §6.1). |
 | Failure lasts longer than 4 days | The message expires and the image is never classified. No DLQ by decision; the alarm is the only warning. The image stays in S3 until the lifecycle rule removes it at 7 days. |
 | Deleting the original fails | Logged as a warning; the result is already sent, so nothing is retried. The lifecycle rule removes the image after 7 days. |
 | A permanent failure (for example the send permission missing) | Retried about 960 times before it expires, each a paid Lambda run. The alarm shows it within an hour. |
 | Burst of uploads raises the bill | Concurrency cap; cost alarm on the account. |
 | Console setup drifts from the guide | The guide is the record; Console changes go into the guide first. Screenshots of each section are checked during setup. |
-| Django's access key leaks | It can only read and delete results, not screenshots. Never logged; can be rotated (§4.1). |
-| Same event delivered twice | Before the delete, the repeat gives the same result, and Django saves it as an update keyed by bucket + key (FR-A6). After the delete, the repeat finds no object and sends nothing (FR-A4). |
+| The token leaks | Whoever has it can post made-up results to Django. It lives only in Secrets Manager and Django's environment, is never logged, and is changed by updating both (§4.1). |
+| Same event delivered twice | Before the delete, the repeat gives the same result, and Django saves it as an update keyed by `sha256` (FR-A6). After the delete, the repeat finds no object and sends nothing (FR-A4). |
 | Image too big for memory | 50 MB object limit before download, and the classifier's 50-megapixel limit. |

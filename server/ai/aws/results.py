@@ -1,9 +1,10 @@
-"""Put a classification result in the results queue, for Django to fetch.
+"""Put a classification result in the results queue, for delivery to Django.
 
-See specs/aws-pipeline/design.md section 4 and spec section 6. Django runs in
-a private network that AWS cannot reach, so the Lambda never calls it; Django
-receives from the queue instead. A failed send raises whatever the SQS client
-raised, and the handler hands the message back to the input queue (FR-A5).
+See specs/aws-pipeline/design.md section 4 and spec section 6. The Lambda never
+calls Django itself: an EventBridge Pipe takes each result from the queue and
+posts it to Django, so a slow or stopped Django never makes an image be
+classified again. A failed send raises whatever the SQS client raised, and the
+handler hands the message back to the input queue (FR-A5).
 """
 
 from __future__ import annotations

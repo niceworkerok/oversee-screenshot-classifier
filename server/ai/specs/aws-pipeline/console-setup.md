@@ -9,8 +9,8 @@ setting in the Console, change it here first.
 Do the sections in order. Each one ends with a **Check**. Send a screenshot of the check before
 moving on, so mistakes are caught early rather than at the end.
 
-**Never put Django's secret access key in a screenshot or a chat.** It appears once, when it
-is created in §8. Do not screenshot that screen. Screenshots elsewhere show your account ID,
+**Never put the token for Django in a screenshot or a chat.** It is typed in once, in §8. Do
+not screenshot that screen. Screenshots elsewhere show your account ID,
 which is fine to send here but should not be committed to the repository.
 
 ## 0. Before you start
@@ -31,10 +31,12 @@ menu. Wherever this guide says `ACCOUNT_ID`, type those 12 digits **without dash
 | Build source bucket (holds the code zip) | `oversee-build-source-ACCOUNT_ID` |
 | CodeBuild project (builds the image) | `oversee-classifier-image` |
 | Screenshot bucket | `oversee-screenshots-ACCOUNT_ID` |
-| Results queue (Django fetches from it) | `oversee-classifier-results` |
+| Results queue (the Pipe delivers from it) | `oversee-classifier-results` |
 | Input queue (S3 events) | `oversee-classifier-queue` |
 | IAM role for the classifier | `oversee-classifier-lambda-role` |
-| IAM user for Django's fetcher | `oversee-django-results-reader` |
+| Connection to Django (holds the token) | `oversee-django` |
+| API destination (Django's results URL) | `oversee-django-results` |
+| Pipe from the results queue to Django | `oversee-results-to-django` |
 | Classifier Lambda | `oversee-classifier` |
 | Bucket notification | `classify-originals` |
 | Alarm on the input queue | `oversee-classifier-stuck-messages` |
@@ -250,24 +252,24 @@ these steps.
 
 ## 5. Results queue (SQS)
 
-The classifier puts every result here, and Django fetches them (design §4). Nothing in AWS ever
-connects to Django.
+The classifier puts every result here, and the Pipe in §8 delivers each one to Django
+(design §4).
 
 1. Search **SQS**, click **Create queue**.
 2. Type: **Standard**. Name: `oversee-classifier-results`.
 3. Configuration:
    - Visibility timeout: `60` **Seconds**.
    - Message retention period: `14` **Days** (the maximum, so results survive a long stop of
-     Django's fetcher).
+     Django).
    - Delivery delay: `0`.
-   - Receive message wait time: `20` **Seconds** (long polling, so an idle fetcher costs almost
+   - Receive message wait time: `20` **Seconds** (long polling, so an idle queue costs almost
      nothing).
 4. Encryption: **Enabled**, key type **Amazon SQS key (SSE-SQS)**.
 5. Access policy: leave **Basic** with "Only the queue owner" for both senders and receivers.
-   The classifier role (§7) and Django's user (§8) get their rights from IAM instead.
+   The classifier role (§7) and the Pipe's role (§8) get their rights from IAM instead.
 6. Redrive allow policy: **Disabled**. Dead-letter queue: **Disabled** (design §4).
-7. Click **Create queue**. From its **Details**, copy the **ARN** (you need it in §7 and §8) and
-   the **URL** (you need it in §9).
+7. Click **Create queue**. From its **Details**, copy the **ARN** (you need it in §7) and the
+   **URL** (you need it in §9).
 
 **Check:** the queue's **Details** show visibility timeout 1 minute, retention 14 days, receive
 message wait time 20 seconds, encryption SSE-SQS, and no dead-letter queue.
@@ -377,49 +379,72 @@ in the bucket until the lifecycle rule (§4) removes them.
 `oversee-classifier-access`, and nothing else, and `oversee-classifier-access` allows
 `s3:GetObject` and `s3:DeleteObject` on `assets/*`.
 
-## 8. Django's user (IAM)
+## 8. Delivery to Django (EventBridge Pipe)
 
-Django's fetcher signs in to AWS as this user, which may only receive and delete results
-(design §4.1 and §5). **Do this section when Django's fetcher is being built (task A-15), not
-before.** The pipeline works without it: results simply wait in the results queue, and you read
-them in the Console in §12. An access key that exists but is not used is only a risk.
+A Pipe takes each result from the results queue and posts it to Django (design §4.1, spec
+§6.1). **Do this section only once Django is deployed with its results endpoint (task A-23).**
+Until then the pipeline works without it: results wait in the results queue, and you read them
+in the Console in §12. This section replaced an IAM user for a Django fetcher on 2026-10-17; if
+you created `oversee-django-results-reader`, delete it (§13 step 6).
 
-1. Search **IAM**, open **Users**, click **Create user**.
-2. User name: `oversee-django-results-reader`. Leave **Provide user access to the AWS
-   Management Console** unticked; this user is a program, not a person. Click **Next**.
-3. Permissions options: **Attach policies directly**, tick nothing. Click **Next**, then
-   **Create user**.
-4. Open the user, click **Add permissions → Create inline policy**, choose **JSON**, and paste
-   the policy below with `RESULTS_QUEUE_ARN` (the ARN from §5) put in. Click **Next**.
+Labels below are as AWS documented them in 2026-10; if a screen differs, send a screenshot.
 
-   ```json
-   {
-     "Version": "2012-10-17",
-     "Statement": [
-       {
-         "Sid": "FetchResults",
-         "Effect": "Allow",
-         "Action": ["sqs:ReceiveMessage", "sqs:DeleteMessage", "sqs:GetQueueAttributes"],
-         "Resource": "RESULTS_QUEUE_ARN"
-       }
-     ]
-   }
-   ```
+The token. Make one long random value on your computer, in a terminal:
 
-5. Policy name: `fetch-oversee-classifier-results`. Click **Create policy**.
-6. Open the **Security credentials** tab, click **Create access key**, choose **Application
-   running outside AWS**, click **Next**, then **Create access key**.
-7. Click **Download .csv file**. This is the only time AWS shows the secret access key. Give the
-   file to whoever sets up the Django server, who puts the two values in the server's
-   environment as `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. Then delete the file from
-   your Downloads folder. **Do not screenshot this screen or paste the key into a chat.**
+```
+python -c "import secrets; print(secrets.token_urlsafe(48))"
+```
 
-**Check:** a screenshot of the user's **Permissions** tab showing only
-`fetch-oversee-classifier-results`, and of the **Security credentials** tab showing one access
-key as **Active** (this list shows only the key ID, never the secret).
+Put it in the deployed Django's environment, in the setting its results endpoint names. Keep
+the terminal open for step 3, then close it. **Do not screenshot it or paste it into a chat.**
 
-To change the key later, create a second one, switch Django to it, then deactivate and delete
-the old one.
+The connection (holds the token):
+
+1. Search **Amazon EventBridge**. Under **Integration**, open **API destinations**, then the
+   **Connections** tab, and click **Create connection**.
+2. Name: `oversee-django`. Destination type: **Other**.
+3. Authorization type: **API Key**. API key name: `X-Oversee-Token`. Value: paste the token.
+   Click **Create**. AWS keeps the value in Secrets Manager; you will not see it again.
+
+The API destination (Django's results URL):
+
+4. Back in **API destinations**, click **Create API destination**.
+5. Name: `oversee-django-results`. API destination endpoint:
+   `https://<your Django host>/api/v1/classifier/results`. It must start with `https://`.
+   HTTP method: **POST**. Invocation rate limit per second: `10`.
+6. Connection: **Use an existing connection**, `oversee-django`. Click **Create**.
+
+The Pipe:
+
+7. Under **Pipes**, click **Create pipe**. Name: `oversee-results-to-django`.
+8. Source: **Amazon SQS**, queue `oversee-classifier-results`. Under **Additional settings**,
+   batch size `1` and maximum batching window `0`.
+9. Skip **Filtering** and **Enrichment**.
+10. Target: **API destination**, `oversee-django-results`. Open **Target Input Transformer**
+    and set the transformer to exactly:
+
+    ```
+    {"result": <$.body>}
+    ```
+
+    Without the `{"result": ...}` wrapper, the body loses its quotes and Django receives
+    invalid JSON (spec §6.1).
+11. Under **Pipe settings → Permissions**, choose **Create a new role for this specific
+    resource**. Under logging, choose CloudWatch Logs at level **ERROR**, and leave **Include
+    execution data** unticked, so the logs never hold result bodies or keys (spec NFR-A5).
+12. Click **Create pipe**, and wait until its status is **Running**.
+
+**Check:** screenshots of the connection (authorization **API Key**, header `X-Oversee-Token`,
+never the value), the API destination (the `https://` URL, **POST**, rate limit 10), and the
+Pipe's **Settings** showing the source queue, batch size 1, the target, and the transformer. In
+**IAM → Roles**, the role the Pipe created allows only `sqs:ReceiveMessage`,
+`sqs:DeleteMessage`, and `sqs:GetQueueAttributes` on `oversee-classifier-results` and
+`events:InvokeApiDestination` on `oversee-django-results`. Then do the §12 first test: the
+result now arrives in Django, and the results queue stays empty.
+
+To change the token later, set the new value in Django and in the connection (**Edit**) at
+about the same time. Results posted in between get `401` and stay in the queue; they go through
+once both sides match.
 
 ## 9. Classifier Lambda and its trigger
 
@@ -491,11 +516,11 @@ the input queue; the classifier skips it, so the results queue stays empty.
 
 There is no dead-letter queue, so these alarms are how a lasting failure gets noticed (FR-A5).
 The first watches the input queue (classification is failing); the second watches the results
-queue (Django is not fetching).
+queue (Django is not taking results).
 
 **When (decided 2026-10-15).** Not during the first setup. Create the input-queue alarm (steps
-1 to 8) at the start of task A-13, and the results-queue alarm (step 9) once Django's fetcher
-runs (task A-15). Until then, check for failures by hand: the Lambda's **Monitor** tab
+1 to 8) at the start of task A-13, and the results-queue alarm (step 9) once the Pipe in §8
+delivers to Django (task A-24). Until then, check for failures by hand: the Lambda's **Monitor** tab
 (**Errors**), its logs in CloudWatch, and whether the input queue empties.
 
 1. Search **CloudWatch**. Open **Alarms → All alarms**, click **Create alarm**.
@@ -515,8 +540,8 @@ runs (task A-15). Until then, check for failures by hand: the Lambda's **Monitor
    `oversee-classifier-results`; in step 6 choose **Select an existing SNS topic** and
    `oversee-classifier-alerts`; in step 7 name it `oversee-classifier-stuck-results`.
 
-Until Django's fetcher runs (task A-15), nothing takes results off the results queue, so the
-second alarm fires one hour after a test result arrives. That is expected; §12 says how to clear
+Until the Pipe runs (task A-24), nothing takes results off the results queue, so the second
+alarm fires one hour after a test result arrives. That is expected; §12 says how to clear
 the queue after a test.
 
 **Check:** both alarms are listed (their state may say **Insufficient data** at first, which is
@@ -534,7 +559,9 @@ A short smoke test. The full end-to-end checks are task A-13, with drawn test im
    image and the model from storage the first time (design §3.4). On 2026-10-13 a later upload
    gave its result in about a minute.
 4. Open **SQS → `oversee-classifier-results` → Send and receive messages**, and click **Poll
-   for messages**. Open the message that appears and look at its **Body**.
+   for messages**. Open the message that appears and look at its **Body**. Once the Pipe in §8
+   runs, the message goes to Django within seconds and polling shows nothing; check that
+   Django saved the result instead.
 5. When you have checked it, go back to the queue and click **Purge**, then confirm, so the
    test result does not set off the results alarm an hour later.
 
@@ -555,19 +582,22 @@ In this order, so nothing is left waiting on something already deleted. The budg
 kept.
 
 1. **S3** → bucket → **Properties** → **Event notifications**: delete `classify-originals`.
-2. **Lambda**: delete `oversee-classifier` (its trigger goes with it).
-3. **SQS**: delete `oversee-classifier-queue` and `oversee-classifier-results`.
-4. **CloudWatch → Alarms**: delete `oversee-classifier-stuck-messages` and
+2. **Amazon EventBridge**: delete the Pipe `oversee-results-to-django`, then the API
+   destination `oversee-django-results`, then the connection `oversee-django` (its secret goes
+   with it). Tell whoever runs the Django server, because results stop arriving.
+3. **Lambda**: delete `oversee-classifier` (its trigger goes with it).
+4. **SQS**: delete `oversee-classifier-queue` and `oversee-classifier-results`.
+5. **CloudWatch → Alarms**: delete `oversee-classifier-stuck-messages` and
    `oversee-classifier-stuck-results`. **SNS → Topics**: delete `oversee-classifier-alerts`.
-5. **IAM → Users**: delete `oversee-django-results-reader`, if you created it (its access key
-   goes with it). Tell whoever runs the Django server, because its fetcher stops working.
-6. **IAM → Roles**: delete `oversee-classifier-lambda-role` and
-   `codebuild-oversee-classifier-image-service-role`.
-7. **CodeBuild**: delete the project `oversee-classifier-image`.
-8. **CloudWatch → Log groups**: delete `/aws/codebuild/oversee-classifier-image` and
-   `/aws/lambda/oversee-classifier`.
-9. **ECR**: delete the repository `oversee-classifier` (its images go with it).
-10. **S3**: for each of the two buckets, `oversee-screenshots-ACCOUNT_ID` and
+6. **IAM → Users**: delete `oversee-django-results-reader`, if it exists from before 2026-10-17
+   (its access key goes with it).
+7. **IAM → Roles**: delete `oversee-classifier-lambda-role`,
+   `codebuild-oversee-classifier-image-service-role`, and the role the Pipe created in §8.
+8. **CodeBuild**: delete the project `oversee-classifier-image`.
+9. **CloudWatch → Log groups**: delete `/aws/codebuild/oversee-classifier-image`,
+   `/aws/lambda/oversee-classifier`, and the Pipe's log group if §8 created one.
+10. **ECR**: delete the repository `oversee-classifier` (its images go with it).
+11. **S3**: for each of the two buckets, `oversee-screenshots-ACCOUNT_ID` and
     `oversee-build-source-ACCOUNT_ID`, select it, click **Empty** and confirm, then **Delete**
     and confirm.
 

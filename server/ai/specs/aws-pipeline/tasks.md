@@ -13,7 +13,8 @@ so they do not mix with the classifier's `T-` tasks.
   pipeline, with a link here. Move the README's Django guide to "replaced" as well.
   Done: no doc still tells anyone to build `classify_worker`.
 - [ ] **A-02 Confirm the decisions in spec §10.** Who writes to S3, how results reach Django
-  (decided 2026-10-13: a results queue), where the result is stored, and the region. Write the answers into spec §10.
+  (decided 2026-10-13: a results queue; changed 2026-10-17: the queue plus a Pipe that posts to
+  Django), where the result is stored, and the region. Write the answers into spec §10.
   Done: each decision says "Decided" with the answer. Needs the main project's owner.
 - [x] **A-03 AWS account setup.** (P) A dev AWS account (or section of one) and a budget alarm,
   set up in the Console ([console-setup.md](console-setup.md) §1). No tools are installed on
@@ -76,7 +77,8 @@ so they do not mix with the classifier's `T-` tasks.
 ## Phase 2b — Results through a queue
 
 Added 2026-10-13: Django runs in a private network, so the Lambda cannot call it. Results go to
-a second SQS queue that Django fetches from (spec §6, design §2.2 and §4).
+a second SQS queue that Django fetches from (spec §6, design §2.2 and §4). Since 2026-10-17 the
+queue stays but a Pipe delivers from it instead of a fetcher (Phase 5).
 
 - [x] **A-19 Results sender.** Replace `aws/callback.py` with `aws/results.py`, which sends the
   spec §6 JSON to `RESULTS_QUEUE_URL` with boto3. Update the handler, the Dockerfile's `COPY`
@@ -156,13 +158,29 @@ only for the minute it takes to classify it (spec FR-A13).
   Record time per image and cost per 1,000 images, and pick the setting.
   Done: table in `eval/RESULTS.md`; memory setting updated in the guide and the Lambda; design §8 updated
   with measured cost. Covers NFR-A1, NFR-A3, NFR-A8.
-- [ ] **A-15 Django fetcher.** (main project) A long-running process that receives from the
-  results queue with Django's access key, saves each result as an update matched by bucket +
-  key, and deletes the message only after saving (design §4.1).
-  Done: tested in the main project with a fake queue (save then delete, a failed save is not
-  deleted, a duplicate is saved once); AC-A1 passes with the real fetcher instead of polling in
-  the Console. Needs A-02 first. Covers FR-A12. Once it runs, create the results-queue alarm
-  (guide §11 step 9).
+- [ ] ~~**A-15 Django fetcher.**~~ **Replaced** on 2026-10-17 by A-23 and A-24: Django is
+  deployed with a public HTTPS address, so an EventBridge Pipe pushes results to it instead
+  (spec §10 decision 2, design §2.2). Old scope, kept as a record: a long-running process in
+  Django that receives from the results queue with its own access key, saves each result, and
+  deletes the message only after saving.
+
+## Phase 5 — Results to the deployed Django
+
+Added 2026-10-17. Do A-23 before A-24: the Pipe needs an endpoint to post to.
+
+- [ ] **A-23 Django results endpoint.** (main project) `POST /api/v1/classifier/results` as in
+  spec §6.1: checks `X-Oversee-Token` against a setting, reads `{"result": ...}`, saves the
+  result on the image matched by `sha256`, and answers within 5 s with `2xx` (saved, or image
+  unknown), `401` (bad token), `400` (unusable message), or `5xx` (could not save). Saving the
+  same result twice is harmless. Needs the main spec's requirement for storing classification
+  results first, which today lists classification of image content as a non-goal.
+  Done: verified in the main project against the deployed Django. Covers FR-A12.
+- [ ] **A-24 Pipe to Django.** Follow [console-setup.md](console-setup.md) §8: the token, the
+  connection `oversee-django`, the API destination `oversee-django-results`, and the Pipe
+  `oversee-results-to-django`. Then create the results-queue alarm (guide §11 step 9).
+  Done: each §8 check is confirmed from a screenshot, and AC-A8 is checked: a test upload's
+  result is saved in Django with the results queue empty afterwards, and with the token changed
+  on one side results wait in the queue until it is fixed. Covers FR-A3, FR-A12, NFR-A6, AC-A8.
 
 ## Later / only if needed
 
