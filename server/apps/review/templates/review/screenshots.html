@@ -418,8 +418,8 @@
       white-space: nowrap;
     }
 
-    /* What the rules made of this screen. A dot in the category's own colour
-       and the name, so the picture and the day's totals cannot disagree. */
+    /* Under each picture: a dot in the rules' category colour, which matches the
+       band and the totals, and the screen classifier's top guess beside it. */
     .tag {
       display: flex;
       align-items: center;
@@ -431,6 +431,8 @@
     .tag i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
     .tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .tag.none { color: var(--faint); }
+    /* Marks the words as the classifier's guess, not a measured fact (FR-K2). */
+    .tag .guess { flex: none; color: var(--faint); font-size: 10px; }
 
     /* The day's split by category, beside the band. */
     /* The category split as one bar, each segment a category's share of the
@@ -875,12 +877,13 @@
                   checkbox sits on each so a single screen can be deleted.
                 {% endcomment %}
                 <div class="shots">
-                  {% for shot in frame.shots %}
+                  {% for shot, hover in frame.hovers %}
                     <div class="shard">
                       <input type="checkbox" class="pick" name="screenshot" value="{{ shot.id }}"
                              aria-label="Select the screen at {{ frame.label }}">
                       <a class="shard-img shot"
                          href="{% url 'review:screenshot' shot.id 'full' %}"
+                         title="{{ hover }}"
                          data-id="{{ shot.id }}"
                          data-at="{{ frame.label }}"
                          data-what="{% if frame.category %}{{ frame.category_name }}{% else %}Uncategorised{% endif %}"
@@ -907,17 +910,19 @@
               </div>
 
               {% comment %}
-                One line, not two. The category is the answer; the application
-                name is the evidence behind it, and printing "Code.exe" above
-                "Development" says the same thing twice. The process stays in
-                the hover text, and stays visible only where no rule matched —
-                there it is the only information there is.
+                The dot is still the rules' category, in its colour, because the
+                band and the totals are built from the rules. The words beside it
+                are the screen classifier's top guess for this picture, always
+                marked as a guess (spec FR-K2); its scores show when the picture
+                is hovered. The rules' category name and the application move to
+                this line's hover text, so neither is lost.
               {% endcomment %}
               {% if frame.has_image %}
-                <div class="tag{% if not frame.category %} none{% endif %}"
-                     title="{{ frame.process }}{% if frame.why %} — {{ frame.why }}{% endif %}">
+                <div class="tag{% if not frame.guess %} none{% endif %}"
+                     title="By rule: {{ frame.category_name }} — {{ frame.process|default:'unknown application' }}{% if frame.why %} — {{ frame.why }}{% endif %}">
                   <i style="background: {{ frame.category_colour }}"></i>
-                  <span>{% if frame.category %}{{ frame.category_name }}{% else %}{{ frame.process|default:"Uncategorised" }}{% endif %}</span>
+                  <span>{% if frame.guess %}{{ frame.guess }}{% elif frame.guess_failed %}could not classify{% else %}not classified yet{% endif %}</span>
+                  {% if frame.guess %}<span class="guess">guess</span>{% endif %}
                 </div>
               {% elif frame.process %}
                 <div class="seen">{{ frame.process }}</div>
