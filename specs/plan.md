@@ -881,6 +881,20 @@ right image; a wrong token gets `401` and saves nothing; a repeat saves the same
 for an unknown image gets `2xx`. Then the EventBridge Pipe delivers real results and the results
 queue stays empty.
 
+#### F6 · Rejoin when the server forgets the device
+**Objective** An agent whose token the server no longer knows — the Render demo forgets every
+device on each restart (`design.md` §12) — enrols again by itself instead of retrying the dead
+token for ever.
+**Depends on** F1a (open enrolment).
+**Implementation** Startup already discards rejected credentials and enrols once. While running,
+the upload and policy workers now report `authentication_failed` or `authentication_required` to
+the `MonitoringGate`, which raises one signal per host; the shell stops that host, discards the
+credentials, and runs the same join-once path. The spool is kept, so waiting captures upload under
+the new device. `device_revoked` still stops the agent for good, so a withdrawal is never undone.
+The indicator stays up throughout; neither transparency guarantee changes (`design.md` §4.5).
+**Acceptance** With the agent running, restart the Render service: the machine reappears on the
+review page by itself within a few minutes and the waiting captures drain.
+
 ## 6. Deliberately not in V1
 
 Chunked resumable upload. Supervisor-to-device scoping. React SPA. Perceptual-hash deduplication.
@@ -921,5 +935,6 @@ gaps, and neither is a reason to run this on an untrusted network.
 | F3 | ◐ | Categories and rules an administrator edits, the timeline strip, and a daily summary that accounts for every second. 818 server tests, ruff, mypy and format clean. `Category` and `CategoryRule` live in `apps/activity` because they are meaningless apart from the intervals they classify, and strictly downstream of them: changing a rule re-describes a day and never rewrites it, which has its own test. Rows are kept in four kinds — category, uncategorised, unattended, no data — and the arithmetic that they sum to the elapsed window is asserted directly rather than believed (FR-T1). The strip spans the whole clock face while the rows count only the hours that have happened, so today's hour marks stay true and the rest of the day reads as not yet rather than as missing. The per-application list from F1a is gone: two answers to one question, and this one can name its reasons. Found by the tests: the F1a chart helpers had been placing intervals at nine in the morning *today*, which is in the future when the suite runs at two, so the new clamp correctly ignored them — those tests now use a day that is over. Not yet driven end to end; the owner is testing this one by hand. |
 | F4 | ☐ | Retention and a setup guide. |
 | F5 | ☐ | Classification results stored on the server. Spec amended 2026-10-17 (§2.9, `spec.md` §5.10); not built. |
+| F6 | ◐ | Agent rejoins by itself when a running agent's token is rejected. Built; not yet driven against a restarted Render server. |
 | A2 | ◐ | The owner's four rules, 2026-10-11: capture never skips and the interval is back to 60s; offline spooling restated as a rule; the machine name made write-once with the tray menu removed; and the six categories installed. §2.8 records each, including the one that cannot be met in full — a user-session process cannot photograph the Windows lock screen, so "do not skip" is honoured as recording every interval rather than producing a picture of every interval. The review dashboard is untouched, as asked. |
 | A1 | ◐ | Agent reduced to one window, at the owner's instruction over four rounds on 2026-10-11. All test code and caches removed (§2.5); pause removed end to end (§2.5); the enrolment key removed so an agent needs only an address (§2.6); the monitoring notice, the consent gate on both halves, and the "what is monitored" screen removed, so the agent captures the moment it starts (§2.7). What is left of the agent's interface is the tray icon, one menu item reading "Register username…", and the window it opens — offered once at first run, dismissible, and reachable afterwards through `/api/v1/agent/identity`. Client builds with 0 warnings and `dotnet format` clean; server ruff, mypy, `manage.py check` and the migration check all clean, with five migrations (`org.0005_drop_pause`, `org.0006_open_enrolment`, `devices.0006_drop_pause`, `devices.0007_registered_username`, `devices.0008_active_on_arrival`). Constitution P4 struck, P7 rewritten, P1 narrowed — all three logged, and the P1 row is the one entry without the legal review the constitution requires for a P1 change. **Not yet run:** the owner is testing by hand, so the window, the tray and capture-without-consent are verified by the compiler and the type checker, not by watching them. |

@@ -102,6 +102,37 @@ public sealed class MonitoringGate
         _logger.LogWarning("This device has been withdrawn: {Reason}", reason);
     }
 
+    /// <summary>Whether the server has stopped recognising this device's token.</summary>
+    public bool CredentialsRejected { get; private set; }
+
+    /// <summary>
+    /// Raised once, the first time a worker reports a rejected token, so the
+    /// shell can enrol again. Raised on the worker's thread.
+    /// </summary>
+    public event EventHandler? CredentialsRejectedRaised;
+
+    /// <summary>
+    /// The server answered as if it had never seen this device.
+    /// </summary>
+    /// <remarks>
+    /// Not a capture verdict. Captures keep going into the spool, which the
+    /// next device uploads; only the shell can act on this, by joining again,
+    /// and it needs telling once rather than by every worker on every retry
+    /// (<c>specs/plan.md</c> F6). A withdrawal is a different answer,
+    /// <c>device_revoked</c>, and goes to <see cref="DeviceWithdrawn"/>.
+    /// </remarks>
+    public void DeviceUnknown(string reason)
+    {
+        if (CredentialsRejected)
+        {
+            return;
+        }
+
+        CredentialsRejected = true;
+        _logger.LogWarning("The server does not recognise this device: {Reason}", reason);
+        CredentialsRejectedRaised?.Invoke(this, EventArgs.Empty);
+    }
+
     /// <summary>
     /// May a capture be taken at this instant?
     /// </summary>

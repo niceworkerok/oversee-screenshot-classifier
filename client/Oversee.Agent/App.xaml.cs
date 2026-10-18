@@ -46,6 +46,7 @@ public partial class App : Application
     private IScreenSource? _screen;
     private ICredentialStore? _credentials;
     private DeviceEnroller? _enroller;
+    private AgentConfiguration? _configuration;
     private IHost? _host;
     private string _data = string.Empty;
 
@@ -188,18 +189,12 @@ public partial class App : Application
                 return;
             }
 
+            _configuration = configuration;
             var outcome = await BringUpAsync(server, log).ConfigureAwait(true);
 
             if (outcome == StartupResult.CredentialsRejected)
             {
-                // The server does not know this device. Its credentials have
-                // been discarded, so join again and try once more. Once, not
-                // in a loop: a server that rejects a freshly issued token is
-                // broken in a way more enrolments will not fix.
-                server = await SetUpAsync(configuration, log).ConfigureAwait(true);
-                outcome = server is null
-                    ? StartupResult.Stopped
-                    : await BringUpAsync(server, log).ConfigureAwait(true);
+                (server, outcome) = await RejoinAsync(log).ConfigureAwait(true);
             }
 
             if (outcome != StartupResult.Running)
@@ -219,6 +214,77 @@ public partial class App : Application
             log.LogError(exception, "The agent could not start");
             StopVisibly(
                 "Oversee could not start. Tell your administrator what this says: "
+                + exception.Message);
+        }
+    }
+
+    /// <summary>
+    /// Join again after the server rejected this device's token, and start a
+    /// new host. The credentials are already gone when this is called.
+    /// </summary>
+    /// <remarks>
+    /// Once, not in a loop: a server that rejects a freshly issued token is
+    /// broken in a way more enrolments will not fix, so a second rejection
+    /// here stops visibly.
+    /// </remarks>
+    private async Task<(string? Server, StartupResult Outcome)> RejoinAsync(ILogger log)
+    {
+        var server = await SetUpAsync(_configuration!, log).ConfigureAwait(true);
+        var outcome = server is null
+            ? StartupResult.Stopped
+            : await BringUpAsync(server, log).ConfigureAwait(true);
+        return (server, outcome);
+    }
+
+    /// <summary>
+    /// A running worker found that the server no longer knows this device —
+    /// the server's database was reset, as the Render demo's is on every
+    /// restart (<c>specs/plan.md</c> F6).
+    /// </summary>
+    /// <remarks>
+    /// Raised on a worker's thread, so the work moves to the dispatcher, where
+    /// startup ran. Each host raises it at most once, and a new host exists
+    /// only after a successful enrolment, so this cannot spin. A withdrawn
+    /// device answers <c>device_revoked</c> instead and never arrives here.
+    /// </remarks>
+    private void OnCredentialsRejected(object? sender, EventArgs e)
+    {
+        _ = Dispatcher.InvokeAsync(RejoinWhileRunningAsync);
+    }
+
+    private async Task RejoinWhileRunningAsync()
+    {
+        var log = _loggers.CreateLogger<App>();
+
+        try
+        {
+            log.LogWarning("This device's credentials were rejected while running; enrolling again");
+
+            // The old host first. It still holds the dead token in memory, and
+            // if joining fails below, a host left capturing behind a stopped
+            // indicator would be the one lie the indicator exists to prevent.
+            await StopHostAsync().ConfigureAwait(true);
+            _credentials!.Delete();
+
+            var (server, outcome) = await RejoinAsync(log).ConfigureAwait(true);
+
+            if (outcome != StartupResult.Running)
+            {
+                await StopHostAsync().ConfigureAwait(true);
+                _tray!.Show(IndicatorState.Stopped);
+                return;
+            }
+
+            log.LogInformation("Agent rejoined {Server}", server);
+        }
+        catch (Exception exception)
+        {
+            // Same rule as startup: nothing here takes the process down, and
+            // the indicator ends up telling the truth.
+            log.LogError(exception, "The agent could not rejoin");
+            await StopHostAsync().ConfigureAwait(true);
+            StopVisibly(
+                "Oversee could not reconnect. Tell your administrator what this says: "
                 + exception.Message);
         }
     }
@@ -299,14 +365,9 @@ public partial class App : Application
     /// </summary>
     private async Task<StartupResult> BringUpAsync(string server, ILogger log)
     {
-        if (_host is not null)
-        {
-            // Second attempt. The first host holds an HTTP client and a view
-            // of credentials that are now gone.
-            await _host.StopAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(true);
-            _host.Dispose();
-            _host = null;
-        }
+        // Second attempt. The first host holds an HTTP client and a view of
+        // credentials that are now gone.
+        await StopHostAsync().ConfigureAwait(true);
 
         _host = AgentHost.Create(
             services =>
@@ -328,6 +389,7 @@ public partial class App : Application
 
         _policy = _host.Services.GetRequiredService<PolicyClient>();
         _gate = _host.Services.GetRequiredService<MonitoringGate>();
+        _gate.CredentialsRejectedRaised += OnCredentialsRejected;
         _server = _host.Services.GetRequiredService<IOverseeServer>();
 
         // One policy fetch before any worker starts, so nothing captures under
@@ -364,6 +426,31 @@ public partial class App : Application
         await _host.StartAsync().ConfigureAwait(true);
         Refresh();
         return StartupResult.Running;
+    }
+
+    /// <summary>
+    /// Stop and drop the current host, if there is one.
+    /// </summary>
+    /// <remarks>
+    /// The gate goes with it, unhooked first so a worker reporting on its way
+    /// out cannot start a second rejoin.
+    /// </remarks>
+    private async Task StopHostAsync()
+    {
+        if (_gate is not null)
+        {
+            _gate.CredentialsRejectedRaised -= OnCredentialsRejected;
+            _gate = null;
+        }
+
+        if (_host is null)
+        {
+            return;
+        }
+
+        await _host.StopAsync(TimeSpan.FromSeconds(5)).ConfigureAwait(true);
+        _host.Dispose();
+        _host = null;
     }
 
     /// <summary>

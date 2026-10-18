@@ -398,8 +398,7 @@ RFC 9457 `application/problem+json` with a stable machine `code`:
 | HTTP | `code` | Agent behaviour |
 |---|---|---|
 | 400 | `validation_error` | Drop the item, log, emit a local diagnostic — never retry a malformed payload forever |
-| 401 | `token_expired` | Refresh once, then retry the request |
-| 401 | `refresh_reused` | Stop capturing, surface "re-enrollment required" in the tray |
+| 401 | `authentication_failed`, `authentication_required` | The server does not know this device's token (e.g. its database was reset). Discard the credentials and enrol again once — at startup or while running — keeping the spool; if the fresh token is refused too, stop visibly. Amended 2026-10-18, replacing the refresh-token rows C2 removed |
 | 403 | `device_revoked` | Stop capturing, purge spool (FR-A3) |
 | 403 | `cross_device_write` | Treat as a bug; log loudly, do not retry |
 | 409 | `digest_mismatch` | Re-send all chunks once; on a second failure quarantine the item |

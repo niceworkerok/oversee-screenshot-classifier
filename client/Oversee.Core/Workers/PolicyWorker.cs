@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Oversee.Core.Policy;
 using Oversee.Core.Time;
 using Oversee.Core.Transparency;
+using Oversee.Core.Upload;
 
 namespace Oversee.Core.Workers;
 
@@ -17,6 +18,7 @@ namespace Oversee.Core.Workers;
 /// </remarks>
 internal sealed class PolicyWorker(
     PolicyClient policy,
+    MonitoringGate gate,
     IClock clock,
     ILogger<PolicyWorker> logger) : AgentWorker(logger)
 {
@@ -62,6 +64,12 @@ internal sealed class PolicyWorker(
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
             throw;
+        }
+        catch (ServerRefusedException refusal) when (OverseeServer.IsCredentialRejection(refusal))
+        {
+            // The policy client lets this one through on purpose. The cached
+            // rules stay in force while the shell enrols again.
+            gate.DeviceUnknown(refusal.ToString());
         }
         catch (Exception exception)
         {

@@ -147,6 +147,13 @@ internal sealed class UploadWorker(
     /// </summary>
     private void Handle(SpooledCapture capture, ServerRefusedException refusal)
     {
+        if (OverseeServer.IsCredentialRejection(refusal))
+        {
+            // The server has forgotten this device. The capture is kept and
+            // retried below; the shell enrols again, and the next host sends it.
+            gate.DeviceUnknown(refusal.ToString());
+        }
+
         switch (refusal.Response)
         {
             case RefusalResponse.StopAgent:
