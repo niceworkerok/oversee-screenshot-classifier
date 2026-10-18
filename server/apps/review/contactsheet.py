@@ -95,30 +95,22 @@ class Frame:
     # it describes a picture and measures nobody (FR-K3).
 
     @property
-    def guessed_shot(self) -> Screenshot | None:
-        """The screen the badge speaks for: the one with the active window."""
-        for shot in self.shots:
-            if shot.is_foreground_display:
-                return shot
-        return self.shots[0] if self.shots else None
+    def screen_guesses(self) -> list[tuple[Screenshot, str, str]]:
+        """Each screen with its hover text (the scores) and its tag's words.
 
-    @property
-    def guess(self) -> str:
-        """The classifier's top category for that screen, or "" if there is none."""
-        shot = self.guessed_shot
-        if shot is None or shot.asset.classification_status != ClassificationStatus.DONE:
-            return ""
-        return shot.asset.classification_top
+        One per screen rather than one per moment: with two displays the
+        classifier reads each picture separately, and they often disagree.
+        """
+        return [(shot, guess_summary(shot.asset), guess_label(shot.asset)) for shot in self.shots]
 
-    @property
-    def guess_failed(self) -> bool:
-        shot = self.guessed_shot
-        return shot is not None and shot.asset.classification_status == ClassificationStatus.FAILED
 
-    @property
-    def hovers(self) -> list[tuple[Screenshot, str]]:
-        """Each screen with its own scores, for the text shown on hover."""
-        return [(shot, guess_summary(shot.asset)) for shot in self.shots]
+def guess_label(asset: ImageAsset) -> str:
+    """The words under one picture: its top category, or why there is none."""
+    if asset.classification_status == ClassificationStatus.DONE:
+        return asset.classification_top
+    if asset.classification_status == ClassificationStatus.FAILED:
+        return "could not classify"
+    return "not classified yet"
 
 
 def guess_summary(asset: ImageAsset) -> str:

@@ -555,6 +555,12 @@ Wherever a classification appears, it is labelled as an automatic guess from the
 shown with its scores, never as a bare category stated as fact. An image with no
 classification says so rather than showing a default.
 
+*Amended 2026-10-18 at the owner's instruction:* on the review page the word under each picture
+is that picture's top category alone, without a visible "guess" marker; the label and the scores
+are in the picture's hover text ("Automatic guess from the picture: …"). Each screen of a
+multi-display moment shows its own result. The cost: a supervisor who never hovers sees a bare
+category and may read it as fact.
+
 - *Given* an image scored code 0.41, doc 0.38
 - *When* a supervisor views it
 - *Then* they see that it is a guess, and both scores, so they can see how close it was.

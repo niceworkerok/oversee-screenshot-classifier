@@ -418,21 +418,22 @@
       white-space: nowrap;
     }
 
-    /* Under each picture: a dot in the rules' category colour, which matches the
-       band and the totals, and the screen classifier's top guess beside it. */
+    /* One tag under each picture, laid out like .shots so each sits under its
+       own screen: a dot in the rules' category colour, which matches the band
+       and the totals, and the screen classifier's top category for that screen. */
+    .tags { display: flex; gap: 3px; margin-top: 6px; }
     .tag {
+      flex: 1;
+      min-width: 0;
       display: flex;
       align-items: center;
       gap: 6px;
-      margin-top: 6px;
       font-size: 11px;
       color: var(--text);
     }
     .tag i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
     .tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .tag.none { color: var(--faint); }
-    /* Marks the words as the classifier's guess, not a measured fact (FR-K2). */
-    .tag .guess { flex: none; color: var(--faint); font-size: 10px; }
 
     /* The day's split by category, beside the band. */
     /* The category split as one bar, each segment a category's share of the
@@ -877,7 +878,7 @@
                   checkbox sits on each so a single screen can be deleted.
                 {% endcomment %}
                 <div class="shots">
-                  {% for shot, hover in frame.hovers %}
+                  {% for shot, hover, guess in frame.screen_guesses %}
                     <div class="shard">
                       <input type="checkbox" class="pick" name="screenshot" value="{{ shot.id }}"
                              aria-label="Select the screen at {{ frame.label }}">
@@ -910,19 +911,23 @@
               </div>
 
               {% comment %}
-                The dot is still the rules' category, in its colour, because the
-                band and the totals are built from the rules. The words beside it
-                are the screen classifier's top guess for this picture, always
-                marked as a guess (spec FR-K2); its scores show when the picture
-                is hovered. The rules' category name and the application move to
-                this line's hover text, so neither is lost.
+                One tag per screen, under its picture. The dot is still the
+                rules' category, in its colour, because the band and the totals
+                are built from the rules. The word beside it is the screen
+                classifier's top category for that picture; hovering the picture
+                shows its scores, labelled as an automatic guess (spec FR-K2).
+                The rules' category name and the application are in the tag's
+                hover text, so neither is lost.
               {% endcomment %}
               {% if frame.has_image %}
-                <div class="tag{% if not frame.guess %} none{% endif %}"
-                     title="By rule: {{ frame.category_name }} — {{ frame.process|default:'unknown application' }}{% if frame.why %} — {{ frame.why }}{% endif %}">
-                  <i style="background: {{ frame.category_colour }}"></i>
-                  <span>{% if frame.guess %}{{ frame.guess }}{% elif frame.guess_failed %}could not classify{% else %}not classified yet{% endif %}</span>
-                  {% if frame.guess %}<span class="guess">guess</span>{% endif %}
+                <div class="tags">
+                  {% for shot, hover, guess in frame.screen_guesses %}
+                    <div class="tag{% if shot.asset.classification_status != 'done' %} none{% endif %}"
+                         title="By rule: {{ frame.category_name }} — {{ frame.process|default:'unknown application' }}{% if frame.why %} — {{ frame.why }}{% endif %}">
+                      <i style="background: {{ frame.category_colour }}"></i>
+                      <span>{{ guess }}</span>
+                    </div>
+                  {% endfor %}
                 </div>
               {% elif frame.process %}
                 <div class="seen">{{ frame.process }}</div>
