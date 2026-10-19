@@ -86,14 +86,20 @@ class RequestIdMiddleware:
 
 
 class DisplayTimezoneMiddleware:
-    """Render the human-facing pages in the operator's local time.
+    """Pick a clock for the human-facing pages.
 
-    Times are stored in UTC and the agent API stays in UTC — only the dashboard
-    switches, so the timeline, the day boundaries and the calendar read as the
-    clock on the machine running the server rather than as UTC.
-    OVERSEE_DISPLAY_TIMEZONE pins a zone by IANA name (for daylight-saving
-    correctness); with none set, the server's own current local offset is used,
-    so the dashboard simply matches this PC.
+    Times are stored in UTC and the agent API stays in UTC. Only the pages
+    people read are switched to a local clock.
+
+    This sets the fallback. The pages about one workstation replace it with
+    that workstation's own zone, in `apps/review/clock.py`, so a day reads the
+    same from any country. What is left for this middleware is the pages that
+    are not about a single machine: signing in, the people list and the
+    workstations list.
+
+    OVERSEE_DISPLAY_TIMEZONE pins that fallback by IANA name, which also gets
+    daylight saving right. With none set, the server's own current local offset
+    is used, which on a hosted server means UTC.
     """
 
     def __init__(self, get_response: Callable[[HttpRequest], HttpResponse]) -> None:

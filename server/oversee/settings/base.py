@@ -186,11 +186,15 @@ TIME_ZONE = "UTC"
 USE_I18N = True
 USE_TZ = True
 
-# The zone the human-facing pages render in. Captures are stored in UTC (above)
-# and the agent API stays in UTC; this only changes the dashboard, so the
-# timeline and calendar read as a local clock. Set it to an IANA name such as
-# "America/New_York" for daylight-saving correctness; left empty, the server's
-# own current local time is used, so the dashboard matches the PC running it.
+# The fallback zone for the human-facing pages. Captures are stored in UTC
+# (above) and the agent API stays in UTC.
+#
+# The pages about one workstation ignore this and read in that workstation's
+# own zone instead (apps/review/clock.py), so a supervisor sees the same
+# timeline wherever they connect from. This setting is what is left over: the
+# sign-in page, the people list and the workstations list. Set it to an IANA
+# name such as "America/New_York" to get daylight saving right; left empty,
+# the server's own local time is used, which on a hosted server is UTC.
 OVERSEE_DISPLAY_TIMEZONE = env.str("OVERSEE_DISPLAY_TIMEZONE", default="")
 
 # ---------------------------------------------------------------------------

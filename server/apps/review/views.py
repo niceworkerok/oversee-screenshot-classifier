@@ -35,6 +35,7 @@ from apps.devices.models import (
     AgentRunState,
     Device,
 )
+from apps.review.clock import clock_note, read_in_device_time
 from apps.review.contactsheet import PAGE_SIZE, sheet_for
 
 # Which stored rendering each page asks for. A thumbnail is a glance while
@@ -70,6 +71,10 @@ def screenshots(request: HttpRequest) -> HttpResponse:
         return render(request, "review/nobody.html", {})
 
     chosen = _chosen_device(request, devices)
+    # Before the first read of "today". Everything below — the window, the
+    # hour rows, the labels, the calendar — is derived from the active zone,
+    # and this page is about one machine, so that zone is the machine's own.
+    zone = read_in_device_time(chosen)
     today = timezone.localdate()
     day = _parse_day(request.GET.get("day"))
 
@@ -160,6 +165,10 @@ def screenshots(request: HttpRequest) -> HttpResponse:
             # Caps the date picker, so nobody can navigate into a day that
             # has not happened.
             "today": today,
+            # Which clock every time on this page is in. Shown, because a
+            # supervisor abroad would otherwise have no way to tell whether
+            # 09:14 is the worker's morning or their own.
+            "clock_note": clock_note(zone),
         },
     )
 
@@ -176,7 +185,7 @@ def _live_since() -> datetime:
 
 
 def _day_start(day: date) -> datetime:
-    """Midnight of a calendar day, in the organization's timezone.
+    """Midnight of a calendar day, on the workstation's own clock.
 
     One spelling, because the screenshots sheet, the pulse count and the day
     delete must all bound a day the same way — a divergence would delete or
@@ -236,11 +245,12 @@ def day_counts(request: HttpRequest) -> JsonResponse:
     was guesswork otherwise: an empty Tuesday and a full one looked identical
     until you landed on them.
 
-    Counted in the organization's timezone, which is the one the rest of the
-    page reads in, so a capture near midnight is on the day the page would
-    put it.
+    Counted on the workstation's own clock, the same one the rest of the page
+    reads in, so a capture near midnight falls on the day the page would put
+    it rather than on the day the supervisor's own clock would.
     """
     device = _chosen_device(request, list(_visible_devices(request)))
+    read_in_device_time(device)
     first = _parse_month(request.GET.get("month")) or timezone.localdate().replace(day=1)
     last = (first + timedelta(days=32)).replace(day=1)
 
@@ -267,6 +277,7 @@ def pulse(request: HttpRequest) -> JsonResponse:
     nothing has changed, and nothing changes on most polls.
     """
     device = _chosen_device(request, list(_visible_devices(request)))
+    read_in_device_time(device)
     today = timezone.localdate()
     day = _parse_day(request.GET.get("day"))
     # Must match the view's own windowing, or the count the page compares
@@ -410,6 +421,11 @@ def delete_day(request: HttpRequest) -> HttpResponse:
     if device is None or day is None:
         raise Http404("No such day for this person.")
 
+    # On the machine's clock, like the page the button was pressed on. On any
+    # other clock this would delete a different set of screenshots than the
+    # day the supervisor was looking at, which is not a mistake that can be
+    # undone.
+    read_in_device_time(device)
     since = _day_start(day)
     captures = Screenshot.objects.filter(
         device=device, captured_at__gte=since, captured_at__lt=since + timedelta(days=1)

@@ -43,6 +43,7 @@
       color: var(--text);
     }
     .who-when { color: var(--dim); font-size: 14px; }
+    .who-clock { color: var(--dim); font-size: 12px; display: block; margin-top: 2px; }
 
     .figures { display: flex; align-items: flex-end; gap: 28px; flex-wrap: wrap; }
 
@@ -738,6 +739,12 @@
     <div class="day-head">
       <h1 class="who-title">{{ person }}</h1>
       <span class="who-when">{% if live %}Last 24 hours{% else %}{{ view_day|date:"l j F Y" }}{% endif %}</span>
+      {% comment %}
+        Every time on this page is on the watched machine's clock, so it reads
+        the same from any country. Named here because otherwise a supervisor
+        abroad cannot tell whose morning 09:14 is.
+      {% endcomment %}
+      <span class="who-clock">Times on this machine&rsquo;s clock &middot; {{ clock_note }}</span>
     </div>
     <div class="figures">
       <div>
