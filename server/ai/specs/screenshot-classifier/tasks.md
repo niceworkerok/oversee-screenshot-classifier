@@ -9,7 +9,7 @@ Do them in order inside each phase. Tasks marked (P) can run in parallel with th
 
 - [x] **T-01 Confirm categories.** Review spec §4 and answer the open questions in spec §10.
   Done: the category list and the worker-vs-request choice are written into spec.md (spec §10).
-- [ ] **T-02 Collect eval screenshots.** (P) Take about 25 screenshots per category (at least 20) on team work machines, using test email and chat accounts, as decided in spec §10 question 2. Save each one in `eval/data/<category>/`; a second person checks the folders. Keep the set out of git.
+- [ ] **T-02 Collect eval screenshots.** (P) Take about 25 screenshots per category (at least 20) on team work machines, using test email and chat accounts, as decided in spec §10 question 2. Save each one in `eval/data/<category>/`; a second person checks the folders. Keep the set out of git. `eval/collect.py` (added 2026-10-19) saves each display every 30 s into `eval/inbox/` while you work, for sorting into those folders by hand.
   Done: folder is filled; a count per category is noted in `eval/README.md`. Covers AC-1.
 
 ## Phase 1 — Project skeleton
