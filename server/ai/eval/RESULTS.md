@@ -56,3 +56,47 @@ reports the memory held after the timed runs, next to the peak.
   most likely normal variation on a laptop (heat, other programs). It shows how much one run
   can move: 576 now misses NFR-1's p50 by 62 ms instead of 36 ms. Repeat the benchmark on the
   target server before deciding.
+
+## First accuracy baseline (T-12)
+
+Measured on 2026-10-19 with `python eval/evaluate.py` and `HF_HUB_OFFLINE=1`, using the default
+config (the prompts in `default_config.yaml`, `max_num_patches` 576), on the same model revision.
+
+- Data: 124 screenshots from `eval/collect.py`, taken on one developer machine with two displays
+  during about 45 minutes of work on 2026-10-19, and sorted by hand. Per category: code 30,
+  doc 16, chat 20, email 6, web 29, other 23. Email and doc are below the 20 that T-02 asks for.
+- The pictures were taken every 30 s, so many are near copies of the same screen. The set holds
+  fewer different screens than 124, and one screen can move the score by several points.
+
+**Top-1 accuracy: 54.0%** (67 of 124). This misses the AC-1 v1 target of 75%.
+Mean score of the true category: 0.418. Log-loss: 1.999.
+
+| category | images | precision | recall | F1 |
+|---|---:|---:|---:|---:|
+| code | 30 | 0.65 | 1.00 | 0.79 |
+| doc | 16 | 0.26 | 0.75 | 0.39 |
+| chat | 20 | 0.78 | 0.70 | 0.74 |
+| email | 6 | 0.75 | 1.00 | 0.86 |
+| web | 29 | 0.00 | 0.00 | 0.00 |
+| other | 23 | 0.83 | 0.22 | 0.34 |
+
+Rows are the true category; columns are the predicted one.
+
+| true \ predicted | code | doc | chat | email | web | other |
+|---|---:|---:|---:|---:|---:|---:|
+| code | 30 | 0 | 0 | 0 | 0 | 0 |
+| doc | 3 | 12 | 0 | 1 | 0 | 0 |
+| chat | 4 | 2 | 14 | 0 | 0 | 0 |
+| email | 0 | 0 | 0 | 6 | 0 | 0 |
+| web | 7 | 17 | 4 | 0 | 0 | 1 |
+| other | 2 | 15 | 0 | 1 | 0 | 5 |
+
+What the wrong guesses show, from looking at some of them:
+
+- The model never guessed `web`, for any picture. Web pages full of text, such as a project page
+  on a freelancing site, went to `doc`. Dark product pages with a command line on them went to
+  `code`. The `web` prompts describe news, shopping and social feeds, which these pages are not.
+- Most `other` pictures are File Explorer windows, and they went to `doc`. No `other` prompt
+  describes a file manager.
+- The 57 wrong guesses come mostly from these two groups (web 29 wrong, other 18 wrong), so the
+  prompts for `web` and `other` are the first thing for T-14 to change.

@@ -43,7 +43,7 @@ Do them in order inside each phase. Tasks marked (P) can run in parallel with th
 
 ## Phase 3 — Measure and tune v1
 
-- [ ] **T-12 Eval script.** `eval/evaluate.py`: accuracy, per-class report, confusion matrix, log-loss.
+- [x] **T-12 Eval script.** `eval/evaluate.py`: accuracy, per-class report, confusion matrix, log-loss.
   Done: the script runs on `eval/data` and prints a report.
 - [x] **T-13 Benchmark script.** (P) `eval/benchmark.py`: p50/p95 latency and peak RSS for `max_num_patches` ∈ {256, 576, 1024}.
   Done: the results table is saved in `eval/RESULTS.md`. Covers NFR-1, NFR-2, AC-3.
