@@ -332,6 +332,13 @@ The monitored person is not told any of this. The notice that would have carried
 on 2026-10-11 (§2.7), and what a supervisor now reads about somebody's day is a model's opinion
 of their screens.
 
+**Later the same day**, the owner removed the two explanatory lines under the charts: the one
+saying the figures were automatic guesses from the pictures, and the one saying the minutes were
+approximate. The legend naming the band's colours went with them. So the charts now present
+guessed categories and estimated minutes as plain figures. The only place left that says any of
+it is a guess is the hover text on a single picture, which also still shows that picture's scores.
+`spec.md` FR-K2 is amended again to match.
+
 ---
 
 ### 2.4 Scope cut, 2026-10-10

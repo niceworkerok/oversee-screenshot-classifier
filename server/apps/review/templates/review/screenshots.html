@@ -264,12 +264,6 @@
       color: var(--faint);
     }
 
-    .key { display: flex; gap: 20px; flex-wrap: wrap; margin-top: 16px;
-           color: var(--dim); font-size: 12px; }
-    .key span { display: inline-flex; align-items: center; gap: 7px; }
-    .key i { width: 9px; height: 9px; border-radius: 2px; background: #10142a; }
-    .key i.suppressed{ background: var(--magenta); box-shadow: 0 0 9px rgba(255, 79, 178, .5); }
-
     /* ---- the sheet of frames ---------------------------------------- */
 
     .hour {
@@ -775,10 +769,10 @@
     </div>
 
     {% comment %}
-      The day as the classifier read it. One labelled-guess line for the whole
-      chart rather than a marker per slice (FR-K2, as amended 2026-10-19), and
-      the minutes are named as approximate where they are shown, because the
-      classifier labels single pictures rather than measuring time.
+      The day as the classifier read it. The charts carry no guess label and no
+      note about the minutes being approximate: the owner removed both on
+      2026-10-19 (FR-K2, amended again). The per-picture hover text is the only
+      place left that says these are guesses and shows the scores behind one.
     {% endcomment %}
     {% if sheet.totals %}
       <div class="catbar" aria-hidden="true">
@@ -797,10 +791,6 @@
           </span>
         {% endfor %}
       </div>
-      <p class="guessed">
-        Automatic guesses from the pictures, by the screen classifier. The minutes
-        are approximate: each screenshot stands for the time until the next one.
-      </p>
     {% else %}
       {% comment %}
         Reached when the window holds no screenshots at all. A window that has
@@ -809,12 +799,6 @@
       {% endcomment %}
       <p class="guessed">No screenshots in this window, so there is nothing to split up.</p>
     {% endif %}
-
-    <div class="key">
-      <span><i class="suppressed"></i>A rule held the picture back</span>
-      <span><i></i>Nothing recorded</span>
-      <span>Column height is how much of the hour was captured</span>
-    </div>
 
   </section>
 

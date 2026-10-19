@@ -576,10 +576,16 @@ category and may read it as fact.
 
 *Amended 2026-10-19 at the owner's instruction:* the review page's headline answer for one
 picture is its top category alone — an image scored `code` 0.60 and `other` 0.30 reads simply as
-code. A chart or a total built from many pictures carries the labelled-guess wording once for the
-whole chart rather than per slice. The scores of a single picture stay reachable on that picture.
-The cost: a top category of 0.26 and one of 0.99 look identical at a glance, so a supervisor
-reading only the charts cannot tell a confident guess from a coin toss.
+code. The scores of a single picture stay reachable on that picture, labelled there as an
+automatic guess. The cost: a top category of 0.26 and one of 0.99 look identical at a glance, so
+a supervisor reading only the charts cannot tell a confident guess from a coin toss.
+
+*Amended again 2026-10-19, later the same day, at the owner's instruction:* the charts carry no
+labelled-guess wording of their own, and no note that the minutes are approximate. Both lines
+were removed from the review page. What is left of this requirement is the hover text on a single
+picture. A supervisor who reads only the charts is now shown a model's opinion of somebody's day
+as a plain figure, with nothing on the page saying it is a guess or that its minutes are
+estimated.
 
 - *Given* an image scored code 0.41, doc 0.38
 - *When* a supervisor views it
