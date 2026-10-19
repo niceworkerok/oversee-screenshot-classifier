@@ -83,11 +83,11 @@
       border-radius: 3px;
       overflow: hidden;
     }
-    .ribbon .worked {
-      background: var(--cyan);
-      box-shadow: 0 0 14px rgba(53, 230, 255, .6);
-    }
-    .ribbon .present { background: var(--violet); opacity: .8; }
+    /* The fill is how much of the hour was captured; the segments inside it
+       are the classifier's mix for those pictures. Two facts, stacked, never
+       mixed into one number. */
+    .ribbon .fill { display: flex; flex-direction: column; width: 100%; }
+    .ribbon .seg { width: 100%; min-height: 1px; }
     /* A magenta cap on an hour where a rule held a picture back. On the cap
        rather than in the stack, because it is a different kind of fact: not
        time spent, but a picture that exists and was withheld. */
@@ -268,8 +268,6 @@
            color: var(--dim); font-size: 12px; }
     .key span { display: inline-flex; align-items: center; gap: 7px; }
     .key i { width: 9px; height: 9px; border-radius: 2px; background: #10142a; }
-    .key i.active    { background: var(--cyan);    box-shadow: 0 0 9px rgba(53, 230, 255, .6); }
-    .key i.present   { background: var(--violet);  box-shadow: 0 0 9px rgba(139, 123, 255, .5); }
     .key i.suppressed{ background: var(--magenta); box-shadow: 0 0 9px rgba(255, 79, 178, .5); }
 
     /* ---- the sheet of frames ---------------------------------------- */
@@ -455,6 +453,7 @@
     .totals .slice i { width: 9px; height: 9px; border-radius: 2px; }
     .totals .slice b { font-family: var(--mono); font-weight: 500; }
     .totals .slice span { color: var(--dim); }
+    .guessed { color: var(--dim); font-size: 12px; margin: 10px 0 0; max-width: 62ch; }
 
     /* The pager floats at the foot of the screen, pinned there while the
        frames scroll past, so stepping to the next page never means scrolling
@@ -762,9 +761,12 @@
     <div class="ribbon" aria-hidden="true">
       {% for mark in sheet.ribbon %}
         <div class="col{% if mark.held %} held{% endif %}"
-             title="{{ mark.label }} — {{ mark.minutes }} min coding">
-          <div class="present" style="height: {{ mark.present }}%"></div>
-          <div class="worked" style="height: {{ mark.worked }}%"></div>
+             title="{{ mark.label }} — {{ mark.pictures }} screenshot{{ mark.pictures|pluralize }}{% for part in mark.mix %}, {{ part.word }} {{ part.share }}%{% endfor %}">
+          <div class="fill" style="height: {{ mark.height }}%">
+            {% for part in mark.mix %}
+              <div class="seg" style="height: {{ part.share }}%; background: {{ part.colour }}"></div>
+            {% endfor %}
+          </div>
         </div>
       {% endfor %}
     </div>
@@ -772,6 +774,12 @@
       {% for tick in clock_ticks %}<span>{{ tick }}</span>{% endfor %}
     </div>
 
+    {% comment %}
+      The day as the classifier read it. One labelled-guess line for the whole
+      chart rather than a marker per slice (FR-K2, as amended 2026-10-19), and
+      the minutes are named as approximate where they are shown, because the
+      classifier labels single pictures rather than measuring time.
+    {% endcomment %}
     {% if sheet.totals %}
       <div class="catbar" aria-hidden="true">
         {% for slice in sheet.totals %}
@@ -784,17 +792,28 @@
           <span class="slice">
             <i style="background: {{ slice.colour }}"></i>
             <b>{{ slice.share }}%</b>
-            <span>{{ slice.name }} &middot; {{ slice.frames }} screenshot{{ slice.frames|pluralize }}</span>
+            <span>{{ slice.name }} &middot; {{ slice.frames }} screenshot{{ slice.frames|pluralize }}
+              &middot; about {{ slice.minutes }} min</span>
           </span>
         {% endfor %}
       </div>
+      <p class="guessed">
+        Automatic guesses from the pictures, by the screen classifier. The minutes
+        are approximate: each screenshot stands for the time until the next one.
+      </p>
+    {% else %}
+      {% comment %}
+        Reached when the window holds no screenshots at all. A window that has
+        pictures but no results yet still gets a chart, with every one of them
+        counted as "Not classified yet".
+      {% endcomment %}
+      <p class="guessed">No screenshots in this window, so there is nothing to split up.</p>
     {% endif %}
 
     <div class="key">
-      <span><i class="active"></i>Coding</span>
-      <span><i class="present"></i>Research</span>
       <span><i class="suppressed"></i>A rule held the picture back</span>
       <span><i></i>Nothing recorded</span>
+      <span>Column height is how much of the hour was captured</span>
     </div>
 
   </section>
@@ -870,7 +889,7 @@
       <section class="hour">
         <div>
           <div class="when">{% if live %}{{ hour.starts_at|naturaltime }}{% else %}{{ hour.label }}{% endif %}</div>
-          <div class="worked">{{ hour.worked }} coding</div>
+          <div class="worked">{{ hour.worked }} at a foreground window</div>
         </div>
 
         <div class="strip">
@@ -885,19 +904,19 @@
                   checkbox sits on each so a single screen can be deleted.
                 {% endcomment %}
                 <div class="shots">
-                  {% for shot, hover, guess in frame.screen_guesses %}
+                  {% for guess in frame.screen_guesses %}
                     <div class="shard">
-                      <input type="checkbox" class="pick" name="screenshot" value="{{ shot.id }}"
+                      <input type="checkbox" class="pick" name="screenshot" value="{{ guess.shot.id }}"
                              aria-label="Select the screen at {{ frame.label }}">
                       <a class="shard-img shot"
-                         href="{% url 'review:screenshot' shot.id 'full' %}"
-                         title="{{ hover }}"
-                         data-id="{{ shot.id }}"
+                         href="{% url 'review:screenshot' guess.shot.id 'full' %}"
+                         title="{{ guess.hover }}"
+                         data-id="{{ guess.shot.id }}"
                          data-at="{{ frame.label }}"
-                         data-what="{% if frame.category %}{{ frame.category_name }}{% else %}Uncategorised{% endif %}"
-                         data-colour="{{ frame.category_colour }}"
+                         data-what="{{ guess.word }}"
+                         data-colour="{{ guess.colour }}"
                          data-app="{{ frame.process }}">
-                        <img src="{% url 'review:screenshot' shot.id 'thumb' %}"
+                        <img src="{% url 'review:screenshot' guess.shot.id 'thumb' %}"
                              alt="Screen at {{ frame.label }}" loading="lazy">
                       </a>
                     </div>
@@ -918,21 +937,21 @@
               </div>
 
               {% comment %}
-                One tag per screen, under its picture. The dot is still the
-                rules' category, in its colour, because the band and the totals
-                are built from the rules. The word beside it is the screen
-                classifier's top category for that picture; hovering the picture
-                shows its scores, labelled as an automatic guess (spec FR-K2).
-                The rules' category name and the application are in the tag's
-                hover text, so neither is lost.
+                One tag per screen, under its picture: the classifier's top
+                category for that picture, in that category's colour, which is
+                the same colour it has in the chart above. Hovering the picture
+                shows the scores behind it, labelled as a guess (FR-K2). The
+                application the agent saw is in the tag's hover text; the
+                rules' own category is no longer shown anywhere on this page
+                (FR-K3, as rewritten 2026-10-19).
               {% endcomment %}
               {% if frame.has_image %}
                 <div class="tags">
-                  {% for shot, hover, guess in frame.screen_guesses %}
-                    <div class="tag{% if shot.asset.classification_status != 'done' %} none{% endif %}"
-                         title="By rule: {{ frame.category_name }} — {{ frame.process|default:'unknown application' }}{% if frame.why %} — {{ frame.why }}{% endif %}">
-                      <i style="background: {{ frame.category_colour }}"></i>
-                      <span>{{ guess }}</span>
+                  {% for guess in frame.screen_guesses %}
+                    <div class="tag{% if guess.shot.asset.classification_status != 'done' %} none{% endif %}"
+                         title="{{ frame.process|default:'unknown application' }}">
+                      <i style="background: {{ guess.colour }}"></i>
+                      <span>{{ guess.word }}</span>
                     </div>
                   {% endfor %}
                 </div>

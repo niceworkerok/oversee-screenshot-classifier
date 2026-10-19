@@ -289,6 +289,51 @@ agent runs on anybody else's machine.
 
 ---
 
+### 2.10 The classifier becomes the measure, 2026-10-19
+
+The owner decided that the review pages should show the screen classifier's guesses instead of
+the categories the `FR-T` rules produce, and should chart the day as a split across the
+classifier's six content categories. `spec.md` FR-K3 forbade exactly this and was P0, so it is
+rewritten rather than worked around, and FR-K2, FR-T2 and the §3 exclusion note are amended to
+match.
+
+The owner's reason, in their words: the rules read the window title, and a title says what a tab
+called itself rather than what the person was doing, so the picture is the better evidence of the
+two. A picture's headline answer is its top category alone — `code` 0.60 with `other` 0.30 reads
+as code — because a supervisor wants one word per screenshot, not a distribution.
+
+What still holds: nothing in the system acts on a classification, automated disciplinary action
+stays excluded, figures built from guesses say so, and an unclassified picture is counted as
+unclassified rather than defaulted into a category.
+
+**What is given up.** Four things, and they are the reasons FR-K3 existed.
+
+A figure on the dashboard is now only as good as the model. The old test for FR-K3 was that
+deleting every classification changed no number on the page; after this, deleting them empties
+the page, and re-scoring with a different model can change what a day appears to have been spent
+on. Nobody is told when the model changes.
+
+A wrong answer can no longer be corrected. `FR-T2`'s whole point was that an administrator who
+disagreed with a category edited a rule and the answer changed. A disagreement with the
+classifier can only be answered by re-scoring, which needs the pipeline and a different model.
+The rules are kept in the database and the admin pages so this is reversible, but they no longer
+reach the screen.
+
+The numbers are approximate in a way the old ones were not. `FR-T1` reported closed intervals
+that summed to elapsed wall-clock time. The classifier labels single pictures taken every few
+minutes, so minutes per category are the count of pictures multiplied by the capture interval.
+A screen that changed between two captures is invisible to it.
+
+A confident guess and a coin toss look the same. The charts carry top categories, so `code` at
+0.99 and `code` at 0.26 are one slice of the same colour. The scores of a single picture stay
+reachable on that picture, which is the only place the uncertainty survives.
+
+The monitored person is not told any of this. The notice that would have carried it was removed
+on 2026-10-11 (§2.7), and what a supervisor now reads about somebody's day is a model's opinion
+of their screens.
+
+---
+
 ### 2.4 Scope cut, 2026-10-10
 
 Three decisions, taken after the first end-to-end run, because the build had acquired machinery

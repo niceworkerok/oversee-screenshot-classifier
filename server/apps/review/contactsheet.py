@@ -17,13 +17,20 @@ rule, or a locked screen the agent cannot photograph. A hole in the sheet
 would read as a broken agent when nothing of the kind happened
 (`specs/constitution.md` P3).
 
-Every frame carries the category its window fell into, decided by the same
-rules that categorise time, so the picture and the daily total can never
-disagree about what something was.
+What a frame says it is comes from the screen classifier: one word per
+picture, the category it scored highest. It used to come from the rules that
+categorise time, which read the window title. The owner decided on 2026-10-19
+that the picture is the better evidence of the two; `spec.md` FR-K3 was
+rewritten for it and `plan.md` §2.10 records what that gives up. The rules
+still run and are still editable, but nothing on this page reads them.
 
-Activity is reported per hour as minutes observed working, and nothing turns
-that into a grade. "Working" means a foreground interval and the page says
-so in words.
+Every number built from guesses is a count of pictures, or that count turned
+into approximate minutes. The classifier labels single pictures taken every
+few minutes; it does not measure elapsed time, and the page says so.
+
+The hourly worked figure is the one thing here that is not a guess. It is
+minutes the agent observed a foreground window, which is observation, and
+nothing turns it into a grade.
 """
 
 from __future__ import annotations
@@ -31,13 +38,10 @@ from __future__ import annotations
 from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
-from typing import Any
 
-from django.db.models import Count
 from django.utils import timezone
 
-from apps.activity.categories import categorise_window, rules_for
-from apps.activity.models import ActivityInterval, Category, CategoryRule, IntervalKind
+from apps.activity.models import ActivityInterval, IntervalKind
 from apps.captures.models import CaptureGroup, ClassificationStatus, ImageAsset, Screenshot
 from apps.devices.models import Device
 
@@ -46,6 +50,62 @@ from apps.devices.models import Device
 # busy day holds thousands and loading them all at once is slow and, past about
 # a thousand, more than SQLite will build a single query for.
 PAGE_SIZE = 200
+
+
+@dataclass(frozen=True)
+class GuessKind:
+    """One thing a picture can turn out to be, as a supervisor reads it.
+
+    The classifier answers with its own six keys (`code`, `doc`, `chat`,
+    `email`, `web`, `other`). Every word and colour a person sees comes from
+    here instead, in one place, so the charts, the legend, the tag under a
+    picture and the full-size viewer cannot drift apart.
+    """
+
+    key: str
+    word: str
+    colour: str
+
+
+# In the order the charts stack them, which is the classifier's own order
+# rather than largest-first, so the bands of two different hours can be
+# compared by eye.
+GUESS_KINDS: tuple[GuessKind, ...] = (
+    GuessKind("code", "Coding", "#35e6ff"),
+    GuessKind("doc", "Documents", "#ffb545"),
+    GuessKind("chat", "Chat", "#4ade80"),
+    GuessKind("email", "Email", "#8b7bff"),
+    GuessKind("web", "Web", "#ff4fb2"),
+    GuessKind("other", "Other", "#7a85b8"),
+)
+
+# A picture the pipeline has not answered for yet. Counted and shown rather
+# than dropped or defaulted into a category: a slow classifier must not read
+# as a quiet afternoon (FR-K3).
+NOT_CLASSIFIED = GuessKind("", "Not classified yet", "#2f3860")
+
+# A picture the classifier answered about and could not read.
+UNREADABLE = GuessKind("failed", "Could not read", "#7c4a63")
+
+# A `done` result naming a category this server does not know, which happens
+# if the model's category list grows before this list does.
+UNKNOWN_CATEGORY = GuessKind("unknown", "Unrecognised answer", "#555c85")
+
+_BY_KEY = {kind.key: kind for kind in GUESS_KINDS}
+
+
+def kind_of(status: str, top: str) -> GuessKind:
+    """What one picture turned out to be, from its stored classification."""
+    if status == ClassificationStatus.DONE:
+        return _BY_KEY.get(top) or UNKNOWN_CATEGORY
+    if status == ClassificationStatus.FAILED:
+        return UNREADABLE
+    return NOT_CLASSIFIED
+
+
+def kind_for(asset: ImageAsset) -> GuessKind:
+    """The same, for an image already loaded."""
+    return kind_of(asset.classification_status, asset.classification_top)
 
 
 @dataclass
@@ -66,8 +126,6 @@ class Frame:
     screens: int = 1
     suppressed: str = ""
     process: str = ""
-    category: Category | None = None
-    rule: CategoryRule | None = None
 
     @property
     def label(self) -> str:
@@ -78,39 +136,48 @@ class Frame:
         return bool(self.shots)
 
     @property
-    def category_name(self) -> str:
-        return self.category.name if self.category else "Uncategorised"
-
-    @property
-    def category_colour(self) -> str:
-        return self.category.colour if self.category else "#5a6085"
-
-    @property
-    def why(self) -> str:
-        """What to show under the frame when a rule chose its category."""
-        return self.rule.describe() if self.rule else ""
-
-    # The screen classifier's guess (specs/spec.md FR-K2). Shown beside the
-    # rule's colour, never in place of the rules behind the band and totals:
-    # it describes a picture and measures nobody (FR-K3).
-
-    @property
-    def screen_guesses(self) -> list[tuple[Screenshot, str, str]]:
-        """Each screen with its hover text (the scores) and its tag's words.
+    def screen_guesses(self) -> list[ScreenGuess]:
+        """Each screen with the one word it is, its colour and its scores.
 
         One per screen rather than one per moment: with two displays the
         classifier reads each picture separately, and they often disagree.
         """
-        return [(shot, guess_summary(shot.asset), guess_label(shot.asset)) for shot in self.shots]
+        return [
+            ScreenGuess(
+                shot=shot,
+                word=guess_label(shot.asset),
+                colour=kind_for(shot.asset).colour,
+                hover=guess_summary(shot.asset),
+            )
+            for shot in self.shots
+        ]
+
+
+@dataclass(frozen=True)
+class ScreenGuess:
+    """What the page shows under and over one picture.
+
+    `word` is the headline answer, which is the top category alone — an image
+    scored `code` 0.60 and `other` 0.30 reads as Coding (FR-K2, as amended
+    2026-10-19). `hover` is the full set of scores, still labelled as a guess,
+    because the top category alone cannot tell a confident answer from a close
+    call and that is the only place the difference survives.
+    """
+
+    shot: Screenshot
+    word: str
+    colour: str
+    hover: str
 
 
 def guess_label(asset: ImageAsset) -> str:
-    """The words under one picture: its top category, or why there is none."""
-    if asset.classification_status == ClassificationStatus.DONE:
-        return asset.classification_top
-    if asset.classification_status == ClassificationStatus.FAILED:
-        return "could not classify"
-    return "not classified yet"
+    """The one word under a picture: its top category, or why there is none.
+
+    The reader's word rather than the classifier's key, so a picture says
+    "Coding" where the message said `code`, and the tag under a thumbnail
+    matches the legend on the chart above it.
+    """
+    return kind_for(asset).word
 
 
 def guess_summary(asset: ImageAsset) -> str:
@@ -140,6 +207,10 @@ class Hour:
     # Set over the whole window, not derived from the loaded frames, because a
     # held-back moment may be off the current page.
     held: bool = False
+    # Pictures per guess for this hour, counted over the whole window for the
+    # same reason: the band must describe the hour, not the page of thumbnails
+    # that happens to be loaded. Keyed by GuessKind.key.
+    guesses: Counter[str] = field(default_factory=Counter)
 
     @property
     def label(self) -> str:
@@ -161,6 +232,35 @@ class Hour:
     def share_present(self) -> float:
         idle = max(0.0, self.observed_seconds - self.active_seconds)
         return round(min(100.0, idle * 100 / 3600), 2)
+
+    @property
+    def pictures(self) -> int:
+        return sum(self.guesses.values())
+
+    @property
+    def mix(self) -> list[dict[str, object]]:
+        """This hour's pictures split by guess, as shares of the hour's fill.
+
+        Stacked in the fixed order of GUESS_KINDS so two hours can be compared
+        by eye, with the two non-answers last because they are not activities.
+        The shares are of this hour alone; how much of the hour was captured at
+        all is the column's height, which is a separate fact.
+        """
+        counted = self.pictures
+        if not counted:
+            return []
+
+        ordered = [*GUESS_KINDS, UNKNOWN_CATEGORY, UNREADABLE, NOT_CLASSIFIED]
+        return [
+            {
+                "word": kind.word,
+                "colour": kind.colour,
+                "share": round(self.guesses[kind.key] * 100 / counted, 2),
+                "pictures": self.guesses[kind.key],
+            }
+            for kind in ordered
+            if self.guesses[kind.key]
+        ]
 
 
 @dataclass
@@ -206,18 +306,20 @@ class Sheet:
         """The whole window as one band, a column per hour.
 
         The hero of the page: the shape of a day before any of its detail.
-        Each column fills from the bottom — worked time first, then time at
-        the machine that was not working — so the two stack to the share of
-        the hour the agent saw anything. Whatever is left unfilled is time
-        nothing was recorded.
+        Two separate facts in one column, deliberately. How tall the column
+        stands is how much of that hour was captured at all, which is
+        observation. What colours it is the mix of the classifier's guesses
+        about those pictures. Unfilled height is time nothing was recorded,
+        which is not the same as idle time and must not look like it.
         """
         return [
             {
                 "label": hour.label,
-                "worked": hour.share_worked,
-                "present": hour.share_present,
+                "height": round(min(100.0, hour.observed_seconds * 100 / 3600), 2),
+                "mix": hour.mix,
+                "pictures": hour.pictures,
                 "held": hour.held,
-                "minutes": round(hour.active_seconds / 60),
+                "worked": round(hour.active_seconds / 60),
             }
             for hour in self.hours
         ]
@@ -240,7 +342,6 @@ def sheet_for(device: Device, *, since: datetime, offset: int = 0, limit: int = 
     the loaded pictures — so the summary stays honest while the thumbnails page.
     """
     until = since + timedelta(days=1)
-    rules = rules_for(device)
     hours = [Hour(starts_at=since + timedelta(hours=index)) for index in range(24)]
 
     window = CaptureGroup.objects.filter(
@@ -264,7 +365,6 @@ def sheet_for(device: Device, *, since: datetime, offset: int = 0, limit: int = 
         # Ordered by display so the primary screen is first and the order is
         # stable from one capture to the next.
         shots = sorted(group.screenshots.all(), key=lambda shot: shot.display_index)
-        category, rule = categorise_window(group.foreground_process, group.foreground_title, rules)
         index = _hour_of(group.captured_at, since)
         # The number of screens actually shown in this thumbnail — what the
         # layout widens for and the label counts — not how many were attached.
@@ -281,8 +381,6 @@ def sheet_for(device: Device, *, since: datetime, offset: int = 0, limit: int = 
                 screens=screens,
                 suppressed=held,
                 process=group.foreground_process,
-                category=category if shots else None,
-                rule=rule if shots else None,
             )
         )
 
@@ -302,15 +400,28 @@ def sheet_for(device: Device, *, since: datetime, offset: int = 0, limit: int = 
     # captured time so the cyan can never overrun the column.
     interval_seconds = device.capture_interval_seconds or 60
     per_hour: Counter[int] = Counter()
+    moments = 0
     for captured_at, suppressed in window.values_list("captured_at", "suppressed"):
         index = _hour_of(captured_at, since)
         if suppressed:
             hours[index].held = True
         else:
             per_hour[index] += 1
+            moments += 1
     for index, hour in enumerate(hours):
         hour.observed_seconds = min(3600.0, per_hour[index] * interval_seconds)
         hour.active_seconds = min(hour.active_seconds, hour.observed_seconds)
+
+    # What the window was, by the classifier, over every picture in it rather
+    # than the page of thumbnails on screen. One pass fills both the per-hour
+    # band and the day's split, so the two cannot disagree.
+    day_counts: Counter[str] = Counter()
+    for captured_at, status, top in Screenshot.objects.filter(
+        device=device, captured_at__gte=since, captured_at__lt=until
+    ).values_list("captured_at", "asset__classification_status", "asset__classification_top"):
+        kind = kind_of(status or "", top or "")
+        day_counts[kind.key] += 1
+        hours[_hour_of(captured_at, since)].guesses[kind.key] += 1
 
     return Sheet(
         device=device,
@@ -320,7 +431,7 @@ def sheet_for(device: Device, *, since: datetime, offset: int = 0, limit: int = 
             device=device, captured_at__gte=since, captured_at__lt=until
         ).count(),
         suppressed=window.exclude(suppressed="").count(),
-        totals=_totals_for(window, rules),
+        totals=_guess_totals(day_counts, moments=moments, interval_seconds=interval_seconds),
         total=window.count(),
         shown=len(page),
         offset=offset,
@@ -329,34 +440,43 @@ def sheet_for(device: Device, *, since: datetime, offset: int = 0, limit: int = 
     )
 
 
-def _totals_for(window: Any, rules: Any) -> list[dict[str, object]]:
-    """Screenshots per category across the whole window, largest first.
+def _guess_totals(
+    counts: Counter[str], *, moments: int, interval_seconds: int
+) -> list[dict[str, object]]:
+    """The window split across the classifier's categories, largest first.
 
-    Counted from a grouped query over (process, title) rather than the loaded
-    page, so the summary covers the whole window even though only a page of
-    thumbnails is shown. Still per-screenshot — a two-monitor moment counts as
-    the two pictures it is — so it agrees with the detail strip.
+    Counted in pictures, because that is what the classifier answers about: a
+    two-monitor moment is the two pictures it is, which is also how the detail
+    strip shows it.
+
+    The minutes beside each share are approximate and the page says so. They
+    are the share of pictures applied to the time the machine was actually
+    captured — moments seen multiplied by the capture interval — rather than
+    pictures multiplied by the interval, which on a two-monitor machine would
+    claim twice the day there was. Nothing here measures elapsed time: a screen
+    that changed between two captures was never photographed
+    (`plan.md` §2.10).
     """
-    counts: dict[str, dict[str, object]] = {}
-    combos = (
-        window.values("foreground_process", "foreground_title")
-        .annotate(shots=Count("screenshots"))
-        .filter(shots__gt=0)
-    )
-    for combo in combos:
-        category, _ = categorise_window(
-            combo["foreground_process"], combo["foreground_title"], rules
-        )
-        name = category.name if category else "Uncategorised"
-        colour = category.colour if category else "#5a6085"
-        row = counts.setdefault(name, {"name": name, "colour": colour, "frames": 0})
-        row["frames"] = int(row["frames"]) + int(combo["shots"])  # type: ignore[call-overload]
+    total = sum(counts.values())
+    if not total:
+        return []
 
-    total = sum(int(row["frames"]) for row in counts.values()) or 1  # type: ignore[call-overload]
-    ordered = sorted(counts.values(), key=lambda row: -int(row["frames"]))  # type: ignore[call-overload]
-    for row in ordered:
-        row["share"] = round(int(row["frames"]) * 100 / total, 1)  # type: ignore[call-overload]
-    return ordered
+    captured_minutes = moments * interval_seconds / 60
+    ordered = sorted(
+        [*GUESS_KINDS, UNKNOWN_CATEGORY, UNREADABLE, NOT_CLASSIFIED],
+        key=lambda kind: -counts[kind.key],
+    )
+    return [
+        {
+            "name": kind.word,
+            "colour": kind.colour,
+            "frames": counts[kind.key],
+            "share": round(counts[kind.key] * 100 / total, 1),
+            "minutes": round(captured_minutes * counts[kind.key] / total),
+        }
+        for kind in ordered
+        if counts[kind.key]
+    ]
 
 
 def _hour_of(moment: datetime, since: datetime) -> int:

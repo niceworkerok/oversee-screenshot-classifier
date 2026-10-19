@@ -66,6 +66,12 @@ ethical grounds and **must not** be added without a documented legal review
   OCR and every other inference from pixels stay excluded. The reason above still governs: a
   classification is shown with its scores so it can be inspected, and nothing is computed
   from it. See [`plan.md` §2.9](./plan.md#29-screenshot-classification-2026-10-17).*
+  *Amended 2026-10-19 at the owner's instruction: the classifier's guesses are now what the
+  review page shows and counts. The last clause above no longer holds — figures are computed
+  from them. The owner's reason is that the rules in `FR-T2` read the window title, and a
+  title says what a tab was called rather than what was being done, so the picture is the
+  better evidence of the two. OCR and every other inference from pixels stay excluded. See
+  [`plan.md` §2.10](./plan.md#210-the-classifier-becomes-the-measure-2026-10-19).*
 - ❌ Multi-tenant SaaS isolation (POC is single-organization).
 - ❌ macOS / Linux agents.
 - ❌ Timelapse / video encoding.
@@ -480,6 +486,13 @@ An administrator defines ordered rules mapping a process name or a window-title 
 category. The rules are the entire algorithm: there is no model, no weighting, and no training.
 Correcting a wrong answer means editing a rule.
 
+*Amended 2026-10-19 at the owner's instruction:* the review pages no longer read these rules.
+They still run — intervals are reported, rules still match, and the categories stay editable — but
+what a supervisor sees is the classifier's guess instead (`FR-K3`). The cost is that the one
+mechanism in the system that a person could inspect and correct by hand no longer reaches the
+screen, and the figures on screen can only be changed by re-scoring with a model. The rules are
+kept rather than deleted so this is reversible.
+
 **FR-T4 — The starting categories** · P0
 **Added 2026-10-11, revised the same day.** A new organization starts with seven categories
 plus an automatic eighth. The first revision named them after tools — one was "Googling or
@@ -561,18 +574,41 @@ are in the picture's hover text ("Automatic guess from the picture: …"). Each 
 multi-display moment shows its own result. The cost: a supervisor who never hovers sees a bare
 category and may read it as fact.
 
+*Amended 2026-10-19 at the owner's instruction:* the review page's headline answer for one
+picture is its top category alone — an image scored `code` 0.60 and `other` 0.30 reads simply as
+code. A chart or a total built from many pictures carries the labelled-guess wording once for the
+whole chart rather than per slice. The scores of a single picture stay reachable on that picture.
+The cost: a top category of 0.26 and one of 0.99 look identical at a glance, so a supervisor
+reading only the charts cannot tell a confident guess from a coin toss.
+
 - *Given* an image scored code 0.41, doc 0.38
 - *When* a supervisor views it
 - *Then* they see that it is a guess, and both scores, so they can see how close it was.
 
-**FR-K3 — Never a measurement of work** · P0
-A classification never feeds the FR-T categories, the daily summary, any total or ranking, or any
-automated action (§3 still excludes automated disciplinary action). It describes a picture; it
-does not measure a person.
+**FR-K3 — The guess is the measure, and no action follows from it** · P0
+**Rewritten 2026-10-19 at the owner's instruction.** It previously read: "A classification never
+feeds the FR-T categories, the daily summary, any total or ranking, or any automated action. It
+describes a picture; it does not measure a person." The owner decided the opposite for the first
+half. The review page's category for a picture, the split of a day across the six classifier
+categories, and the charts that show it are now all computed from classifications.
 
-- *Given* a day whose summary and totals have been computed
-- *When* every classification is deleted, or a different model re-scores every image
-- *Then* no figure in the summary, the totals or the categories changes.
+What still holds, unchanged and still P0: no automated action of any kind follows from a
+classification, and §3's exclusion of automated disciplinary action is untouched. A figure built
+from classifications is always presented as built from guesses (FR-K2), and a picture the
+classifier has not scored is counted as unclassified rather than as any category.
+
+Three consequences are accepted openly, because they are the reason the old rule existed. A
+figure on the dashboard is now only as good as the model: re-scoring a day with a different model
+may change what that day appears to have been spent on. A wrong guess can no longer be corrected
+by editing a rule, which is what `FR-T2` was for; it can only be re-scored. And minutes derived
+from classifications are approximate, because the classifier labels single pictures taken at an
+interval rather than measuring elapsed time.
+
+- *Given* a day of screenshots, some classified `code` and some not yet classified
+- *When* a supervisor reads the day's split
+- *Then* the classified pictures are counted into their top category, the unclassified ones are
+  shown as unclassified rather than hidden or defaulted
+- *And* nothing in the system acts on any of it.
 
 **FR-K4 — Results arrive through one protected endpoint** · P1
 The pipeline delivers each result to `POST /api/v1/classifier/results`, in the contract of
