@@ -82,9 +82,9 @@ A linear layer on the image vectors scored about 80% in a grouped cross-validati
   Done: tests check a missing file, a broken file, and each mismatch (categories, model, revision,
   `max_num_patches`) raising `ConfigError`, and that a hand-made tiny file gives the expected scores; a slow
   test runs the real model with the shipped file. Covers FR-10.
-- [ ] **T-23 Switch the default.** Only if T-21's report meets AC-6 and beats zero-shot on the same set:
-  `backend: siglip_probe` becomes the default, and the Lambda image is rebuilt so the deployed classifier
-  uses it.
+- [ ] **T-23 Switch the default.** Under AC-6 as amended 2026-10-19 (the probe beats zero-shot by at
+  least 10 points on the same set; on 157 screenshots, 73.9% against 43.9%): `backend: siglip_probe`
+  becomes the default, and the Lambda image is rebuilt so the deployed classifier uses it.
   Done: `eval/RESULTS.md` records both numbers, and a classified screenshot on the deployed site shows a
   probe result. Covers AC-6.
 

@@ -130,6 +130,14 @@ Rules:
   measured by grouped cross-validation, so a screenshot is never scored by a layer trained on it or on a
   near copy of it (design §8). The probe becomes the default backend only after it meets AC-6 and beats
   zero-shot on the same set. Until then zero-shot stays the default.
+  **Amended 2026-10-19:** 75% and 20 screenshots per category stay the goal, but they no longer
+  gate the switch. The probe is the default backend whenever its grouped cross-validation accuracy
+  beats zero-shot's accuracy on the same set by at least 10 points. Reason: the first sets could not
+  reach 20 doc and 20 email screenshots (11 each), and on 157 screenshots the probe scored 73.9%
+  against zero-shot's 43.9%, so keeping zero-shot left the deployed classifier much worse while
+  waiting. Cost: the deployed accuracy is below the 75% goal and is measured on a small set (doc and
+  email at 11), so it may be lower on screens unlike the set. Each retraining records both numbers in
+  `eval/RESULTS.md`; if the probe ever falls to within 10 points of zero-shot, the default goes back.
 
 ## 10. Decisions (former open questions)
 

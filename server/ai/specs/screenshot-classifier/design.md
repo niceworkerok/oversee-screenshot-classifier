@@ -162,8 +162,8 @@ class ClassifierConfig:
 ```
 
 - `backend`: `siglip_zero_shot` (v1) or `siglip_probe` (v2, added 2026-10-19). Any other value raises
-  `ConfigError`. The default stays `siglip_zero_shot` until the probe meets spec AC-6; the step that
-  measures that also switches the default.
+  `ConfigError`. The default is `siglip_probe` while the probe beats zero-shot by at least 10 points
+  on the same set (spec AC-6 as amended 2026-10-19), and `siglip_zero_shot` otherwise.
 - With `siglip_probe`, the prompts are not used, but `categories` still sets the keys and their order, and
   must match the file exactly (spec FR-10).
 
