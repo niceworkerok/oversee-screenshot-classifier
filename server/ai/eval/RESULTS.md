@@ -100,3 +100,50 @@ What the wrong guesses show, from looking at some of them:
   describes a file manager.
 - The 57 wrong guesses come mostly from these two groups (web 29 wrong, other 18 wrong), so the
   prompts for `web` and `other` are the first thing for T-14 to change.
+
+## Prompt tuning stops at about 52%, and the probe (T-21)
+
+Measured on 2026-10-19 on the set as it was re-sorted that day: 144 screenshots (code 30, doc 8,
+chat 29, email 7, web 46, other 24), PNGs from `eval/collect.py` and WebPs downloaded from the demo
+server. ChatGPT screens had moved from `doc` to `chat`, as spec §4 defines them. Same model,
+revision and `max_num_patches` 576 as above.
+
+Zero-shot with the default prompts scored **43.1%** on this set (`python eval/evaluate.py`). The
+best of several prompt sets tried in scratch scored 52.1%: prompts for ChatGPT, File Explorer and
+ordinary web pages fixed most of `other` and some of `chat`, but `web` stayed at 1 of 46. The
+reason is on the text side. Averaged over the web screenshots, "a screenshot of a chat app like
+Slack" is closer (cosine 0.129) than "a screenshot of a website" (0.120), and every gap between
+categories is about 0.01. No default prompt was changed.
+
+The probe, with `python eval/train_probe.py`:
+
+- Near copies: at cosine ≥ 0.95 the 144 screenshots fall into **69 groups**. At 0.90 there are 42
+  and at 0.98 there are 79. 0.95 stays the default (design §8). The groups were not checked by eye,
+  so whether 0.95 splits one screen's frames, or joins different pages, is not known yet.
+- 5-fold grouped cross-validation accuracy by `C`: 0.1: 64.6%, 0.3: 64.6%, 1: 62.5%, 3: 76.4%,
+  10: 81.2%, 30: 79.9%, 100: 82.6%. `C` = 100 was chosen.
+- **Top-1 accuracy: 82.6%** (119 of 144), which meets the AC-6 target of 75%. Mean score of the
+  true category: 0.642. Log-loss: 0.704.
+
+| category | images | precision | recall | F1 |
+|---|---:|---:|---:|---:|
+| code | 30 | 0.88 | 0.93 | 0.90 |
+| doc | 8 | 0.50 | 0.25 | 0.33 |
+| chat | 29 | 0.75 | 0.93 | 0.83 |
+| email | 7 | 1.00 | 0.86 | 0.92 |
+| web | 46 | 0.84 | 0.83 | 0.84 |
+| other | 24 | 0.86 | 0.75 | 0.80 |
+
+How far to trust it:
+
+- Read it as "about 80%", not 82.6%. With only 69 groups, the result moves between 76% and 83%
+  across `C` from 3 to 100. `C` was also chosen on the same cross-validation that reports it,
+  which flatters the number a little.
+- `doc` (8 screenshots) and `email` (7) are below the 20 per category that AC-6 asks for, so AC-6
+  is not formally met yet. `doc` is the weak category: 2 of 8.
+- Every screenshot comes from two machines in one afternoon. New apps and sites will score lower
+  until the set covers more of them.
+- A few labels look wrong on a second look, for example a freelancer job page in `doc` (the probe
+  said `web`). One file is in the set twice (`web/... - Copy.webp`).
+- `screen_classifier/probe.npz` (21 KB) is the layer trained on all 144. It is not used yet: that
+  needs the backend (T-22) and the default switch (T-23).

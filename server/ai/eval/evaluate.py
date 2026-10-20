@@ -92,7 +92,9 @@ def evaluate(samples: Sequence[Sample], classify: ClassifyFn, categories: list[s
     return report
 
 
-def markdown(report: Report, data_root: Path) -> str:
+def markdown(report: Report, data_root: Path, target: str = "AC-1") -> str:
+    """The report as Markdown. target names the acceptance criterion the
+    accuracy is judged against: AC-1 for zero-shot, AC-6 for the probe."""
     cats = report.categories
     if not report.labels:
         return "No image could be classified.\n" + _skipped_section(report)
@@ -109,7 +111,7 @@ def markdown(report: Report, data_root: Path) -> str:
         f"Images: {len(labels)} classified, {len(report.skipped)} skipped.",
         "",
         f"**Top-1 accuracy: {accuracy:.1%}** ({int((labels == predictions).sum())} of "
-        f"{len(labels)}). This {verdict} the AC-1 target of {TARGET_ACCURACY:.0%}.",
+        f"{len(labels)}). This {verdict} the {target} target of {TARGET_ACCURACY:.0%}.",
         "",
         f"Mean score of the true category: {true_scores.mean():.3f}",
         f"Log-loss: {log_loss(true_scores):.3f} (lower is better)",

@@ -80,19 +80,30 @@ class SiglipZeroShotBackend:
         if not images:
             return np.zeros((0, len(self.config.categories)), dtype=np.float32)
 
-        inputs = self._processor(
-            images=images, max_num_patches=self.config.max_num_patches, return_tensors="pt"
-        )
         with torch.inference_mode():
-            image_features = _features(self._model.get_image_features(**inputs))
             probs = probabilities(
-                image_features,
+                self.image_vectors(images),
                 self._category_vectors,
                 self._logit_scale,
                 self.config.temperature,
             )
         result: Probabilities = probs.numpy()
         return result
+
+    def image_vectors(self, images: list[Image.Image]) -> torch.Tensor:
+        """One unit-length vector per image, [N, D].
+
+        The trained probe learns from these (eval/train_probe.py), so it sees
+        exactly what this backend scores.
+        """
+        if self._model is None:
+            raise RuntimeError("image_vectors was called before load")
+        inputs = self._processor(
+            images=images, max_num_patches=self.config.max_num_patches, return_tensors="pt"
+        )
+        with torch.inference_mode():
+            features = _features(self._model.get_image_features(**inputs))
+        return torch.nn.functional.normalize(features, dim=-1)
 
 
 def _features(output: Any) -> torch.Tensor:

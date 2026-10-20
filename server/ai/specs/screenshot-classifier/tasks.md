@@ -72,7 +72,7 @@ A linear layer on the image vectors scored about 80% in a grouped cross-validati
 
 - [x] **T-20 Spec the probe.** spec FR-10, AC-6 and §10 question 5; design §1.2, §2.2, §4.1, §4.7, §8 and §9.
   Done: the spec and design describe the backend, its file, training, and how it is measured.
-- [ ] **T-21 Training script.** `eval/train_probe.py` per design §2.2 and §8: encodes the labeled set once,
+- [x] **T-21 Training script.** `eval/train_probe.py` per design §2.2 and §8: encodes the labeled set once,
   groups near copies by cosine similarity, picks `C` by 5-fold grouped cross-validation, prints the same
   report as `evaluate.py`, and writes `screen_classifier/probe.npz` trained on the whole set.
   Done: it runs on `eval/data`; the cross-validation report and the grouping threshold are in
