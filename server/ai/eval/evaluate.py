@@ -194,7 +194,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     report = evaluate(samples, lambda p: dict(classifier.classify(p)), categories)
     print(f"Config: {path or 'built-in defaults'}; model {config.model_id} @ {config.revision}")
     print(f"Data: {args.data}\n")
-    print(markdown(report, args.data))
+    if config.backend == "siglip_probe":
+        # design §8: on the set it was trained on, the probe looks far better than it is.
+        print(
+            "**Warning:** backend siglip_probe. If the probe was trained on this folder, this "
+            "score is not a fair measure; eval/train_probe.py reports the fair one (spec AC-6). "
+            "For zero-shot, pass a --config with `backend: siglip_zero_shot`.\n"
+        )
+    print(
+        markdown(report, args.data, target="AC-6" if config.backend == "siglip_probe" else "AC-1")
+    )
     return 0
 
 

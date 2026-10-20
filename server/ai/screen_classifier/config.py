@@ -47,7 +47,9 @@ def _default_categories() -> dict[str, list[str]]:
 @dataclass(frozen=True)
 class ClassifierConfig:
     model_id: str = DEFAULT_MODEL_ID
-    backend: str = "siglip_zero_shot"
+    # The trained probe, while it beats zero-shot by at least 10 points on the
+    # eval set (spec AC-6 as amended 2026-10-19; eval/RESULTS.md).
+    backend: str = "siglip_probe"
     # Category key -> prompts. The key order is the order of the output scores.
     categories: dict[str, list[str]] = field(default_factory=_default_categories)
     # NaFlex resolution budget: 256 is fast, 1024 is sharper.

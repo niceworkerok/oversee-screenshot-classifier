@@ -181,3 +181,39 @@ The probe (`python eval/train_probe.py`):
   just under 75%, so AC-6 is not met and T-23 waits under the spec as written.
 - `doc` and `other` are the weak categories: `other` is often taken for `doc` or `email`.
 - `screen_classifier/probe.npz` is replaced by the layer trained on all 157.
+
+## Blank screens added; the probe becomes the default (T-23)
+
+Measured on 2026-10-19, same model and settings. Switching the default showed a gap: the probe,
+trained on no blank screen, called the plain blue screen drawn by the tests `code`, where zero-shot
+says `other`. Three blank-looking screenshots (a black and a green Paint canvas, an empty Notepad
+window) and two ordinary ones were added to `other`: code 31, doc 11, chat 31, email 11, web 47,
+other 29, 160 in all.
+
+- Zero-shot (`python eval/evaluate.py --config` a file with `backend: siglip_zero_shot`):
+  **44.4%** (71 of 160), `web` 0 of 47.
+- Probe (`python eval/train_probe.py`): 85 groups of near copies at 0.95 (0.90: 52, 0.98: 95).
+  Grouped cross-validation by `C`: 0.1: 70.0%, 0.3: 70.0%, 1: 71.9%, 3: 73.1%, 10: 77.5%,
+  30: 78.1%, 100: 80.6%. `C` = 100. **Top-1 accuracy: 80.6%** (129 of 160). Mean score of the true
+  category: 0.668. Log-loss: 0.631.
+
+| category | images | precision | recall | F1 |
+|---|---:|---:|---:|---:|
+| code | 31 | 0.91 | 0.94 | 0.92 |
+| doc | 11 | 0.40 | 0.36 | 0.38 |
+| chat | 31 | 0.78 | 0.90 | 0.84 |
+| email | 11 | 0.69 | 0.82 | 0.75 |
+| web | 47 | 0.91 | 0.85 | 0.88 |
+| other | 29 | 0.76 | 0.66 | 0.70 |
+
+- The probe beats zero-shot by 36 points, past the 10 that AC-6 (amended 2026-10-19) asks, so
+  `siglip_probe` is now the default backend. `doc` (11) and `email` (11) remain below the
+  20-per-category goal, and `doc` is the weak category.
+- With the new file, the drawn blue screen is `other`. The drawn code editor in the tests (code
+  text on a dark background, no window or app around it) is read as `chat` (0.47 against 0.32 for
+  `code`). Real code screenshots score 29 of 31 in cross-validation, so this is a limit on drawn
+  screens rather than on real editors, but it shows the probe knows only screens like those it
+  was trained on. The slow test of `evaluate.py` now checks that it runs, not that both drawn
+  screens are right.
+- With the probe as default, `python eval/evaluate.py` with no config scores the probe on its own
+  training set (98.1% here), which is not a fair measure. It now prints a warning saying so.

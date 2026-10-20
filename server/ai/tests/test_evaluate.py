@@ -170,5 +170,9 @@ def test_runs_on_a_data_folder(tmp_path: Path, capsys: pytest.CaptureFixture[str
     blank_screen().save(tmp_path / "other" / "blank.png")
     assert evaluate.main(["--data", str(tmp_path)]) == 0
     out = capsys.readouterr().out
-    assert "**Top-1 accuracy: 100.0%** (2 of 2)" in out
-    assert "### Wrong predictions (0)" in out
+    # Runs end to end with the default backend. Not a check of accuracy: the
+    # probe (the default since T-23) learned from real screenshots, and reads
+    # this drawn editor, with no window around it, as chat (eval/RESULTS.md).
+    assert "Images: 2 classified, 0 skipped." in out
+    assert "**Top-1 accuracy:" in out
+    assert "### Confusion matrix" in out

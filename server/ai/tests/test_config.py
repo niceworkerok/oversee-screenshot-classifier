@@ -30,7 +30,7 @@ def test_default_config_has_the_six_spec_categories_in_order() -> None:
 
 def test_default_config_values_match_the_design() -> None:
     assert DEFAULT_CONFIG.model_id == "google/siglip2-base-patch16-naflex"
-    assert DEFAULT_CONFIG.backend == "siglip_zero_shot"
+    assert DEFAULT_CONFIG.backend == "siglip_probe"
     assert DEFAULT_CONFIG.max_num_patches == 576
     assert DEFAULT_CONFIG.temperature == 1.0
     assert DEFAULT_CONFIG.torch_threads is None
