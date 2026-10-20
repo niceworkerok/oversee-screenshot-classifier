@@ -148,29 +148,36 @@ How far to trust it:
 - `screen_classifier/probe.npz` (21 KB) is the layer trained on all 144. It is not used yet: that
   needs the backend (T-22) and the default switch (T-23).
 
-## Probe retrained on 154 screenshots
+## Probe retrained on 157 screenshots
 
-Measured on 2026-10-19 with `python eval/train_probe.py`, same model and settings. The set gained
-doc and email screenshots, the freelancer page moved from `doc` to `web`, and the duplicate WebP
-was removed: code 31, doc 11, chat 31, email 8, web 47, other 26.
+Measured on 2026-10-19, same model and settings. The set gained doc and email screenshots, the
+freelancer page moved from `doc` to `web`, and the duplicate WebP was removed: code 31, doc 11,
+chat 31, email 11, web 47, other 26. This is as many as could be collected for now.
 
-- Near copies at cosine ≥ 0.95: **79 groups** (0.90: 48, 0.98: 89).
-- Grouped cross-validation accuracy by `C`: 0.1: 71.4%, 0.3: 69.5%, 1: 66.9%, 3: 65.6%,
-  10: 70.8%, 30: 77.3%, 100: 79.9%. `C` = 100 was chosen.
-- **Top-1 accuracy: 79.9%** (123 of 154). Mean score of the true category: 0.643. Log-loss: 0.688.
+Zero-shot with the default prompts (`python eval/evaluate.py`) on this set: **43.9%** (69 of 157),
+with `web` at 0 of 47.
+
+The probe (`python eval/train_probe.py`):
+
+- Near copies at cosine ≥ 0.95: **82 groups** (0.90: 51, 0.98: 92).
+- Grouped cross-validation accuracy by `C`: 0.1: 68.8%, 0.3: 68.8%, 1: 68.2%, 3: 68.8%,
+  10: 70.7%, 30: 73.2%, 100: 73.9%. `C` = 100 was chosen.
+- **Top-1 accuracy: 73.9%** (116 of 157), just under the AC-6 target of 75%. Mean score of the
+  true category: 0.623. Log-loss: 0.715.
 
 | category | images | precision | recall | F1 |
 |---|---:|---:|---:|---:|
-| code | 31 | 0.97 | 0.94 | 0.95 |
-| doc | 11 | 0.38 | 0.55 | 0.44 |
-| chat | 31 | 0.80 | 0.90 | 0.85 |
-| email | 8 | 0.50 | 0.50 | 0.50 |
-| web | 47 | 0.85 | 0.87 | 0.86 |
-| other | 26 | 0.88 | 0.58 | 0.70 |
+| code | 31 | 0.93 | 0.90 | 0.92 |
+| doc | 11 | 0.20 | 0.45 | 0.28 |
+| chat | 31 | 0.74 | 0.84 | 0.79 |
+| email | 11 | 1.00 | 0.73 | 0.84 |
+| web | 47 | 0.87 | 0.83 | 0.85 |
+| other | 26 | 0.71 | 0.38 | 0.50 |
 
-- The total is about the same as before (82.6% on 144). `doc` went from 2 of 8 to 6 of 11, but
-  `email` fell from 6 of 7 to 4 of 8, and `other` from 18 of 24 to 15 of 26. With this few
-  screenshots, one or two pictures move a category by 10 to 25 points.
-- `doc` (11) and `email` (8) are still below the 20 per category that AC-6 asks for, so AC-6 is
-  still not formally met, and T-23 waits.
-- `screen_classifier/probe.npz` is replaced by the layer trained on all 154.
+- Across the three sets measured today the probe scored 82.6%, 79.9% (154 screenshots, with
+  email at 8) and 73.9%. With this few screenshots, a handful of new ones moves the total by
+  several points and one category by 10 to 25. Read it as "about 75 to 80%".
+- `doc` (11) and `email` (11) are below the 20 per category that AC-6 asks for, and the total is
+  just under 75%, so AC-6 is not met and T-23 waits under the spec as written.
+- `doc` and `other` are the weak categories: `other` is often taken for `doc` or `email`.
+- `screen_classifier/probe.npz` is replaced by the layer trained on all 157.
