@@ -41,7 +41,9 @@ This means: the screen is mainly a technical doc, with some code on it.
 - NSFW detection.
 - Game detection.
 - Reading or storing the text on the screen (no OCR in v1).
-- Training a model.
+- Training or fine-tuning the model itself. Its weights are never changed. Changed 2026-10-19: a small
+  linear layer on top of the model's image vectors may be trained (FR-10), because zero-shot scored 43%
+  on the first eval set and prompt tuning reached only 52% (`eval/RESULTS.md`).
 - Any web server, queue, or database. The Django app owns those.
 
 ## 4. Categories (v1 default)
@@ -99,6 +101,13 @@ Rules:
 - **FR-7** Safe to call from many threads in one process (for example, a worker process that uses threads).
 - **FR-8** A CLI for quick manual tests: `python -m screen_classifier path/to/shot.png` prints the JSON.
 - **FR-9** The scoring backend sits behind one interface, so it can be swapped later without changing the public API.
+- **FR-10** (added 2026-10-19) **Trained probe.** A second backend scores screenshots with a small linear
+  layer, trained on the labeled screenshots, on top of the same model's image vectors (design §2.2). The
+  layer is one file of a few kilobytes. It holds numbers only, never a screenshot, so it may be kept in git
+  and shipped in the package. The file names the categories, model, revision and `max_num_patches` it was
+  trained with, and loading it with a config that differs in any of them raises `ConfigError`. Adding or
+  removing a category still needs no code change, but it needs a new file trained with that list. The output
+  (section 6) and the public API do not change.
 
 ## 8. Non-functional requirements
 
@@ -117,6 +126,10 @@ Rules:
 - **AC-3** NFR-1 latency is met in a benchmark script on the target server.
 - **AC-4** The module runs with `HF_HUB_OFFLINE=1` after a warm cache.
 - **AC-5** The co-worker can integrate it in Django with only the steps in the README (no changes inside the module).
+- **AC-6** (added 2026-10-19) The trained probe reaches **top-1 accuracy ≥ 75%** on the labeled eval set,
+  measured by grouped cross-validation, so a screenshot is never scored by a layer trained on it or on a
+  near copy of it (design §8). The probe becomes the default backend only after it meets AC-6 and beats
+  zero-shot on the same set. Until then zero-shot stays the default.
 
 ## 10. Decisions (former open questions)
 
@@ -142,3 +155,9 @@ Rules:
 4. Do we need per-monitor or cropped-region scoring, or only the full screenshot?
    **Decided:** per monitor. The desktop agent already sends one screenshot per monitor, so each
    screenshot is classified on its own. The module needs no cropping or splitting.
+5. (added 2026-10-19) The labeled set now does two jobs: it trains the probe (FR-10) and it measures it
+   (AC-6). Does that change where the screenshots may come from?
+   **Decided:** the sources in question 2 still apply, plus screenshots downloaded from a running Oversee
+   server. Those are real screens, so they are used only with the consent of the people
+   whose screens they are, as question 2 already requires. They stay out of git like the rest of the set;
+   only the trained file, which holds no screenshot, is committed.

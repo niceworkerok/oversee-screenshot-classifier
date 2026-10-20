@@ -16,6 +16,11 @@ Related: [spec.md](spec.md) · [tasks.md](tasks.md)
 ### 1.2 Decision
 
 - **v1 = Option A** (SigLIP 2 NaFlex, zero-shot). No training, fast on CPU, and the scores are real probabilities.
+- **v2 = the same model with a trained probe** (added 2026-10-19, spec FR-10). On the first real eval set
+  zero-shot scored 43% and the best prompts 52%. The text side is the weak part: to this model a browser
+  page is about as close to "a chat app" as to "a website" (cosine gaps near 0.01). The image vectors do
+  separate the categories, though: a linear layer trained on them scored about 80% in grouped
+  cross-validation (`eval/RESULTS.md`). So v2 keeps the image encoder and replaces the prompts with that layer.
 
 Why **NaFlex**: normal vision models resize every image to a small square (for example 224x224). A 1920x1080 screenshot then becomes blurry and squashed, and the text is gone. NaFlex keeps the aspect ratio and uses a flexible number of patches (`max_num_patches`), so more of the screen layout and text survives. The SigLIP 2 paper reports that NaFlex helps most on document- and OCR-like images, which is what we have.
 
@@ -85,6 +90,28 @@ categories:
 
 Prompt wording matters a lot in zero-shot. We tune prompts using the eval set (task T-12).
 
+### 2.2 How the trained probe scores (v2)
+
+The image side is the same as steps 2 and 4 above. Only the category side changes: instead of one vector
+per category built from prompts, a trained weight matrix `W` with shape `[C, D]` and a bias `b` with shape
+`[C]` are read from a file.
+
+```
+image ──► image encoder ──► img_vec (unit length) ──► W @ img_vec + b ──► logits[C] ──► softmax(logits / T) ──► scores
+```
+
+- **Training.** `eval/train_probe.py` encodes every labeled screenshot once and fits a multinomial
+  logistic regression (scikit-learn, `class_weight="balanced"` so a small category is not ignored) on the
+  unit image vectors. The strength `C` is picked by grouped cross-validation (section 8). The final layer is
+  then trained on all labeled screenshots.
+- **The file.** `screen_classifier/probe.npz`, a NumPy archive read with `allow_pickle=False`:
+  `weights` `[C, D]` float32, `bias` `[C]` float32, `categories` (the keys in order), `model_id`,
+  `revision`, `max_num_patches`, and `trained_on` (the image count per category and the date, for
+  `RESULTS.md`). For six categories and `D = 768` it is about 20 KB.
+- **Why it may be in git.** It holds 6 × 769 numbers, fitted to separate categories. No screenshot, and
+  no image vector of one, is stored in it (spec FR-10, NFR-6).
+- scikit-learn is used only to train. The runtime needs only NumPy and torch, as before.
+
 ## 3. Package layout
 
 ```
@@ -93,6 +120,7 @@ screen_classifier/
   __main__.py            # CLI: python -m screen_classifier img.png [--config cfg.yaml]
   config.py              # ClassifierConfig dataclass + load_config(path) + DEFAULT_CONFIG
   default_config.yaml    # default categories + prompts (section 2.1)
+  probe.npz              # v2 trained layer (section 2.2); in git, holds no screenshot
   errors.py              # ScreenClassifierError, InvalidImageError, ConfigError
   image_io.py            # load_image(src) -> PIL.Image (RGB)
   classifier.py          # ScreenClassifier: owns backend, lock, result formatting
@@ -100,6 +128,7 @@ screen_classifier/
     __init__.py
     base.py              # Backend protocol
     siglip_zero_shot.py  # v1
+    siglip_probe.py      # v2 (section 4.7)
 tests/
   test_image_io.py
   test_config.py
@@ -109,6 +138,8 @@ eval/
   data/<category>/*.png  # labeled screenshots (NOT in git)
   evaluate.py            # accuracy, confusion matrix, per-class report
   benchmark.py           # latency p50/p95, memory
+  train_probe.py         # v2: grouped cross-validation, then writes probe.npz (section 2.2)
+  collect.py             # gathers screenshots into eval/inbox/ for sorting (task T-02)
 pyproject.toml
 README.md                # install + Django integration guide
 ```
@@ -127,7 +158,14 @@ class ClassifierConfig:
     temperature: float = 1.0
     torch_threads: int | None = None          # None = torch default
     revision: str | None = None               # HF commit; None = PINNED_REVISION for the default model
+    probe_path: str | None = None             # v2 only; None = the probe.npz shipped in the package
 ```
+
+- `backend`: `siglip_zero_shot` (v1) or `siglip_probe` (v2, added 2026-10-19). Any other value raises
+  `ConfigError`. The default stays `siglip_zero_shot` until the probe meets spec AC-6; the step that
+  measures that also switches the default.
+- With `siglip_probe`, the prompts are not used, but `categories` still sets the keys and their order, and
+  must match the file exactly (spec FR-10).
 
 - `revision`: when it is `None` and `model_id` is the default model, it becomes `PINNED_REVISION`, the commit tested in `eval/RESULTS.md` (NFR-7, task T-17). Another model is not pinned, because it does not have that commit. `revision: main` follows the latest version of the default model on purpose.
 - `load_config(path)` reads YAML/JSON. It checks that there are ≥ 2 categories, that `other` exists, that each category has ≥ 1 prompt, and that `temperature > 0`. Otherwise it raises `ConfigError`.
@@ -188,6 +226,18 @@ result = classify("shot.png")        # uses a process-wide default ScreenClassif
 
 - The default instance reads the config path from the env var `SCREEN_CLASSIFIER_CONFIG` if it is set, or else uses the built-in defaults.
 - Advanced users create their own `ScreenClassifier(config)`.
+
+### 4.7 `SiglipProbeBackend` (v2, added 2026-10-19)
+
+- `load()`:
+  - Reads the probe file first, so a missing or mismatched file fails before the slow model load. It
+    raises `ConfigError` if the file is missing or broken, or if its `categories`, `model_id`, `revision` or
+    `max_num_patches` differ from the config.
+  - Loads the model and processor as in section 4.4, then frees the text encoder at once, because v2 never
+    encodes text. Memory while running is the same as v1, about 1.04 GB.
+- `predict_proba(images)`: the same image path as section 4.4, then `softmax((img @ W.T + b) / T)`.
+- The image-vector code is shared with `SiglipZeroShotBackend`, so training and scoring see exactly the
+  same vectors.
 
 ## 5. Django integration (for the co-worker)
 
@@ -386,12 +436,21 @@ The module never catches and hides errors silently. The caller decides whether t
 - **Eval set:** `eval/data/<category>/*.png`, with about 25 (at least 20) screenshots per category, taken by the team on work machines with test accounts and labeled by folder (spec §10, question 2). Keep it out of git.
 - `eval/evaluate.py` reports top-1 accuracy, per-class precision/recall, a confusion matrix, and the mean score of the true class.
 - **Tuning loop for v1:** change prompts, then re-run evaluate, then look at the confusion matrix. Tune `temperature` by minimizing log-loss on the eval set (a simple grid search over 0.25–4).
+- **Measuring v2 (added 2026-10-19).** The probe learns from the same labeled set, so `evaluate.py` on
+  that set would score it on its own training data and look far better than it is. `train_probe.py`
+  measures it with 5-fold grouped cross-validation instead: each fold is scored by a layer trained on the
+  other four. Screenshots taken seconds apart are near copies, so they are put in one group and never
+  split across folds. Groups are found from the image vectors, not the file names: two screenshots whose
+  vectors have a cosine similarity of 0.95 or more belong to the same group (the 0.95 is checked against
+  the set and noted in `RESULTS.md`). The script prints the same report as `evaluate.py`, and that number
+  is what spec AC-6 is judged on.
 
 ## 9. Risks
 
 | Risk | Mitigation |
 |---|---|
-| Zero-shot mixes up `doc` / `web` | Prompt tuning |
+| Zero-shot mixes up `doc` / `web` | Prompt tuning; when that is not enough, the trained probe (section 2.2) |
+| The probe learns the few sites and apps in the labeled set, not the categories | Grouped cross-validation (section 8); a set that mixes many apps and sites (spec §10, question 2); retrain as the set grows |
 | Category list changes later | Config-driven; only the config file changes |
 | RAM use with many workers | Text encoder freed after load (~1.1 GB per worker, ~2.2 GB peak while loading); one worker process per machine; more threads per process |
 | HF model updated upstream changes results | Pin `revision` to a commit hash (NFR-7) |

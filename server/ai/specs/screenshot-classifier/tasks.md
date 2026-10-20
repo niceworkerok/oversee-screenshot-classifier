@@ -9,8 +9,7 @@ Do them in order inside each phase. Tasks marked (P) can run in parallel with th
 
 - [x] **T-01 Confirm categories.** Review spec §4 and answer the open questions in spec §10.
   Done: the category list and the worker-vs-request choice are written into spec.md (spec §10).
-- [ ] **T-02 Collect eval screenshots.** (P) Take about 25 screenshots per category (at least 20) on team work machines, using test email and chat accounts, as decided in spec §10 question 2. Save each one in `eval/data/<category>/`; a second person checks the folders. Keep the set out of git. `eval/collect.py` (added 2026-10-19) saves each display every 30 s into `eval/inbox/` while you work, for sorting into those folders by hand.
-  Done: folder is filled; a count per category is noted in `eval/README.md`. Covers AC-1.
+- [ ] **T-02 Collect eval screenshots.** (P) Take about 25 screenshots per category (at least 20) on team work machines, using test email and chat accounts, as decided in spec §10 question 2. Save each one in `eval/data/<category>/`; a second person checks the folders. Keep the set out of git. `eval/collect.py` (added 2026-10-19) saves each display every 30 s into `eval/inbox/` while you work, for sorting into those folders by hand.  Done: folder is filled; a count per category is noted in `eval/README.md`. Covers AC-1.
 
 ## Phase 1 — Project skeleton
 
@@ -65,6 +64,29 @@ Do them in order inside each phase. Tasks marked (P) can run in parallel with th
   Done: the hash is in the config and noted in `eval/RESULTS.md`. Covers NFR-7.
 - [ ] **T-18 Release v0.1.0.** Tag it and build the wheel (or share it as a git dependency).
   Done: the co-worker installs it with one `pip install` command.
+
+## Phase 5 — v2 trained probe
+
+Added 2026-10-19: zero-shot scored 43% on the first real eval set and the best prompts 52%, below AC-1.
+A linear layer on the image vectors scored about 80% in a grouped cross-validation run in scratch.
+
+- [x] **T-20 Spec the probe.** spec FR-10, AC-6 and §10 question 5; design §1.2, §2.2, §4.1, §4.7, §8 and §9.
+  Done: the spec and design describe the backend, its file, training, and how it is measured.
+- [ ] **T-21 Training script.** `eval/train_probe.py` per design §2.2 and §8: encodes the labeled set once,
+  groups near copies by cosine similarity, picks `C` by 5-fold grouped cross-validation, prints the same
+  report as `evaluate.py`, and writes `screen_classifier/probe.npz` trained on the whole set.
+  Done: it runs on `eval/data`; the cross-validation report and the grouping threshold are in
+  `eval/RESULTS.md`. Covers AC-6 (measured, not yet met or switched).
+- [ ] **T-22 Probe backend.** `backends/siglip_probe.py` per design §4.7; `backend` and `probe_path` in the
+  config; the image-vector code shared with the v1 backend.
+  Done: tests check a missing file, a broken file, and each mismatch (categories, model, revision,
+  `max_num_patches`) raising `ConfigError`, and that a hand-made tiny file gives the expected scores; a slow
+  test runs the real model with the shipped file. Covers FR-10.
+- [ ] **T-23 Switch the default.** Only if T-21's report meets AC-6 and beats zero-shot on the same set:
+  `backend: siglip_probe` becomes the default, and the Lambda image is rebuilt so the deployed classifier
+  uses it.
+  Done: `eval/RESULTS.md` records both numbers, and a classified screenshot on the deployed site shows a
+  probe result. Covers AC-6.
 
 ## Later / only if needed
 
