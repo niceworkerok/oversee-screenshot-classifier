@@ -32,31 +32,7 @@ class SiglipZeroShotBackend:
         self._logit_scale = 0.0
 
     def load(self) -> None:
-        # Imported here, so importing this package stays fast for code that
-        # never loads the model (for example the tests that use FakeBackend).
-        from transformers import AutoModel, AutoProcessor
-
-        if self.config.torch_threads is not None:
-            # Process-wide: torch has one thread pool per process.
-            torch.set_num_threads(self.config.torch_threads)
-
-        revision = self.config.revision
-        try:
-            model = AutoModel.from_pretrained(self.model_id, revision=revision)
-            # transformers ships this method without type hints.
-            self._processor = AutoProcessor.from_pretrained(  # type: ignore[no-untyped-call]
-                self.model_id, revision=revision
-            )
-        except OSError as e:
-            # transformers' own message names neither the model nor our
-            # download command (design §7).
-            raise ScreenClassifierError(
-                f"cannot load model {self.model_id!r}: {e}\n"
-                "If this machine has no internet (HF_HUB_OFFLINE=1), first run "
-                "`python -m screen_classifier --download` with internet access, "
-                "using the same HF_HOME, so the model is in the cache."
-            ) from e
-        self._model = model.float().eval()
+        self._model, self._processor = load_model(self.config)
 
         prompts = [p for ps in self.config.categories.values() for p in ps]
         counts = [len(ps) for ps in self.config.categories.values()]
@@ -98,12 +74,48 @@ class SiglipZeroShotBackend:
         """
         if self._model is None:
             raise RuntimeError("image_vectors was called before load")
-        inputs = self._processor(
-            images=images, max_num_patches=self.config.max_num_patches, return_tensors="pt"
+        return encode_images(self._model, self._processor, images, self.config.max_num_patches)
+
+
+def load_model(config: ClassifierConfig) -> tuple[Any, Any]:
+    """The model (float32, eval mode) and its processor, from the HF cache or the hub.
+
+    Shared by both backends (design §4.4 and §4.7).
+    """
+    # Imported here, so importing this package stays fast for code that
+    # never loads the model (for example the tests that use FakeBackend).
+    from transformers import AutoModel, AutoProcessor
+
+    if config.torch_threads is not None:
+        # Process-wide: torch has one thread pool per process.
+        torch.set_num_threads(config.torch_threads)
+
+    try:
+        model = AutoModel.from_pretrained(config.model_id, revision=config.revision)
+        # transformers ships this method without type hints.
+        processor = AutoProcessor.from_pretrained(  # type: ignore[no-untyped-call]
+            config.model_id, revision=config.revision
         )
-        with torch.inference_mode():
-            features = _features(self._model.get_image_features(**inputs))
-        return torch.nn.functional.normalize(features, dim=-1)
+    except OSError as e:
+        # transformers' own message names neither the model nor our
+        # download command (design §7).
+        raise ScreenClassifierError(
+            f"cannot load model {config.model_id!r}: {e}\n"
+            "If this machine has no internet (HF_HUB_OFFLINE=1), first run "
+            "`python -m screen_classifier --download` with internet access, "
+            "using the same HF_HOME, so the model is in the cache."
+        ) from e
+    return model.float().eval(), processor
+
+
+def encode_images(
+    model: Any, processor: Any, images: list[Image.Image], max_num_patches: int
+) -> torch.Tensor:
+    """One unit-length image vector per image, [N, D]. Shared by both backends."""
+    inputs = processor(images=images, max_num_patches=max_num_patches, return_tensors="pt")
+    with torch.inference_mode():
+        features = _features(model.get_image_features(**inputs))
+    return torch.nn.functional.normalize(features, dim=-1)
 
 
 def _features(output: Any) -> torch.Tensor:

@@ -77,7 +77,7 @@ A linear layer on the image vectors scored about 80% in a grouped cross-validati
   report as `evaluate.py`, and writes `screen_classifier/probe.npz` trained on the whole set.
   Done: it runs on `eval/data`; the cross-validation report and the grouping threshold are in
   `eval/RESULTS.md`. Covers AC-6 (measured, not yet met or switched).
-- [ ] **T-22 Probe backend.** `backends/siglip_probe.py` per design §4.7; `backend` and `probe_path` in the
+- [x] **T-22 Probe backend.** `backends/siglip_probe.py` per design §4.7; `backend` and `probe_path` in the
   config; the image-vector code shared with the v1 backend.
   Done: tests check a missing file, a broken file, and each mismatch (categories, model, revision,
   `max_num_patches`) raising `ConfigError`, and that a hand-made tiny file gives the expected scores; a slow

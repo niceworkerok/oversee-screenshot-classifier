@@ -111,6 +111,8 @@ Settings are optional. To change them, write a YAML file and point to it:
 # classifier.yaml - every key is optional
 max_num_patches: 576     # image detail: 256 is faster, 1024 is sharper
 torch_threads: 4         # set to the number of CPU cores
+backend: siglip_probe    # the trained layer instead of the prompts (design §2.2)
+probe_path: probe.npz    # with siglip_probe: a file from eval/train_probe.py; default: the shipped one
 ```
 
 ```bash

@@ -59,6 +59,9 @@ class ClassifierConfig:
     # for DEFAULT_MODEL_ID, and the latest version for any other model.
     # Use "main" to follow the latest version of the default model on purpose.
     revision: str | None = None
+    # The trained layer for backend "siglip_probe" (design §2.2). None means the
+    # probe.npz shipped in this package.
+    probe_path: str | None = None
 
     def __post_init__(self) -> None:
         _check_non_empty_str("model_id", self.model_id)
@@ -70,6 +73,8 @@ class ClassifierConfig:
         object.__setattr__(self, "temperature", _checked_temperature(self.temperature))
         if self.torch_threads is not None:
             _check_positive_int("torch_threads", self.torch_threads)
+        if self.probe_path is not None:
+            _check_non_empty_str("probe_path", self.probe_path)
         if self.revision is not None:
             _check_non_empty_str("revision", self.revision)
         elif self.model_id == DEFAULT_MODEL_ID:

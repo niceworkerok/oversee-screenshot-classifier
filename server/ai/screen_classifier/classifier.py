@@ -105,7 +105,13 @@ def _make_backend(config: ClassifierConfig) -> Backend:
         from screen_classifier.backends.siglip_zero_shot import SiglipZeroShotBackend
 
         return SiglipZeroShotBackend(config)
-    raise ConfigError(f"unknown backend {config.backend!r}; known: 'siglip_zero_shot'")
+    if config.backend == "siglip_probe":
+        from screen_classifier.backends.siglip_probe import SiglipProbeBackend
+
+        return SiglipProbeBackend(config)
+    raise ConfigError(
+        f"unknown backend {config.backend!r}; known: 'siglip_zero_shot', 'siglip_probe'"
+    )
 
 
 def _chunks(items: Iterable[ImageSource], size: int) -> Iterator[list[ImageSource]]:

@@ -33,8 +33,9 @@ dev = [
 include = ["screen_classifier*"]
 
 [tool.setuptools.package-data]
-# config.py reads the default categories from this file at import time.
-screen_classifier = ["default_config.yaml"]
+# config.py reads the default categories from this file at import time; the
+# probe backend reads its trained layer from probe.npz (design §2.2).
+screen_classifier = ["default_config.yaml", "probe.npz"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
