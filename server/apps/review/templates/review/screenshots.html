@@ -923,6 +923,19 @@
         }
         if (cancel) { cancel.addEventListener("click", leave); }
 
+        // Esc does what Cancel does. It yields to anything else open that Esc
+        // closes first: the delete confirmation, the viewer, the calendar.
+        // Without that, Esc on "Delete 3 screenshots?" would also drop the three.
+        document.addEventListener("keydown", function (event) {
+          if (event.key !== "Escape" || !selecting() || event.defaultPrevented) { return; }
+          if (document.querySelector("dialog[open]")) { return; }
+          var viewer = document.getElementById("viewer");
+          var calendar = document.getElementById("calendar");
+          if ((viewer && !viewer.hidden) || (calendar && !calendar.hidden)) { return; }
+          event.preventDefault();
+          leave();
+        });
+
         if (form) {
           // Delegated, so checkboxes brought in by the live refresh still count.
           form.addEventListener("change", function (event) {
