@@ -208,8 +208,10 @@ start.
 ### 5.3 Agent — capture — `FR-P*`
 
 **FR-P1 — Interval capture** · P0
-**Amended 2026-10-11.** Capture all displays every `capture_interval_seconds` (policy;
-default **60**, range 30–3600), with ±`interval_jitter_pct` jitter to avoid lockstep load.
+**Amended 2026-10-11, and again 2026-12-11.** Capture all displays every
+`capture_interval_seconds` (policy; default **300**, range 30–3600), with ±`interval_jitter_pct`
+jitter to avoid lockstep load. The default was 60 until 2026-12-11. A device takes the default
+when it first joins, and a supervisor can set each device's interval separately.
 
 The interval is now a floor the agent must meet rather than a target it may miss. Every
 interval produces a record: a picture when there is one to take, and a row naming the reason

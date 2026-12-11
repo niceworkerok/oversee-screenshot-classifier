@@ -32,7 +32,10 @@ from django.utils import timezone
 
 # Defaults come from specs/design.md §3.1. They are named here so the table,
 # the admin forms and the tests all agree on one set of numbers.
-DEFAULT_CAPTURE_INTERVAL_SECONDS = 60
+# Five minutes since 2026-12-11, at the owner's request. A device takes this
+# when it first joins; a supervisor can still set any one machine faster or
+# slower on the Users page.
+DEFAULT_CAPTURE_INTERVAL_SECONDS = 300
 DEFAULT_INTERVAL_JITTER_PCT = 15
 DEFAULT_MIN_CAPTURE_GAP_SECONDS = 30
 DEFAULT_IDLE_THRESHOLD_SECONDS = 300

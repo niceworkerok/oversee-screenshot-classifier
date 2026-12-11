@@ -154,7 +154,7 @@ auto-increment per org), `is_active`, plus:
 
 | Field | Default | Spec |
 |---|---|---|
-| `capture_interval_seconds` | 180 | FR-P1 |
+| `capture_interval_seconds` | 300 | FR-P1 |
 | `interval_jitter_pct` | 15 | FR-P1 |
 | `min_capture_gap_seconds` | 30 | FR-P2 |
 | `idle_threshold_seconds` | 300 | FR-P3 |
