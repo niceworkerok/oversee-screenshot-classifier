@@ -4,102 +4,6 @@
 {% block title %}{{ person }}{% if live %} — last 24 hours{% else %}, {{ view_day|date:"j M" }}{% endif %} — Oversee{% endblock %}
 
 {% block style %}
-    /* ---- the day, in one band --------------------------------------- */
-
-    .day {
-      background: var(--panel);
-      border: 1px solid var(--edge);
-      border-radius: 14px;
-      padding: 24px 26px 20px;
-      margin-bottom: 28px;
-      position: relative;
-      overflow: hidden;
-    }
-    /* A hairline of light along the top edge, so the panel reads as lit
-       rather than merely dark. */
-    .day::before {
-      content: "";
-      position: absolute;
-      inset: 0 0 auto 0;
-      height: 1px;
-      background: linear-gradient(90deg, transparent, rgba(53, 230, 255, .55), transparent);
-    }
-
-    /* The person, named plainly and large — the page's one real heading, so a
-       supervisor is never in doubt about whose day they are reading. */
-    .day-head {
-      display: flex;
-      align-items: baseline;
-      gap: 14px;
-      flex-wrap: wrap;
-      margin-bottom: 22px;
-    }
-    .who-title {
-      margin: 0;
-      font-size: 31px;
-      font-weight: 700;
-      line-height: 1;
-      letter-spacing: -0.03em;
-      color: var(--text);
-    }
-    .who-when { color: var(--dim); font-size: 14px; }
-    .who-clock { color: var(--dim); font-size: 12px; display: block; margin-top: 2px; }
-
-    .figures { display: flex; align-items: flex-end; gap: 28px; flex-wrap: wrap; }
-
-    .figures .big {
-      font-family: var(--mono);
-      font-size: 54px;
-      font-weight: 500;
-      line-height: 1;
-      letter-spacing: -0.03em;
-      color: var(--cyan);
-      text-shadow: 0 0 30px rgba(53, 230, 255, .42);
-    }
-    .figures .caption { color: var(--dim); margin-top: 7px; }
-    .figures .aside { margin-left: auto; color: var(--dim); text-align: right; line-height: 1.7; }
-    .figures .aside b { color: var(--text); font-family: var(--mono); font-weight: 500; }
-
-    /* The hero. One column an hour, filling from the bottom with the share
-       of that hour the agent saw. One bold thing on the page; everything
-       else stays quiet. */
-    .ribbon {
-      display: flex;
-      gap: 4px;
-      height: 76px;
-      margin: 22px 0 7px;
-      padding: 4px;
-      background: #04060d;
-      border: 1px solid var(--edge);
-      border-radius: 9px;
-    }
-    .ribbon .col {
-      flex: 1;
-      position: relative;
-      display: flex;
-      flex-direction: column;
-      justify-content: flex-end;
-      background: #0b0f1d;
-      border-radius: 3px;
-      overflow: hidden;
-    }
-    /* The fill is how much of the hour was captured; the segments inside it
-       are the classifier's mix for those pictures. Two facts, stacked, never
-       mixed into one number. */
-    .ribbon .fill { display: flex; flex-direction: column; width: 100%; }
-    .ribbon .seg { width: 100%; min-height: 1px; }
-    /* A magenta cap on an hour where a rule held a picture back. On the cap
-       rather than in the stack, because it is a different kind of fact: not
-       time spent, but a picture that exists and was withheld. */
-    .ribbon .col.held::after {
-      content: "";
-      position: absolute;
-      inset: 0 0 auto 0;
-      height: 3px;
-      background: var(--magenta);
-      box-shadow: 0 0 9px rgba(255, 79, 178, .7);
-    }
-
     /* A calendar of our own. The native <input type="date"> styled fine as a
        box, but the panel it drops is the browser's — light, system-shaped,
        and not themeable at all, so it landed in the middle of a dark page
@@ -255,14 +159,6 @@
     }
     .cal-hint { flex: 1; font-size: 11px; color: rgba(232, 236, 251, .50); }
     .cal-today { font-size: 12px; }
-
-    .clock {
-      display: flex;
-      justify-content: space-between;
-      font-family: var(--mono);
-      font-size: 11px;
-      color: var(--faint);
-    }
 
     /* ---- the sheet of frames ---------------------------------------- */
 
@@ -427,27 +323,6 @@
     .tag i { width: 7px; height: 7px; border-radius: 50%; flex: none; }
     .tag span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .tag.none { color: var(--faint); }
-
-    /* The day's split by category, beside the band. */
-    /* The category split as one bar, each segment a category's share of the
-       day's screenshots. The legend below names them. */
-    .catbar {
-      display: flex;
-      height: 16px;
-      margin: 20px 0 10px;
-      border: 1px solid var(--edge);
-      border-radius: 8px;
-      overflow: hidden;
-      background: #04060d;
-    }
-    .catseg { height: 100%; min-width: 1px; }
-
-    .totals { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 10px; }
-    .totals .slice { display: inline-flex; align-items: center; gap: 7px; font-size: 12px; }
-    .totals .slice i { width: 9px; height: 9px; border-radius: 2px; }
-    .totals .slice b { font-family: var(--mono); font-weight: 500; }
-    .totals .slice span { color: var(--dim); }
-    .guessed { color: var(--dim); font-size: 12px; margin: 10px 0 0; max-width: 62ch; }
 
     /* The pager floats at the foot of the screen, pinned there while the
        frames scroll past, so stepping to the next page never means scrolling
@@ -663,10 +538,6 @@
       .hour { grid-template-columns: 1fr; gap: 14px; }
       .hour .when { font-size: 15px; }
       .strip { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 14px; }
-      .who-title { font-size: 25px; }
-      .figures .big { font-size: 42px; }
-      .figures .aside { margin-left: 0; text-align: left; }
-      .ribbon { height: 38px; }
     }
 {% endblock %}
 
@@ -727,80 +598,6 @@
   {% for message in messages %}
     <div class="note {% if message.tags == 'error' %}bad{% else %}ok{% endif %}">{{ message }}</div>
   {% endfor %}
-
-  <section class="day" id="day-card">
-    <div class="day-head">
-      <h1 class="who-title">{{ person }}</h1>
-      <span class="who-when">{% if live %}Last 24 hours{% else %}{{ view_day|date:"l j F Y" }}{% endif %}</span>
-      {% comment %}
-        Every time on this page is on the watched machine's clock, so it reads
-        the same from any country. Named here because otherwise a supervisor
-        abroad cannot tell whose morning 09:14 is.
-      {% endcomment %}
-      <span class="who-clock">Times on this machine&rsquo;s clock &middot; {{ clock_note }}</span>
-    </div>
-    <div class="figures">
-      <div>
-        <div class="big">{{ sheet.worked }}</div>
-        <div class="caption">in a foreground application</div>
-      </div>
-      <div class="aside">
-        <b>{{ sheet.captures }}</b> screenshot{{ sheet.captures|pluralize }}
-        {% if sheet.suppressed %}
-          <br><b>{{ sheet.suppressed }}</b> moment{{ sheet.suppressed|pluralize }} held back by a rule
-        {% endif %}
-      </div>
-    </div>
-
-    <div class="ribbon" aria-hidden="true">
-      {% for mark in sheet.ribbon %}
-        <div class="col{% if mark.held %} held{% endif %}"
-             title="{{ mark.label }} — {{ mark.pictures }} screenshot{{ mark.pictures|pluralize }}{% for part in mark.mix %}, {{ part.word }} {{ part.share }}%{% endfor %}">
-          <div class="fill" style="height: {{ mark.height }}%">
-            {% for part in mark.mix %}
-              <div class="seg" style="height: {{ part.share }}%; background: {{ part.colour }}"></div>
-            {% endfor %}
-          </div>
-        </div>
-      {% endfor %}
-    </div>
-    <div class="clock">
-      {% for tick in clock_ticks %}<span>{{ tick }}</span>{% endfor %}
-    </div>
-
-    {% comment %}
-      The day as the classifier read it. The charts carry no guess label and no
-      note about the minutes being approximate: the owner removed both on
-      2026-10-19 (FR-K2, amended again). The per-picture hover text is the only
-      place left that says these are guesses and shows the scores behind one.
-    {% endcomment %}
-    {% if sheet.totals %}
-      <div class="catbar" aria-hidden="true">
-        {% for slice in sheet.totals %}
-          <span class="catseg" style="width: {{ slice.share }}%; background: {{ slice.colour }};"
-                title="{{ slice.name }} — {{ slice.share }}%"></span>
-        {% endfor %}
-      </div>
-      <div class="totals">
-        {% for slice in sheet.totals %}
-          <span class="slice">
-            <i style="background: {{ slice.colour }}"></i>
-            <b>{{ slice.share }}%</b>
-            <span>{{ slice.name }} &middot; {{ slice.frames }} screenshot{{ slice.frames|pluralize }}
-              &middot; about {{ slice.minutes }} min</span>
-          </span>
-        {% endfor %}
-      </div>
-    {% else %}
-      {% comment %}
-        Reached when the window holds no screenshots at all. A window that has
-        pictures but no results yet still gets a chart, with every one of them
-        counted as "Not classified yet".
-      {% endcomment %}
-      <p class="guessed">No screenshots in this window, so there is nothing to split up.</p>
-    {% endif %}
-
-  </section>
 
   {% comment %}
     Bulk deletion for this person (FR-R8): everything older than a chosen age,
@@ -1401,7 +1198,7 @@
     It polls a tiny count rather than itself: re-fetching two hundred frames
     every half minute to discover that nothing changed is most of the cost
     for none of the benefit. Only when the count moves does it fetch the page
-    and swap the two regions that can change, which keeps your scroll
+    and swap the frames, the one region that can change, which keeps your scroll
     position, your place in the viewer, and the open calendar.
 
     The live window, first page only. A past day cannot change, and an older
@@ -1422,9 +1219,6 @@
             .then(function (html) {
               if (!html) { return; }
               var fresh = new DOMParser().parseFromString(html, "text/html");
-
-              var card = fresh.getElementById("day-card");
-              if (card) { document.getElementById("day-card").replaceWith(card); }
 
               var freshFrames = fresh.getElementById("sheet-frames");
               var curFrames = document.getElementById("sheet-frames");

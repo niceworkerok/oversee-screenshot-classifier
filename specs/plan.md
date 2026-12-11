@@ -339,6 +339,21 @@ guessed categories and estimated minutes as plain figures. The only place left t
 it is a guess is the hover text on a single picture, which also still shows that picture's scores.
 `spec.md` FR-K2 is amended again to match.
 
+### 2.11 The day panel is removed, 2026-12-11
+
+The owner removed the panel at the top of one machine's screenshots page, the one under the
+Person picker. It held the person's name and the date, the time spent "in a foreground
+application", the screenshot count, the per-hour band, and the split by category with its
+minutes. The page now opens straight onto the screenshots.
+
+Only the template changed (`apps/review/templates/review/screenshots.html`). The view and
+`contactsheet.py` still compute the panel's figures, which nothing now shows; removing that code
+is a separate step.
+
+**What is given up.** The page no longer shows a day's summary in one place, so the category
+split from §2.10 is not on this page any more. It also no longer says that its times are on the
+watched machine's clock, or how many moments a rule held back.
+
 ---
 
 ### 2.4 Scope cut, 2026-10-10
