@@ -179,17 +179,38 @@
     }
     .hour .worked { color: var(--dim); font-size: 12px; margin-top: 2px; }
 
-    /* Every capture gets a frame, so an hour at one a minute is sixty of
-       them. They are sized to fit a lot on a page rather than to fill the
-       width with six, which is what hid five captures in six when this
-       bucketed into ten-minute slots. */
+    /* An hour's fixed slots. wrap-reverse makes the first row the bottom one,
+       so the hour starts in the bottom-left corner and fills left to right,
+       then upward. Each slot is a fixed share of the row (--cols per row), and
+       a multi-monitor moment spans --span of them. */
     .strip {
-      display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
-      gap: 14px;
+      --cols: 6;
+      --gap: 14px;
+      display: flex;
+      flex-wrap: wrap-reverse;
+      align-content: flex-end;
+      gap: var(--gap);
     }
 
-    .frame { min-width: 0; position: relative; }
+    .frame {
+      --span: 1;
+      flex: 0 0 auto;
+      width: calc((100% - (var(--cols) - 1) * var(--gap)) / var(--cols) * var(--span)
+                  + (var(--span) - 1) * var(--gap));
+      min-width: 0;
+      position: relative;
+    }
+
+    /* A slot with nothing in it yet: a faint outline and its time, so the
+       hour's shape is visible before it fills. */
+    .frame .plate.slot {
+      border-style: dashed;
+      border-color: rgba(190, 210, 255, .10);
+      background: transparent;
+    }
+    .frame.vacant .edge .time { color: var(--faint); }
+
+    @media (max-width: 1100px) { .strip { --cols: 4; } }
 
     /* The select-to-delete checkbox, over the top-left of each thumbnail. A
        sibling of the link, not inside it, so ticking it never opens the viewer. */
@@ -537,7 +558,11 @@
     @media (max-width: 760px) {
       .hour { grid-template-columns: 1fr; gap: 14px; }
       .hour .when { font-size: 15px; }
-      .strip { grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 14px; }
+      .strip { --cols: 3; }
+    }
+
+    @media (max-width: 480px) {
+      .strip { --cols: 2; }
     }
 {% endblock %}
 
@@ -673,10 +698,27 @@
           <div class="worked">{{ hour.worked }} at a foreground window</div>
         </div>
 
+        {% comment %}
+          The hour's fixed slots, earliest first. The strip wraps upward
+          (wrap-reverse), so the first slot is the bottom-left corner and the
+          hour fills left to right, then row by row towards the top. Every slot
+          is drawn, so a new screenshot fills its own place and nothing moves.
+        {% endcomment %}
         <div class="strip">
-          {% for frame in hour.newest_first %}
+          {% for slot in hour.slots %}
+          {% if not slot.frame %}
+            <div class="frame vacant">
+              {% if slot.elsewhere %}
+                <div class="plate blank">On another page</div>
+              {% else %}
+                <div class="plate slot"></div>
+              {% endif %}
+              <div class="edge"><span class="time">{{ slot.label }}</span></div>
+            </div>
+          {% else %}
+          {% with frame=slot.frame %}
             <div class="frame{% if frame.screens > 1 %} multi{% endif %}"
-                 {% if frame.screens > 1 %}style="grid-column: span {{ frame.screens }};"{% endif %}>
+                 {% if frame.screens > 1 %}style="--span: {{ frame.screens }};"{% endif %}>
               {% if frame.has_image %}
                 {% comment %}
                   Every display of the moment, side by side, as one wide
@@ -694,6 +736,7 @@
                          title="{{ guess.hover }}"
                          data-id="{{ guess.shot.id }}"
                          data-at="{{ frame.label }}"
+                         data-ts="{{ frame.at|date:'c' }}"
                          data-what="{{ guess.word }}"
                          data-colour="{{ guess.colour }}"
                          data-app="{{ frame.process }}">
@@ -740,6 +783,8 @@
                 <div class="seen">{{ frame.process }}</div>
               {% endif %}
             </div>
+          {% endwith %}
+          {% endif %}
           {% endfor %}
         </div>
       </section>
@@ -786,8 +831,16 @@
         // Read fresh every time rather than cached once. The page inserts
         // new frames while it is open, and a list captured at load would
         // make those unclickable and miscount "n of N".
+        //
+        // In time order, oldest first, so the right arrow always means later.
+        // The page order is not time order any more: hours run newest first
+        // down the page, but each hour fills from its bottom-left slot. The
+        // sort is stable, so the screens of one moment keep their own order.
         function frames() {
-          return Array.prototype.slice.call(document.querySelectorAll("a.shot"));
+          return Array.prototype.slice.call(document.querySelectorAll("a.shot"))
+            .sort(function (a, b) {
+              return a.dataset.ts < b.dataset.ts ? -1 : a.dataset.ts > b.dataset.ts ? 1 : 0;
+            });
         }
 
         var box = document.getElementById("viewer");

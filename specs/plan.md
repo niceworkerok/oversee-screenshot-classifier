@@ -354,6 +354,24 @@ is a separate step.
 split from §2.10 is not on this page any more. It also no longer says that its times are on the
 watched machine's clock, or how many moments a rule held back.
 
+### 2.12 Screenshots sit in fixed time slots, 2026-12-11
+
+Each hour on the screenshots page used to list its screenshots newest first, so every new
+screenshot pushed all the others one place along. Now each hour is a fixed grid of slots, one per
+capture interval of the machine (twelve at five minutes), and each screenshot sits in the slot its
+time falls in. Empty slots are drawn as faint boxes with their time. The grid fills from the
+bottom-left corner, left to right and then upward, and the hours still run newest first down the
+page. A new screenshot fills its own waiting slot, and nothing else moves.
+
+The agent varies its timing on purpose, so two screenshots can fall in one slot. The later one
+then takes the next free slot, and slots always stay in time order. An hour that holds more
+screenshots than slots, from a time the interval was shorter, grows extra slots rather than
+dropping any. A screenshot that belongs to an hour on this page but sits on another page of
+thumbnails is shown as "On another page", so a page break cannot look like a gap.
+
+The full-size viewer now steps through screenshots in time order, oldest first, because page
+order is no longer time order. The right arrow now means later; it used to mean older.
+
 ---
 
 ### 2.4 Scope cut, 2026-10-10

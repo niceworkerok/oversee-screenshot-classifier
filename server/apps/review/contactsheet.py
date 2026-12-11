@@ -10,6 +10,11 @@ in each, which quietly hid five of every six screenshots once the agent
 started capturing every minute. A review surface that silently drops
 evidence is worse than one that is hard to scroll.
 
+Since 2026-12-11 each hour is a fixed grid of slots, one per capture interval,
+and each moment sits in the slot its time falls in (`_slots_for`). Empty slots
+are drawn too. A new screenshot then fills a place already waiting for it, and
+nothing already on the page moves. Every moment still gets a slot.
+
 Three decisions here are about honesty rather than layout.
 
 A moment with no picture is still a frame, labelled with why — a privacy
@@ -119,6 +124,8 @@ class Frame:
     """
 
     at: datetime
+    # The CaptureGroup this frame draws, so its slot can be matched to it.
+    group_id: object = None
     # The moment's displays, in display order. Empty when the moment was
     # recorded without a picture (a privacy rule, or a screen that could not be
     # photographed), in which case `suppressed` says why.
@@ -197,11 +204,36 @@ def guess_summary(asset: ImageAsset) -> str:
 
 
 @dataclass
+class Slot:
+    """One fixed place in an hour's grid, holding at most one capture moment.
+
+    An hour has a slot per capture interval, so twelve at five minutes. Every
+    slot is drawn, filled or not, which is what keeps the page still: a new
+    screenshot fills the slot already waiting for it, and nothing else moves.
+    """
+
+    at: datetime
+    frame: Frame | None = None
+    # A moment belongs here, but it is on another page of thumbnails. Shown as
+    # such rather than as empty, so a page boundary cannot pass for a gap.
+    elsewhere: bool = False
+
+    @property
+    def label(self) -> str:
+        return timezone.localtime(self.at).strftime("%H:%M")
+
+
+@dataclass
 class Hour:
     """One row of the sheet."""
 
     starts_at: datetime
     frames: list[Frame] = field(default_factory=list)
+    # Every moment in this hour over the whole window, not just this page, as
+    # (group id, time). Slots are placed from these, so a screenshot sits in
+    # the same place whichever page it is seen on.
+    moments: list[tuple[object, datetime]] = field(default_factory=list)
+    slots: list[Slot] = field(default_factory=list)
     active_seconds: float = 0.0
     observed_seconds: float = 0.0
     # Set over the whole window, not derived from the loaded frames, because a
@@ -219,10 +251,6 @@ class Hour:
     @property
     def worked(self) -> str:
         return format_span(self.active_seconds)
-
-    @property
-    def newest_first(self) -> list[Frame]:
-        return list(reversed(self.frames))
 
     @property
     def share_worked(self) -> float:
@@ -377,6 +405,7 @@ def sheet_for(device: Device, *, since: datetime, offset: int = 0, limit: int = 
         hours[index].frames.append(
             Frame(
                 at=group.captured_at,
+                group_id=group.pk,
                 shots=shots,
                 screens=screens,
                 suppressed=held,
@@ -401,8 +430,9 @@ def sheet_for(device: Device, *, since: datetime, offset: int = 0, limit: int = 
     interval_seconds = device.capture_interval_seconds or 60
     per_hour: Counter[int] = Counter()
     moments = 0
-    for captured_at, suppressed in window.values_list("captured_at", "suppressed"):
+    for group_id, captured_at, suppressed in window.values_list("pk", "captured_at", "suppressed"):
         index = _hour_of(captured_at, since)
+        hours[index].moments.append((group_id, captured_at))
         if suppressed:
             hours[index].held = True
         else:
@@ -411,6 +441,8 @@ def sheet_for(device: Device, *, since: datetime, offset: int = 0, limit: int = 
     for index, hour in enumerate(hours):
         hour.observed_seconds = min(3600.0, per_hour[index] * interval_seconds)
         hour.active_seconds = min(hour.active_seconds, hour.observed_seconds)
+        if hour.frames:
+            hour.slots = _slots_for(hour, interval_seconds)
 
     # What the window was, by the classifier, over every picture in it rather
     # than the page of thumbnails on screen. One pass fills both the per-hour
@@ -477,6 +509,50 @@ def _guess_totals(
         for kind in ordered
         if counts[kind.key]
     ]
+
+
+def _slots_for(hour: Hour, interval_seconds: int) -> list[Slot]:
+    """Lay one hour out as fixed slots, each moment in the slot its time falls in.
+
+    A capture at 09:17 on a five-minute interval belongs in the 09:15 slot.
+    The agent varies its timing on purpose (`interval_jitter_pct`), so two
+    moments can fall in one slot; the later one then moves to the next free
+    slot, and an earlier one moves back if the hour runs out of room. Every
+    moment keeps a slot and the slots stay in time order.
+
+    The interval is the machine's current one. If it was faster when these
+    were taken, an hour can hold more moments than slots, and the hour simply
+    grows enough extra slots to hold them all rather than dropping any.
+    """
+    count = max(1, round(3600 / interval_seconds))
+    moments = sorted(hour.moments, key=lambda moment: moment[1])
+    size = max(count, len(moments))
+
+    places: list[int] = []
+    for _group_id, at in moments:
+        wanted = int((at - hour.starts_at).total_seconds() // interval_seconds)
+        wanted = max(0, min(count - 1, wanted))
+        places.append(max(wanted, places[-1] + 1) if places else wanted)
+    # Back from the end, so a crowded last slot pushes earlier moments back
+    # rather than off the end of the hour.
+    for index in range(len(places) - 1, -1, -1):
+        ceiling = size - 1 if index == len(places) - 1 else places[index + 1] - 1
+        places[index] = min(places[index], ceiling)
+
+    loaded = {frame.group_id: frame for frame in hour.frames}
+    slots = [
+        Slot(at=hour.starts_at + timedelta(seconds=index * interval_seconds))
+        for index in range(size)
+    ]
+    for (group_id, at), place in zip(moments, places, strict=True):
+        frame = loaded.get(group_id)
+        slots[place].frame = frame
+        slots[place].elsewhere = frame is None
+        # A slot past the hour's own count has no grid time of its own, so it
+        # takes the time of the moment it holds.
+        if place >= count:
+            slots[place].at = at
+    return slots
 
 
 def _hour_of(moment: datetime, since: datetime) -> int:
