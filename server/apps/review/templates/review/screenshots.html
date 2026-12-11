@@ -179,14 +179,16 @@
     }
     .hour .worked { color: var(--dim); font-size: 12px; margin-top: 2px; }
 
-    /* An hour's fixed slots. wrap-reverse makes the first row the bottom one,
-       so the hour starts in the bottom-left corner and fills left to right,
-       then upward. Each slot is a fixed share of the row (--cols per row), and
-       a multi-monitor moment spans --span of them. */
+    /* An hour's fixed slots. row-reverse starts each row on the right, and
+       wrap-reverse makes the first row the bottom one, so the hour starts in
+       the bottom-right corner and fills right to left, then upward. Each slot
+       is a fixed share of the row (--cols per row), and a multi-monitor moment
+       spans --span of them. */
     .strip {
       --cols: 6;
       --gap: 14px;
       display: flex;
+      flex-direction: row-reverse;
       flex-wrap: wrap-reverse;
       align-content: flex-end;
       gap: var(--gap);
@@ -699,9 +701,9 @@
         </div>
 
         {% comment %}
-          The hour's fixed slots, earliest first. The strip wraps upward
-          (wrap-reverse), so the first slot is the bottom-left corner and the
-          hour fills left to right, then row by row towards the top. Every slot
+          The hour's fixed slots, earliest first. The strip runs right to left
+          and wraps upward, so the first slot is the bottom-right corner and the
+          hour fills right to left, then row by row towards the top. Every slot
           is drawn, so a new screenshot fills its own place and nothing moves.
         {% endcomment %}
         <div class="strip">

@@ -360,7 +360,7 @@ Each hour on the screenshots page used to list its screenshots newest first, so 
 screenshot pushed all the others one place along. Now each hour is a fixed grid of slots, one per
 capture interval of the machine (twelve at five minutes), and each screenshot sits in the slot its
 time falls in. Empty slots are drawn as faint boxes with their time. The grid fills from the
-bottom-left corner, left to right and then upward, and the hours still run newest first down the
+bottom-right corner, right to left and then upward, and the hours still run newest first down the
 page. A new screenshot fills its own waiting slot, and nothing else moves.
 
 The agent varies its timing on purpose, so two screenshots can fall in one slot. The later one
@@ -370,7 +370,8 @@ dropping any. A screenshot that belongs to an hour on this page but sits on anot
 thumbnails is shown as "On another page", so a page break cannot look like a gap.
 
 The full-size viewer now steps through screenshots in time order, oldest first, because page
-order is no longer time order. The right arrow now means later; it used to mean older.
+order is no longer time order. The right arrow now means later; it used to mean older. (On the
+page itself, later is to the left within a row, because rows fill right to left.)
 
 ---
 
