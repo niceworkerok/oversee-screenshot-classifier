@@ -181,12 +181,17 @@
 
     /* An hour's fixed slots. row-reverse starts each row on the right, and
        wrap-reverse makes the first row the bottom one, so the hour starts in
-       the bottom-right corner and fills right to left, then upward. Each slot
-       is a fixed share of the row (--cols per row), and a multi-monitor moment
-       spans --span of them. */
+       the bottom-right corner and fills right to left, then upward.
+
+       Every slot is the same width, --cols to a row, so twelve five-minute
+       slots make three even rows. --screens is how many screens wide each slot
+       is (the machine's display count, set on the strip): a picture's screens
+       share the slot, and a locked moment or an empty slot is one box as wide
+       as all of them, so nothing makes a row run long. */
     .strip {
-      --cols: 6;
+      --cols: 4;
       --gap: 14px;
+      --screens: 1;
       display: flex;
       flex-direction: row-reverse;
       flex-wrap: wrap-reverse;
@@ -195,12 +200,17 @@
     }
 
     .frame {
-      --span: 1;
       flex: 0 0 auto;
-      width: calc((100% - (var(--cols) - 1) * var(--gap)) / var(--cols) * var(--span)
-                  + (var(--span) - 1) * var(--gap));
+      width: calc((100% - (var(--cols) - 1) * var(--gap)) / var(--cols));
       min-width: 0;
       position: relative;
+    }
+
+    /* Each screen takes its share of the slot, even when a moment has fewer
+       pictures than the machine has displays, so it never stretches taller. */
+    .frame .shard,
+    .frame .tag {
+      flex: 0 0 calc((100% - (var(--screens) - 1) * 3px) / var(--screens));
     }
 
     /* A slot with nothing in it yet: a faint outline and its time, so the
@@ -212,7 +222,7 @@
     }
     .frame.vacant .edge .time { color: var(--faint); }
 
-    @media (max-width: 1100px) { .strip { --cols: 4; } }
+    @media (max-width: 1100px) { .strip { --cols: 3; } }
 
     /* The select-to-delete checkbox, over the top-left of each thumbnail. A
        sibling of the link, not inside it, so ticking it never opens the viewer. */
@@ -231,9 +241,8 @@
     body.selecting .shard-img { cursor: pointer; }
     .shard:has(.pick:checked) .shard-img { outline: 2px solid var(--magenta); outline-offset: 2px; }
 
-    /* One moment's displays, side by side, as a single wider thumbnail. A
-       two-monitor machine's frame spans two grid columns (inline style) so its
-       two screens read together rather than as two separate frames. */
+    /* One moment's displays, side by side, inside its one slot, so a
+       two-monitor machine's two screens read together as one moment. */
     .shots { display: flex; gap: 3px; }
     .shard { flex: 1; min-width: 0; position: relative; }
 
@@ -266,7 +275,8 @@
     /* The no-picture plates keep the simple single-box look. */
     .frame .plate {
       display: block;
-      aspect-ratio: 16 / 10;
+      /* As tall as the screenshots beside it: one 16:10 screen per display. */
+      aspect-ratio: calc(16 * var(--screens)) / 10;
       background: #0a0d1a;
       border: 1px solid var(--edge);
       border-radius: 9px;
@@ -560,11 +570,11 @@
     @media (max-width: 760px) {
       .hour { grid-template-columns: 1fr; gap: 14px; }
       .hour .when { font-size: 15px; }
-      .strip { --cols: 3; }
+      .strip { --cols: 2; }
     }
 
     @media (max-width: 480px) {
-      .strip { --cols: 2; }
+      .strip { --cols: 1; }
     }
 {% endblock %}
 
@@ -705,8 +715,10 @@
           and wraps upward, so the first slot is the bottom-right corner and the
           hour fills right to left, then row by row towards the top. Every slot
           is drawn, so a new screenshot fills its own place and nothing moves.
+          Every slot is sheet.screens screens wide, so a locked moment or an
+          empty slot is as wide as a full set of pictures.
         {% endcomment %}
-        <div class="strip">
+        <div class="strip" style="--screens: {{ sheet.screens }};">
           {% for slot in hour.slots %}
           {% if not slot.frame %}
             <div class="frame vacant">
@@ -719,8 +731,7 @@
             </div>
           {% else %}
           {% with frame=slot.frame %}
-            <div class="frame{% if frame.screens > 1 %} multi{% endif %}"
-                 {% if frame.screens > 1 %}style="--span: {{ frame.screens }};"{% endif %}>
+            <div class="frame{% if frame.screens > 1 %} multi{% endif %}">
               {% if frame.has_image %}
                 {% comment %}
                   Every display of the moment, side by side, as one wide

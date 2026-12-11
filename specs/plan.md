@@ -369,6 +369,12 @@ screenshots than slots, from a time the interval was shorter, grows extra slots 
 dropping any. A screenshot that belongs to an hour on this page but sits on another page of
 thumbnails is shown as "On another page", so a page break cannot look like a gap.
 
+Every slot on the page is the same width, four to a row, so twelve slots make three even rows.
+Each slot is as many screens wide as the machine has displays (its enrolled display count, or its
+widest moment if that is more). A two-screen picture shares its slot; a locked moment or an empty
+slot is one box as wide as both. Without this, a locked moment was half the width of a picture and
+the rows did not line up.
+
 The full-size viewer now steps through screenshots in time order, oldest first, because page
 order is no longer time order. The right arrow now means later; it used to mean older. (On the
 page itself, later is to the left within a row, because rows fill right to left.)

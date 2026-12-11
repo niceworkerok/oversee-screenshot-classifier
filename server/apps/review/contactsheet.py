@@ -312,6 +312,11 @@ class Sheet:
     offset: int = 0
     limit: int = PAGE_SIZE
     has_next: bool = False
+    # How many screens wide every slot is drawn, the same for every slot on the
+    # page: the machine's display count, or the widest moment if that is more.
+    # A locked moment or an empty slot is then as wide as a two-screen picture,
+    # so the rows of an hour, and the hours below it, line up.
+    screens: int = 1
 
     @property
     def active_seconds(self) -> float:
@@ -469,6 +474,11 @@ def sheet_for(device: Device, *, since: datetime, offset: int = 0, limit: int = 
         offset=offset,
         limit=limit,
         has_next=has_next,
+        screens=max(
+            1,
+            len(device.display_topology or []),
+            *(frame.screens for hour in hours for frame in hour.frames),
+        ),
     )
 
 
