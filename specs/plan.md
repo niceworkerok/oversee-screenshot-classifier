@@ -375,6 +375,12 @@ widest moment if that is more). A two-screen picture shares its slot; a locked m
 slot is one box as wide as both. Without this, a locked moment was half the width of a picture and
 the rows did not line up.
 
+A row of four slots with nothing recorded in it is left out, so a quiet hour does not fill the
+page with empty boxes. A row with even one recorded moment is kept whole, empty slots included,
+so every screenshot stays in its place. A locked or held-back moment counts as recorded, because
+hiding it would look like the agent was off. The cost is one kind of movement: when the first
+screenshot of a hidden row arrives, that row appears and the hour grows by a row.
+
 The full-size viewer now steps through screenshots in time order, oldest first, because page
 order is no longer time order. The right arrow now means later; it used to mean older. (On the
 page itself, later is to the left within a row, because rows fill right to left.)

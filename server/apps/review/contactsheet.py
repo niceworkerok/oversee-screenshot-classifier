@@ -56,6 +56,10 @@ from apps.devices.models import Device
 # a thousand, more than SQLite will build a single query for.
 PAGE_SIZE = 200
 
+# Slots in one row of an hour's grid. Must match --cols in screenshots.html,
+# because a row with nothing recorded in it is left out by these groups of four.
+SLOTS_PER_ROW = 4
+
 
 @dataclass(frozen=True)
 class GuessKind:
@@ -222,6 +226,12 @@ class Slot:
     def label(self) -> str:
         return timezone.localtime(self.at).strftime("%H:%M")
 
+    @property
+    def recorded(self) -> bool:
+        """Something happened in this slot: a picture, a moment with no picture
+        (a locked screen, a rule), or a moment on another page."""
+        return self.frame is not None or self.elsewhere
+
 
 @dataclass
 class Hour:
@@ -251,6 +261,21 @@ class Hour:
     @property
     def worked(self) -> str:
         return format_span(self.active_seconds)
+
+    @property
+    def shown_slots(self) -> list[Slot]:
+        """The slots the page draws: every row except those with nothing recorded.
+
+        Rows are groups of SLOTS_PER_ROW from the hour's first slot, the same
+        rows the page lays out. A row with even one recorded moment is kept
+        whole, empty slots included, so each screenshot stays in its place.
+        """
+        shown: list[Slot] = []
+        for start in range(0, len(self.slots), SLOTS_PER_ROW):
+            row = self.slots[start : start + SLOTS_PER_ROW]
+            if any(slot.recorded for slot in row):
+                shown.extend(row)
+        return shown
 
     @property
     def share_worked(self) -> float:

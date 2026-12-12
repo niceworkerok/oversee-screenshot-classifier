@@ -189,7 +189,7 @@
        share the slot, and a locked moment or an empty slot is one box as wide
        as all of them, so nothing makes a row run long. */
     .strip {
-      --cols: 4;
+      --cols: 4;  /* SLOTS_PER_ROW in contactsheet.py */
       --gap: 14px;
       --screens: 1;
       display: flex;
@@ -719,7 +719,7 @@
           empty slot is as wide as a full set of pictures.
         {% endcomment %}
         <div class="strip" style="--screens: {{ sheet.screens }};">
-          {% for slot in hour.slots %}
+          {% for slot in hour.shown_slots %}
           {% if not slot.frame %}
             <div class="frame vacant">
               {% if slot.elsewhere %}
